@@ -225,6 +225,35 @@ def surface_plot(xvar, yvar, expr, xrange=(-4, 4), yrange=(-4, 4), n=41):
     }
 
 
+def parametric_surface(uvar, vvar, comps, urange, vrange, n=41):
+    """(x(u, v), y(u, v), z(u, v)) sampled on an n × n grid: a mesh for the 3D view (equal aspect)."""
+    us = np.linspace(float(urange[0]), float(urange[1]), n)
+    vs = np.linspace(float(vrange[0]), float(vrange[1]), n)
+    U, V = np.meshgrid(us, vs)
+    arrays = []
+    with warnings.catch_warnings(), np.errstate(all="ignore"):
+        warnings.simplefilter("ignore")
+        for c in comps:
+            arrays.append(_real(_vectorize([uvar, vvar], c)(U, V)) * np.ones_like(U))
+    Xa, Ya, Za = arrays
+    ok = np.isfinite(Xa) & np.isfinite(Ya) & np.isfinite(Za)
+    if ok.sum() < 4:
+        return None
+    rng = [[float(np.nanmin(a[ok])), float(np.nanmax(a[ok]))] for a in arrays]
+    for r in rng:
+        if r[1] - r[0] < 1e-12:
+            r[0], r[1] = r[0] - 1, r[1] + 1
+    for a in arrays:
+        a[~ok] = np.nan
+    return {
+        "type": "surface", "mesh": True, "nu": n, "nv": n,
+        "xlabel": "x", "ylabel": "y",
+        "X": _clean(Xa.ravel()), "Y": _clean(Ya.ravel()), "z": _clean(Za.ravel()),
+        "xrange": rng[0], "yrange": rng[1], "zrange": rng[2],
+        "ulabel": sympy.latex(uvar), "vlabel": sympy.latex(vvar),
+    }
+
+
 def grid_plot(xvar, yvar, exprs, kind="density", xrange=(-4, 4), yrange=(-4, 4), n=110):
     """Sample f(x, y) on a grid.
 

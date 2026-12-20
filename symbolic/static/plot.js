@@ -175,6 +175,15 @@
       if (open) d += `L${f.sx(xs[xs.length - 1])},${f.sy(0)}Z`;
       el("path", { d, class: "area", fill: colors[0] }, f.body);
     }
+    if (p.fillBetween && p.series.length >= 2) {
+      const [a, b] = p.fillBetween, y0s = p.series[0].y, y1s = p.series[1].y;
+      const idx = xs.map((x, k) => k).filter((k) => xs[k] >= a && xs[k] <= b && y0s[k] !== null && y1s[k] !== null);
+      if (idx.length > 1) {
+        let d = idx.map((k, n) => (n ? "L" : "M") + f.sx(xs[k]).toFixed(2) + "," + f.sy(y0s[k]).toFixed(2)).join("");
+        d += idx.slice().reverse().map((k) => "L" + f.sx(xs[k]).toFixed(2) + "," + f.sy(y1s[k]).toFixed(2)).join("") + "Z";
+        el("path", { d, class: "area", fill: colors[0] }, f.body);
+      }
+    }
 
     p.series.forEach((s, k) => {
       let d = "", pen = false;
@@ -351,11 +360,65 @@
     legend(container, p.layers.map((l) => l.label), colors);
     const f = frame(container, { xr: p.xrange, yr: p.yrange, square: true, aria: L("implicitPlot") });
     p.layers.forEach((layer, k) => el("path", { d: contourPath(layer, p, f), class: "contour", stroke: colors[k] }, f.body));
+    markPoints(f, p);
     const tip = tooltip(f.box);
     const hit = el("rect", { x: f.m.l, y: f.m.t, width: f.W, height: f.H, fill: "transparent" }, f.svg);
     hit.addEventListener("pointermove", (evt) => {
       const pt = svgPoint(f.svg, evt);
       tip.show(`${texHTML(p.xlabel)} = <b>${fmt(f.ix(pt.x))}</b>, ${texHTML(p.ylabel)} = <b>${fmt(f.iy(pt.y))}</b>`, pt.x, pt.y);
+    });
+    hit.addEventListener("pointerleave", () => tip.hide());
+  }
+
+  /* marked points with labels (geometry, intersections) */
+  function markPoints(f, p) {
+    if (!p.points) return;
+    for (const pt of p.points) {
+      el("circle", { cx: f.sx(pt.x), cy: f.sy(pt.y), r: 4.5, class: "dot", fill: css("--text-primary") }, f.body);
+      if (pt.label) {
+        const t = el("text", { x: f.sx(pt.x) + 7, y: f.sy(pt.y) - 7, class: "point-label" }, f.body);
+        t.textContent = pt.label;
+      }
+    }
+  }
+
+  /* ------------------------------------------------------------ vector / slope field */
+  function fieldPlot(container, p) {
+    const f = frame(container, { xr: p.xrange, yr: p.yrange, square: true, aria: p.aria || L("plot") });
+    const ink = color(0);
+    const cell = (p.xrange[1] - p.xrange[0]) / Math.sqrt(Math.max(p.arrows.length, 1)) ;
+    const mags = p.arrows.map((a) => Math.hypot(a[2], a[3]));
+    const big = Math.max(...mags, 1e-12);
+    (p.curves || []).forEach((c) => {
+      let d = "";
+      c.x.forEach((x, i) => { d += (i ? "L" : "M") + f.sx(x).toFixed(2) + "," + f.sy(c.y[i]).toFixed(2); });
+      el("path", { d, class: "series", stroke: color(1) }, f.body);
+    });
+    p.arrows.forEach((a, k) => {
+      const m = mags[k];
+      if (m === 0) { el("circle", { cx: f.sx(a[0]), cy: f.sy(a[1]), r: 1.5, fill: ink }, f.body); return; }
+      const len = p.normalize ? 0.42 * cell : 0.85 * cell * Math.max(m / big, 0.18);
+      const ux = a[2] / m, uy = a[3] / m;
+      const x0 = a[0] - (p.normalize ? ux * len : 0), y0 = a[1] - (p.normalize ? uy * len : 0);
+      const x1 = a[0] + ux * len, y1 = a[1] + uy * len;
+      const X0 = f.sx(x0), Y0 = f.sy(y0), X1 = f.sx(x1), Y1 = f.sy(y1);
+      el("line", { x1: X0, y1: Y0, x2: X1, y2: Y1, stroke: ink, "stroke-width": 1.4, "stroke-linecap": "round" }, f.body);
+      if (!p.normalize) {
+        const ang = Math.atan2(Y1 - Y0, X1 - X0), h = 5;
+        const pa = `M${X1},${Y1}L${X1 - h * Math.cos(ang - 0.45)},${Y1 - h * Math.sin(ang - 0.45)}L${X1 - h * Math.cos(ang + 0.45)},${Y1 - h * Math.sin(ang + 0.45)}Z`;
+        el("path", { d: pa, fill: ink }, f.body);
+      }
+    });
+    const tip = tooltip(f.box);
+    const hit = el("rect", { x: f.m.l, y: f.m.t, width: f.W, height: f.H, fill: "transparent" }, f.svg);
+    hit.addEventListener("pointermove", (evt) => {
+      const pt = svgPoint(f.svg, evt);
+      let best = -1, bd = Infinity;
+      p.arrows.forEach((a, k) => { const d = (f.sx(a[0]) - pt.x) ** 2 + (f.sy(a[1]) - pt.y) ** 2; if (d < bd) { bd = d; best = k; } });
+      if (best < 0 || bd > 900) { tip.hide(); return; }
+      const a = p.arrows[best];
+      tip.show(`<div>x = <b>${fmt(a[0])}</b>, y = <b>${fmt(a[1])}</b></div><div>${p.normalize ? L("slope") + " = <b>" + fmt(a[3] / a[2]) + "</b>" : "F = (<b>" + fmt(a[2]) + "</b>, <b>" + fmt(a[3]) + "</b>)"}</div>`,
+        f.sx(a[0]), f.sy(a[1]));
     });
     hit.addEventListener("pointerleave", () => tip.hide());
   }
@@ -374,6 +437,7 @@
       }
       el("path", { d, class: "series", stroke: colors[k] }, f.body);
     });
+    markPoints(f, p);
     const dot = el("circle", { r: 4.5, class: "dot", fill: colors[0], visibility: "hidden" }, f.svg);
     const tip = tooltip(f.box);
     const hit = el("rect", { x: f.m.l, y: f.m.t, width: f.W, height: f.H, fill: "transparent" }, f.svg);
@@ -421,22 +485,41 @@
     const dark = getComputedStyle(document.documentElement).getPropertyValue("color-scheme").includes("dark");
     const stops = dark ? [...BLUE].reverse() : BLUE;
     const ink = css("--text-secondary"), axisC = css("--axis"), gridC = css("--grid");
-    const nx = p.x.length, ny = p.y.length;
-    const [x0, x1] = [p.x[0], p.x[nx - 1]], [y0, y1] = [p.y[0], p.y[ny - 1]], [z0, z1] = p.zrange;
-    const ZH = 0.7;                                   // half height of the box
-    const X = p.x.map((v) => 2 * (v - x0) / (x1 - x0) - 1);
-    const Y = p.y.map((v) => 2 * (v - y0) / (y1 - y0) - 1);
-    const Z = p.z.map((v) => v === null ? null : 2 * ZH * ((Math.min(Math.max(v, z0), z1) - z0) / (z1 - z0) - 0.5));
+    // vertices in box coordinates: a z = f(x, y) grid, or a parametric mesh (equal aspect)
+    const mesh = !!p.mesh;
+    const nx = mesh ? p.nu : p.x.length, ny = mesh ? p.nv : p.y.length;
+    const [x0, x1] = mesh ? p.xrange : [p.x[0], p.x[nx - 1]], [y0, y1] = mesh ? p.yrange : [p.y[0], p.y[ny - 1]];
+    const [z0, z1] = p.zrange;
+    let BX = 1, BY = 1, ZH = 0.7;                     // half sizes of the box
+    if (mesh) {
+      const big = Math.max(x1 - x0, y1 - y0, z1 - z0);
+      BX = (x1 - x0) / big; BY = (y1 - y0) / big; ZH = Math.max((z1 - z0) / big, 0.05);
+    }
+    const N = nx * ny, VX = new Array(N), VY = new Array(N), Z = new Array(N);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const q = j * nx + i, zv = p.z[q];
+      if (mesh) {
+        const xv = p.X[q], yv = p.Y[q];
+        const ok = zv !== null && xv !== null && yv !== null;
+        VX[q] = ok ? BX * (2 * (xv - x0) / (x1 - x0) - 1) : null;
+        VY[q] = ok ? BY * (2 * (yv - y0) / (y1 - y0) - 1) : null;
+        Z[q] = ok ? ZH * (2 * (zv - z0) / (z1 - z0) - 1) : null;
+      } else {
+        VX[q] = 2 * (p.x[i] - x0) / (x1 - x0) - 1;
+        VY[q] = 2 * (p.y[j] - y0) / (y1 - y0) - 1;
+        Z[q] = zv === null ? null : 2 * ZH * ((Math.min(Math.max(zv, z0), z1) - z0) / (z1 - z0) - 0.5);
+      }
+    }
     const T = p.z.map((v) => v === null ? null : (Math.min(Math.max(v, z0), z1) - z0) / (z1 - z0));
     const quads = [];
     for (let j = 0; j < ny - 1; j++) {
       for (let i = 0; i < nx - 1; i++) {
         const k = [j * nx + i, j * nx + i + 1, (j + 1) * nx + i + 1, (j + 1) * nx + i];
         if (k.some((q) => Z[q] === null)) continue;
-        // world normal of the quad (for shading)
-        const ux = X[i + 1] - X[i], vy = Y[j + 1] - Y[j];
-        const dzx = (Z[k[1]] + Z[k[2]] - Z[k[0]] - Z[k[3]]) / 2, dzy = (Z[k[3]] + Z[k[2]] - Z[k[0]] - Z[k[1]]) / 2;
-        let n = [-dzx * vy, -dzy * ux, ux * vy];
+        // world normal of the quad (for shading): cross product of the diagonals
+        const d1 = [VX[k[2]] - VX[k[0]], VY[k[2]] - VY[k[0]], Z[k[2]] - Z[k[0]]];
+        const d2 = [VX[k[3]] - VX[k[1]], VY[k[3]] - VY[k[1]], Z[k[3]] - Z[k[1]]];
+        let n = [d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0]];
         const nn = Math.hypot(...n) || 1;
         n = n.map((c) => c / nn);
         const t = (T[k[0]] + T[k[1]] + T[k[2]] + T[k[3]]) / 4;
@@ -454,31 +537,28 @@
       return [cx + S * xr, cy - S * (z * ce + yr * se), yr * ce - z * se];   // screen x, screen y, depth (far = large)
     }
 
-    function label(text, x, y, z, align, dx = 0) {
+    function label(text, x, y, z, align, dx = 0, dy = 0) {
       const [px, py] = project(x, y, z);
       ctx.fillStyle = ink;
       ctx.font = "11px " + (css("--sans") || "sans-serif");
       ctx.textAlign = align || "center";
-      ctx.fillText(text, px + dx, py + 4);
+      ctx.fillText(text, px + dx, py + 4 + dy);
     }
 
     function draw() {
       ctx.clearRect(0, 0, width, height);
-      proj = new Array(nx * ny);
-      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-        const q = j * nx + i;
-        proj[q] = Z[q] === null ? null : project(X[i], Y[j], Z[q]);
-      }
+      proj = new Array(N);
+      for (let q = 0; q < N; q++) proj[q] = Z[q] === null ? null : project(VX[q], VY[q], Z[q]);
       // back walls of the box: floor grid
       ctx.strokeStyle = gridC; ctx.lineWidth = 1;
       for (let s = -1; s <= 1.001; s += 0.5) {
-        for (const [a, b] of [[[s, -1, -ZH], [s, 1, -ZH]], [[-1, s, -ZH], [1, s, -ZH]]]) {
+        for (const [a, b] of [[[s * BX, -BY, -ZH], [s * BX, BY, -ZH]], [[-BX, s * BY, -ZH], [BX, s * BY, -ZH]]]) {
           const pa = project(...a), pb = project(...b);
           ctx.beginPath(); ctx.moveTo(pa[0], pa[1]); ctx.lineTo(pb[0], pb[1]); ctx.stroke();
         }
       }
       // z axis on the leftmost vertical edge of the box
-      const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+      const corners = [[-BX, -BY], [BX, -BY], [BX, BY], [-BX, BY]];
       const zc = corners.reduce((best, c) => project(c[0], c[1], 0)[0] < project(best[0], best[1], 0)[0] ? c : best);
       ctx.strokeStyle = axisC;
       const pa = project(zc[0], zc[1], -ZH), pb = project(zc[0], zc[1], ZH);
@@ -498,15 +578,15 @@
         ctx.closePath(); ctx.fill(); ctx.stroke();
       }
       // axis labels on the edges nearest to the viewer
-      const ny_edge = project(0, -1, -ZH)[2] < project(0, 1, -ZH)[2] ? -1 : 1;
-      const nx_edge = project(-1, 0, -ZH)[2] < project(1, 0, -ZH)[2] ? -1 : 1;
-      label(fmt(x0), -1, ny_edge * 1.15, -ZH);
-      label(fmt(x1), 1, ny_edge * 1.15, -ZH);
-      label(p.xlabel, 0, ny_edge * 1.28, -ZH);
-      label(fmt(y0), nx_edge * 1.15, -1, -ZH);
-      label(fmt(y1), nx_edge * 1.15, 1, -ZH);
-      label(p.ylabel, nx_edge * 1.28, 0, -ZH);
-      label(fmt(z0), zc[0], zc[1], -ZH, "right", -8);
+      const ny_edge = project(0, -BY, -ZH)[2] < project(0, BY, -ZH)[2] ? -1 : 1;
+      const nx_edge = project(-BX, 0, -ZH)[2] < project(BX, 0, -ZH)[2] ? -1 : 1;
+      label(fmt(x0), -BX, ny_edge * (BY + 0.15), -ZH);
+      label(fmt(x1), BX, ny_edge * (BY + 0.15), -ZH);
+      label(p.xlabel, 0, ny_edge * (BY + 0.28), -ZH);
+      label(fmt(y0), nx_edge * (BX + 0.15), -BY, -ZH);
+      label(fmt(y1), nx_edge * (BX + 0.15), BY, -ZH);
+      label(p.ylabel, nx_edge * (BX + 0.28), 0, -ZH);
+      label(fmt(z0), zc[0], zc[1], -ZH, "right", -8, -14);   // above the floor corner, clear of the x and y labels
       label(fmt(z1), zc[0], zc[1], ZH, "right", -8);
       label("z", zc[0], zc[1], 0, "right", -8);
     }
@@ -540,7 +620,8 @@
       });
       if (best < 0) { tip.hidden = true; return; }
       const i = best % nx, j = Math.floor(best / nx);
-      tip.innerHTML = `<div>${texHTML(p.xlabel)} = <b>${fmt(p.x[i])}</b>, ${texHTML(p.ylabel)} = <b>${fmt(p.y[j])}</b></div><div>z = <b>${fmt(p.z[best])}</b></div>`;
+      const bx = mesh ? p.X[best] : p.x[i], by = mesh ? p.Y[best] : p.y[j];
+      tip.innerHTML = `<div>${texHTML(p.xlabel)} = <b>${fmt(bx)}</b>, ${texHTML(p.ylabel)} = <b>${fmt(by)}</b></div><div>z = <b>${fmt(p.z[best])}</b></div>`;
       tip.hidden = false;
       const left = proj[best][0] + 14 + tip.offsetWidth > width ? proj[best][0] - tip.offsetWidth - 14 : proj[best][0] + 14;
       tip.style.left = Math.max(0, left) + "px";
@@ -568,6 +649,7 @@
         if (p.type === "implicit") return implicitPlot(container, p);
         if (p.type === "curve") return curvePlot(container, p);
         if (p.type === "surface") return surfacePlot(container, p);
+        if (p.type === "field") return fieldPlot(container, p);
       } catch (e) {
         console.error(e);
         container.textContent = L("plotUnavailable");

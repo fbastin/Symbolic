@@ -294,6 +294,10 @@ def _mod_operator(s: str) -> str:
         s = s[:k + 1] + f"Mod({left}, {right})" + rest[j:]
 
 
+_ELEMENTARY = (r"arcsin|arccos|arctan|asin|acos|atan|sinh|cosh|tanh|sin|cos|tan|cot|sec|csc|ln|log|exp|sqrt")
+_NEXT_FUNCTION = re.compile(rf"\b({_ELEMENTARY})\s+([^\s()+\-*/,;=<>]+)\s+(?=(?:{_ELEMENTARY})\b)")
+
+
 def preprocess(text: str, known=frozenset()) -> str:
     s = text.strip()
     for a, b in _UNICODE.items():
@@ -309,6 +313,11 @@ def preprocess(text: str, known=frozenset()) -> str:
     s = re.sub(r"\blog_\{?(\w+)\}?\s*\(", r"logbase(\1, ", s)
     # sinx -> sin x, sin2x -> sin 2x (only for known function names)
     s = re.sub(r"\b[A-Za-z_][A-Za-z0-9_]*", lambda m: _split_glued_function(m, known), s)
+    # sin x cos x -> sin(x) cos x: an unparenthesized argument ends before the next function name
+    prev = None
+    while prev != s:
+        prev = s
+        s = _NEXT_FUNCTION.sub(r"\1(\2) ", s)
     # phi(36): Euler's totient (phi alone stays a variable)
     s = re.sub(r"\bphi\s*\(\s*(\d+)\s*\)", r"totient(\1)", s)
     s = _mod_operator(s)

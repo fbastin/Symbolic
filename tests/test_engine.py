@@ -122,8 +122,12 @@ class EngineTests(unittest.TestCase):
         self.assertIn("y(x) = cos(x)", texts(p["Solution"]))
 
     def test_digits(self):
-        _, p = pods("pi avec 30 décimales")
+        _, p = pods("pi avec 30 chiffres")
         self.assertIn("3.14159265358979323846264338328", texts(p["Approximation à 30 chiffres"]))
+        _, p = pods("pi avec 30 décimales")   # 30 digits after the point, rounded half up
+        self.assertEqual(texts(p["Approximation à 30 décimales"]), "3.141592653589793238462643383280")
+        _, p = pods("sqrt(2)/1000 à 4 décimales")
+        self.assertEqual(texts(p["Approximation à 4 décimales"]), "0.0014")
 
     def test_garbage_is_an_error(self):
         out, _ = pods("bonjour le monde")
@@ -568,6 +572,108 @@ class AdvancedTests(unittest.TestCase):
         self.assertEqual(texts(p["Durée"]), "358 jours")
         out = answer("date dans 100 jours")
         self.assertTrue(out.get("volatile"))           # relative to today: never cached
+
+class EverydayTests(unittest.TestCase):
+    """Percentages, rounding, numerals, angles, finance and chemistry."""
+
+    def test_percentages_and_rounding(self):
+        self.assertEqual(texts(pods("15 % de 80")[1]["Résultat"]), "12")
+        self.assertIn("= 60", texts(pods("augmentation de 20 % de 50")[1]["Valeur après augmentation"]))
+        cases = {"arrondir 3.14159 à 2 décimales": "3.14", "arrondir 2.5 à l'unité": "3",
+                 "arrondir 1234.5678 à la centaine": "1200", "arrondir 0.0012345 à 3 chiffres significatifs": "0.00123"}
+        for q, expected in cases.items():
+            with self.subTest(q=q):
+                self.assertEqual(texts(pods(q)[1]["Valeur arrondie"]), expected)
+
+    def test_numerals_fractions_angles(self):
+        self.assertEqual(texts(pods("MMXXVI")[1]["Valeur"]), "2026")
+        self.assertEqual(texts(pods("convertir 0.75 en fraction")[1]["Fraction irréductible"]), "3/4")
+        self.assertIn("pi/4 rad", texts(pods("convertir 45 degrés en radians")[1]["Résultat"]))
+        self.assertIn("= 60°", texts(pods("pi/3 rad en degrés")[1]["Résultat"]))
+        self.assertEqual(texts(pods("i^i")[1]["Résultat"]), "exp(-pi/2)")
+
+    def test_finance(self):
+        _, p = pods("intérêts composés 1000 € à 5 % pendant 10 ans")
+        self.assertEqual(texts(p["Valeur acquise"]), "A ≈ 1\u202f628,89")        # 1000 × 1.05^10
+        _, p = pods("mensualité d'un prêt de 200000 à 3 % sur 20 ans")
+        self.assertEqual(texts(p["Mensualité"]), "M ≈ 1\u202f109,20")
+        out = answer("monthly payment on a 200000 loan at 3% for 30 years", "en")
+        self.assertIn("M ≈ 843.21", [i.get("text") for p in out["pods"] for i in p["items"]])
+
+    def test_chemistry(self):
+        self.assertEqual(texts(pods("masse molaire de H2O")[1]["Masse molaire"]), "M ≈ 18.015 g/mol")
+        self.assertIn("249.677", texts(pods("masse molaire de CuSO4·5H2O")[1]["Masse molaire"]))
+        self.assertEqual(texts(pods("équilibrer C6H12O6 + O2 -> CO2 + H2O")[1]["Équation équilibrée"]),
+                         "C6H12O6 + 6 O2 → 6 CO2 + 6 H2O")
+        self.assertEqual(texts(pods("équilibrer KMnO4 + HCl -> KCl + MnCl2 + H2O + Cl2")[1]["Équation équilibrée"]),
+                         "2 KMnO4 + 16 HCl → 2 KCl + 2 MnCl2 + 8 H2O + 5 Cl2")
+        self.assertIn("36.03", texts(pods("masse de 2 mol d'eau")[1]["Masse"]))
+
+
+class AnalysisAndGeometryTests(unittest.TestCase):
+    def test_optimisation_and_areas(self):
+        self.assertIn("exp(-1)", texts(pods("maximum de x e^(-x)")[1]["Maximum global"]))
+        _, p = pods("maximiser x y sous la contrainte x + y = 10")
+        self.assertIn("(5, 5), f = 25", texts(p["Points candidats"]))
+        self.assertEqual(texts(pods("aire entre x^2 et x de 0 à 1")[1]["Aire"]), "A = 1/6")
+        self.assertIn("8*pi", texts(pods("volume de révolution de sqrt(x) de 0 à 4")[1]["Volume"]))
+        self.assertIn("2/pi", texts(pods("valeur moyenne de sin(x) sur [0, pi]")[1]["Valeur moyenne"]))
+
+    def test_series_and_derivatives(self):
+        self.assertIn("-x^3/6", texts(pods("équivalent de sin(x) - x en 0")[1]["Équivalent"]))
+        verdicts = {"la série 1/n converge-t-elle": "diverge", "la série 1/n^2 converge-t-elle": "converge",
+                    "la série (-1)^n/n converge-t-elle": "converge", "la série 2^n/n! converge-t-elle": "converge",
+                    "la série (-1)^n converge-t-elle": "diverge"}
+        for q, v in verdicts.items():
+            with self.subTest(q=q):
+                self.assertTrue(texts(pods(q)[1]["Nature"]).startswith("La série " + v))
+        _, p = pods("rayon de convergence de sum x^n/n")
+        self.assertEqual(texts(p["Rayon de convergence"]).split(" | ")[0], "R = 1")
+        self.assertTrue(texts(p["Intervalle de convergence"]).startswith("I = [-1, 1["))
+        self.assertIn("2^n*exp(2*x)", texts(pods("dérivée n-ième de e^(2x)")[1]["Dérivée n-ième"]))
+
+    def test_numerical_methods(self):
+        self.assertIn("1.25992104989487", texts(pods("méthode de Newton pour x^3 - 2 = 0")[1]["Racine approchée"]))
+        _, p = pods("intégrale de x^2 de 0 à 1 par la méthode des trapèzes")
+        self.assertEqual(texts(p["Approximation"]), "≈ 0.335")                  # h = 1/10, exact value 1/3
+        self.assertEqual(texts(pods("discriminant de x^2 + x + 1")[1]["Discriminant"]), "Δ = -3")
+
+    def test_transforms(self):
+        self.assertEqual(texts(pods("linéariser cos(x)^3")[1]["Forme linéarisée"]), "3*cos(x)/4 + cos(3*x)/4")
+        _, p = pods("simplifier (x^3 - 8)/(x - 2)")
+        self.assertEqual(texts(p["Forme simplifiée"]), "x^2 + 2*x + 4")
+        self.assertEqual(texts(p["Domaine de validité"]), "x ≠ 2")
+        self.assertEqual(len(texts(pods("pi à 100 décimales")[1]["Approximation à 100 décimales"]).split(".")[1]), 100)
+        self.assertEqual(texts(pods("lim x->0+ 1/x")[1]["Limite"]).split(" = ")[-1], "oo")
+        self.assertEqual(texts(pods("lim x->0- 1/x")[1]["Limite"]).split(" = ")[-1], "-oo")
+        self.assertEqual(texts(pods("ppcm de 4, 6 et 10")[1]["Résultat"]), "60")
+        self.assertEqual(texts(pods("trace de [[1,2],[3,4]]")[1]["Trace"]), "5")
+        self.assertEqual(str(parse_math("sin x cos x")), "sin(x)*cos(x)")
+
+    def test_geometry_and_matrices(self):
+        self.assertEqual(texts(pods("distance entre (1,2) et (4,6)")[1]["Distance"]), "d = 5")
+        self.assertEqual(texts(pods("aire du triangle (0,0), (4,0), (0,3)")[1]["Aire"]), "A = 6")
+        self.assertEqual(texts(pods("équation de la droite passant par (1,2) et (3,4)")[1]["Équation réduite"]), "y = x + 1")
+        self.assertEqual(texts(pods("intersection de y = 2x + 1 et y = -x + 4")[1]["Points d'intersection"]), "(1, 3)")
+        self.assertIn("1/2", texts(pods("cercle passant par (0,0), (1,0), (0,1)")[1]["Centre et rayon"]))
+        self.assertEqual(texts(pods("résoudre [[1,2],[3,4]] X = [5,6]")[1]["Solution"]), "X = [[-4], [9/2]]")
+        self.assertIn("w1 = -1/2 + sqrt(3)*I/2", texts(pods("racines cubiques de 1")[1]["Racines"]))
+
+    def test_statistics(self):
+        _, p = pods("quartiles de 1, 2, 3, 4, 5, 6, 7, 8")
+        self.assertEqual(texts(p["Quartiles"]), "Q1 = 5/2 | médiane = 9/2 | Q3 = 13/2")
+        self.assertIn("5/16", texts(pods("probabilité d'obtenir 3 piles sur 5 lancers")[1]["Probabilité"]))
+        _, p = pods("intervalle de confiance à 95 % moyenne 10 écart type 2 n = 25")
+        self.assertEqual(texts(p["Intervalle de confiance"]), "[9.17444, 10.8256]")   # Student, 24 d.o.f.
+        _, p = pods("covariance de (1,2,3) et (2,4,7)")
+        self.assertEqual(texts(p["Covariance"]), "covariance = 5/3 | covariance (échantillon) = 5/2")
+        self.assertEqual(texts(pods("nombre de façons de choisir 3 parmi 10")[1]["Résultat"]), "120")
+
+    def test_new_steps(self):
+        self.assertIn("binôme", steps_text("développer (x+1)^3", "Forme développée")[1])
+        self.assertIn("racines du trinôme", steps_text("factoriser x^2 - 5x + 6", "Forme factorisée")[1])
+        self.assertIn("Dérivée partielle", steps_text("gradient de x^2 y", "Gradient")[1])
+        self.assertIn("Polynôme caractéristique", steps_text("x' = y, y' = -x", "Solution générale")[1])
 
 if __name__ == "__main__":
     unittest.main()

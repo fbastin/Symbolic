@@ -106,6 +106,14 @@ CONSTANTS = [
      u.coulomb / u.mol),
     (r"astronomical unit|unit[eé] astronomique", lambda: T("Unité astronomique"), u.astronomical_unit, "\\text{au}", u.meter),
     (r"light ?year|ann[eé]e[- ]lumi[eè]re", lambda: T("Année-lumière"), u.lightyear, "\\text{ly}", u.meter),
+    (r"(?:mean )?(?:earth[- ]moon distance|distance (?:from (?:the )?earth to (?:the )?moon|between (?:the )?earth and (?:the )?moon)|"
+     r"distance (?:moyenne )?(?:terre[- ]lune|(?:de|entre) la terre (?:à|a|et) la lune))",
+     lambda: T("Distance moyenne Terre-Lune"), Rational(384400000) * u.meter, "d_{TL}", u.km),
+    (r"(?:mean )?(?:earth[- ]sun distance|distance (?:from (?:the )?earth to (?:the )?sun|between (?:the )?earth and (?:the )?sun)|"
+     r"distance (?:moyenne )?(?:terre[- ]soleil|(?:de|entre) la terre (?:à|a|et)(?: le| au)? soleil))",
+     lambda: T("Distance moyenne Terre-Soleil (unité astronomique)"), u.astronomical_unit, "\\text{au}", u.km),
+    (r"speed of sound(?: in air)?|vitesse du son(?: dans l'air)?|c[eé]l[eé]rit[eé] du son",
+     lambda: T("Vitesse du son dans l'air sec à 20 °C"), Rational("343.2") * u.meter / u.second, "c_s", u.meter / u.second),
 ]
 
 

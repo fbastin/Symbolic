@@ -207,6 +207,7 @@ code { font-family: var(--mono); font-size: .92em; background: var(--surface-2);
 .plot .area { opacity: .18; }
 .plot .cross { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 3 3; }
 .plot .dot { stroke: var(--surface-1); stroke-width: 2; }
+.plot .point-label { font-size: 11px; fill: var(--text-secondary); paint-order: stroke; stroke: var(--surface-1); stroke-width: 3px; }
 .plot .contour { fill: none; stroke-width: 2; stroke-linejoin: round; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; margin: 2px 0 6px; color: var(--text-primary); }
 .legend .sw { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }

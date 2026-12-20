@@ -45,26 +45,35 @@ Tests : `python3 -m unittest -v`
 | Plusieurs variables | `gradient de x^2 y au point (1, 2)`, `hessienne de …`, `jacobienne de (r cos t, r sin t)`, `divergence`, `rotationnel`, `laplacien`, `points critiques de x^3 - 3x + y^2` (nature par la hessienne), `dérivée implicite de x^2 + y^2 = 25`, `intégrale double de x y dx dy, x de 0 à 1, y de 0 à 2`, `limite de x y/(x^2+y^2) quand (x,y) -> (0,0)` (chemins, coordonnées polaires), `développement de sin(x) cos(y) en série à deux variables` |
 | Séries de Fourier | `série de Fourier de x sur [-pi, pi]`, `fourier series of abs(x) with 7 terms` → coefficients, série, sommes partielles tracées |
 | Calcul numérique | ajoutez « numériquement » : `intégrale de 1/x de 1 à 2 numériquement`, `y'' + sin(y) = 0, y(0) = 1, y'(0) = 0 numérique de 0 à 10` (intégration LSODA, explosion détectée) |
-| Étude de fonction | `tangente à ln(x) en x = 1`, `points d'inflexion de x^3 - 3x`, `asymptotes de (x^2+1)/(x-1)`, `domaine de sqrt(4 - x^2)`, `image de x^2 + 1`, `longueur d'arc de x^2 de 0 à 1`, `réciproque de (x+1)/(x-2)` |
+| Étude de fonction | `tangente à ln(x) en x = 1`, `points d'inflexion de x^3 - 3x`, `asymptotes de (x^2+1)/(x-1)`, `domaine de sqrt(4 - x^2)`, `image de x^2 + 1`, `longueur d'arc de x^2 de 0 à 1`, `réciproque de (x+1)/(x-2)`, `tableau de variations de (x^2-1)/(x-2)`, `équivalent de sin(x) - x en 0`, `dérivée n-ième de x e^x` |
+| Extremums et aires | `maximum de x e^(-x)`, `minimum de x^2 sur [-1, 2]`, `maximiser x y sous la contrainte x + y = 10` (multiplicateurs de Lagrange), `aire entre x^2 et x de 0 à 1`, `volume de révolution de sqrt(x) de 0 à 4`, `valeur moyenne de sin(x) sur [0, pi]` |
+| Séries numériques et entières | `la série 1/n^2 converge-t-elle` (divergence grossière, Riemann, d'Alembert, séries alternées), `rayon de convergence de sum x^n/n` (avec les bornes de l'intervalle) |
+| Méthodes numériques | `méthode de Newton pour x^3 - 2 = 0` (tableau des itérations), `intégrale de x^2 de 0 à 1 par la méthode des trapèzes` (ou de Simpson, du point milieu ; erreur commise) |
 | Courbes | `tracer sin(x), cos(x) de -pi à pi`, `x^2 + y^2 = 4` (tracé implicite), `courbe paramétrée (cos t, sin 2t)`, `courbe polaire r = 1 + cos(theta)`, `tracer r = θ pour θ de 0 à 4pi` |
-| Surfaces 3D | `tracer x^2 - y^2 en 3D`, `plot3d sin(x) cos(y)` (surface ombrée, rotation à la souris ou au clavier) ; toute expression en x et y montre aussi sa surface |
+| Surfaces 3D | `tracer x^2 - y^2 en 3D`, `plot3d sin(x) cos(y)` (surface ombrée, rotation à la souris ou au clavier) ; toute expression en x et y montre aussi sa surface ; `surface paramétrée (cos u sin v, sin u sin v, cos v)` |
+| Champs | `champ de vecteurs (y, -x)` (flèches, divergence, rotationnel, potentiel), `champ de pentes y' = x - y` (avec des courbes solutions) |
 | Logique | `table de vérité de p et (q ou non r)`, `(p => q) <=> (non q => non p)` (tautologie ?), `simplifier (a and b) or (a and not b)`, `forme normale conjonctive de …` |
 | Ensembles | `{1, 2, 3} ∪ {3, 4}`, `[0, 2] ∩ [1, 3]`, `]0, 1] ∪ [2, +inf[`, `ℝ \ {0}`, `{1, 2} ⊂ {1, 2, 3}`, `2 ∈ [0, 1]`, `ensemble des parties de {a, b, c}` |
-| Algèbre | `factoriser x^4 - 1`, `développer (x+1)^5`, `éléments simples (x+1)/(x^3-x)`, `simplifier ...`, `division de x^3 - 2x + 1 par x - 1`, `forme canonique de 2x^2 - 4x + 1` |
+| Algèbre | `factoriser x^4 - 1`, `développer (x+1)^5`, `éléments simples (x+1)/(x^3-x)`, `simplifier (x^3 - 8)/(x - 2)` (avec les valeurs exclues), `linéariser cos(x)^3`, `division de x^3 - 2x + 1 par x - 1`, `forme canonique de 2x^2 - 4x + 1`, `discriminant de x^2 + x + 1` |
 | Transformées | `transformée de Laplace de t^2 e^t` (avec domaine de convergence), `laplace inverse de 1/(s^2+1)`, `transformée de Fourier de exp(-x^2)` (convention e^(−2iπkx), inverse aussi) |
-| Matrices | `[[2,1],[1,3]]`, `valeurs propres {{4,1},{2,3}}`, `inverse ...`, `det ...`, `rang ...`, `décomposition LU de ...`, `QR ...`, `SVD de ...`, `forme de Jordan de ...` |
-| Vecteurs | `produit scalaire de (1,2,3) et (4,5,6)`, `(1,2,3) × (4,5,6)`, `norme de (3, 4)`, `angle entre (1,0,0) et (1,1,0)` |
-| Statistiques | `moyenne de 2, 4, 4, 5`, `écart type de …` (population et échantillon), `médiane`, `mode`, `statistiques de {1.5, 2.5, 10}` |
+| Matrices | `[[2,1],[1,3]]`, `valeurs propres {{4,1},{2,3}}`, `inverse ...`, `det ...`, `rang ...`, `décomposition LU de ...`, `QR ...`, `SVD de ...`, `forme de Jordan de ...`, `résoudre [[1,2],[3,4]] X = [5,6]`, `matrice identité 3x3` |
+| Vecteurs | `produit scalaire de (1,2,3) et (4,5,6)`, `(1,2,3) × (4,5,6)`, `norme de (3, 4)`, `angle entre (1,0,0) et (1,1,0)`, `projection de (1,2) sur (1,0)` |
+| Géométrie analytique | `distance entre (1,2) et (4,6)`, `distance de (0,0) à la droite 3x + 4y = 10`, `milieu de …`, `droite passant par (1,2) et (3,4)`, `aire du triangle (0,0), (4,0), (0,3)` (et de tout polygone), `cercle passant par (0,0), (1,0), (0,1)`, `intersection de y = x^2 et y = x + 2` |
+| Nombres complexes | `partie réelle de (1+2i)/(3-i)`, `module de 3 + 4i`, `forme exponentielle de 1 + i`, `racines cinquièmes de 1` (placées sur le cercle), `i^i` |
+| Statistiques | `moyenne de 2, 4, 4, 5`, `écart type de …` (population et échantillon), `médiane`, `mode`, `statistiques de {1.5, 2.5, 10}`, `quartiles de …` (trois conventions, valeurs atypiques), `covariance de (1,2,3) et (2,4,7)`, `intervalle de confiance à 95 % moyenne 10 écart type 2 n = 25` (Student ou loi normale, proportions) |
 | Régression | `régression linéaire de (1, 2), (2, 4), (3, 5)`, `régression quadratique de …`, `exponential fit …`, `x = [1, 2, 3], y = [2, 4, 6]` → modèle exact, r, R², résidus, tracé |
 | Dés | `somme de deux dés égale à 7`, `probability that the sum of 3 dice is at least 15`, `3d6`, `au moins un six en 4 lancers` |
 | Probabilités | `P(X = 3) pour X ~ B(10, 0.5)`, `loi normale P(X < 1.96)`, `X ~ N(100, 15), P(X > 130)`, `loi de Poisson de paramètre 3, P(X >= 2)`, `X ~ Exp(2)`, `X ~ U(0, 10)`, `X ~ G(0.2)` → probabilité, espérance, variance, graphe de la loi |
-| Dénombrement | `C(10,3)`, `3 parmi 10`, `10 choose 3`, `arrangements de 3 parmi 10`, `nombre de permutations de 5 éléments`, `anagrammes de « ananas »` |
-| Nombres | `360`, `97 est-il premier`, `22/7`, `pi avec 100 décimales`, `e^(i pi/3)`, `100e nombre premier`, `pgcd de 12 et 18`, `phi(36)`, `nombres premiers entre 10 et 50`, `racine cubique de -27`, `30 % de 250`, `division euclidienne de 17 par 5`, `convertir 255 en base 16`, `1010 en base 2 vers base 10`, `0.1666...` ou `1.2(34)` → fraction |
+| Dénombrement | `C(10,3)`, `3 parmi 10`, `10 choose 3`, `arrangements de 3 parmi 10`, `nombre de permutations de 5 éléments`, `anagrammes de « ananas »`, `nombre de façons de choisir 3 parmi 10`, `probabilité d'obtenir 3 piles sur 5 lancers` |
+| Nombres | `360`, `97 est-il premier`, `22/7`, `pi avec 100 décimales`, `e^(i pi/3)`, `100e nombre premier`, `pgcd de 12 et 18`, `phi(36)`, `nombres premiers entre 10 et 50`, `racine cubique de -27`, `30 % de 250`, `division euclidienne de 17 par 5`, `convertir 255 en base 16`, `1010 en base 2 vers base 10`, `0.1666...` ou `1.2(34)` → fraction, `0.75 en fraction`, `1/7 en décimal`, `MMXXVI`, `ppcm de 4, 6 et 10` |
+| Pourcentages et arrondis | `15 % de 80`, `augmentation de 20 % de 50`, `pourboire de 15 % sur 80 €`, `évolution de 40 à 50 en pourcentage`, `arrondir 3.14159 à 2 décimales` (ou à la centaine, à 3 chiffres significatifs), `pi à 100 décimales` |
+| Finance | `intérêts composés 1000 € à 5 % pendant 10 ans` (mensuels, continus, simples ; temps de doublement), `mensualité d'un prêt de 200000 € à 3 % sur 20 ans` (tableau d'amortissement), `valeur actuelle de 1000 € dans 5 ans à 4 %` |
+| Chimie | `masse molaire de CuSO4·5H2O` (composition, formule brute), `masse molaire de la caféine`, `équilibrer KMnO4 + HCl -> KCl + MnCl2 + H2O + Cl2`, `masse de 2 mol d'eau`, `18 g d'eau en moles` (masses atomiques IUPAC) |
 | Arithmétique modulaire | `17^100 mod 13`, `2^(10^18) mod 7`, `inverse de 3 modulo 11`, `x^2 ≡ 2 mod 7`, `x ≡ 2 mod 3, x ≡ 3 mod 5` |
 | Équations en entiers | `3x + 5y = 1 en entiers`, `x^2 + y^2 = 25 in integers` |
 | Suites récurrentes | `u(n+1) = 2u(n) + 1, u(0) = 0`, `u_{n+2} = u_{n+1} + u_n, u_0 = 0, u_1 = 1` → forme close et premiers termes |
-| Unités | `100 km/h en m/s`, `72 °F en C`, `1 année-lumière en km`, `1 kWh en J`, `combien de secondes dans une année`, `5 pieds 10 pouces en cm`, `énergie d'un photon de 500 nm` |
-| Constantes | `vitesse de la lumière`, `constante de Planck`, `Avogadro's number`, `masse du proton`, `rayon de Bohr`, `masse de la Terre` |
+| Unités | `100 km/h en m/s`, `72 °F en C`, `1 année-lumière en km`, `1 kWh en J`, `combien de secondes dans une année`, `5 pieds 10 pouces en cm`, `énergie d'un photon de 500 nm`, `convertir 45 degrés en radians` (valeur exacte) |
+| Constantes | `vitesse de la lumière`, `constante de Planck`, `Avogadro's number`, `masse du proton`, `rayon de Bohr`, `masse de la Terre`, `distance de la Terre à la Lune`, `vitesse du son` |
 | Géométrie | `aire d'un cercle de rayon 3 cm`, `volume d'une sphère de rayon 2`, `volume d'un cylindre de rayon 2 et de hauteur 5`, `aire d'un rectangle de 3 par 4`, `périmètre d'un cercle` (formule seule) |
 | Dates | `quel jour de la semaine était le 14 juillet 1789`, `nombre de jours entre le 1er janvier 2026 et le 25 décembre 2026`, `date dans 100 jours`, `how many days until christmas` (réponses relatives à aujourd'hui, jamais mises en cache) |
 | Équations différentielles | `y'' + y = 0, y(0) = 1, y'(0) = 0`, `y' = y`, `dy/dx = x y` ; systèmes `x' = y, y' = -x` (solution, nature de l'équilibre, portrait de phase) |
@@ -87,6 +96,9 @@ ce panneau.
 | Développements limités | dérivées successives, formule de Taylor |
 | Matrices | déterminant (2×2, développement selon une ligne, triangularisation), inverse (formule 2×2, Gauss-Jordan) |
 | Arithmétique | décomposition en facteurs premiers par divisions successives, algorithme d'Euclide (pgcd, ppcm) |
+| Développer, factoriser | formule du binôme, distributivité ; facteur commun, identités remarquables, racines d'un trinôme, racine évidente puis division |
+| Gradient | dérivées partielles une à une, les autres variables étant traitées comme des constantes |
+| Systèmes différentiels | systèmes linéaires 2×2 : forme matricielle, valeurs et vecteurs propres (réels ou complexes), solution générale |
 
 Quand aucune démarche lisible n'est trouvée (par exemple `cos(x) = x`), le
 bouton n'apparaît simplement pas.
@@ -106,12 +118,13 @@ symbolic/
   parsing.py    lecture sûre des expressions (notation « naturelle », liste blanche)
   engine.py     reconnaissance de la requête + calcul des panneaux (« pods »)
   units.py      conversions d'unités et constantes physiques
+  chemistry.py  masses atomiques, lecture des formules chimiques, équilibrage des réactions
   plotting.py   échantillonnage numérique des tracés
   numbers.py    chiffres romains, nombres en toutes lettres (français, anglais)
   i18n.py       langue des résultats : T("texte français") → texte de la langue choisie
   locales/      traductions anglaises (en_*.py), indexées par le texte français
   sandbox.py    confinement du processus de calcul (Landlock + seccomp)
-  steps/        solutions étape par étape (calculus.py, algebra.py, arith.py)
+  steps/        solutions étape par étape (calculus.py, algebra.py, arith.py, transforms.py)
   server.py     serveur HTTP (stdlib) + exécution isolée des requêtes
   static/       interface web (index.html, i18n.js, app.js, plot.js, style.css)
 tests/          tests de bout en bout du moteur, du confinement et des traductions
@@ -178,7 +191,7 @@ confinement est fait par le processus lui-même. Les appels Landlock doivent
 ## Limites
 
 Pas de base de connaissances générale (géographie, histoire, données en temps
-réel…), pas de tracés 3D. Les étapes ne couvrent pas encore les équations
-différentielles, les inéquations ni les sommes de séries. Le rendu des
+réel…). Les étapes ne couvrent pas encore les équations différentielles
+scalaires, les inéquations ni les sommes de séries. Le rendu des
 formules charge KaTeX depuis un CDN : hors ligne, les formules s'affichent en
 LaTeX brut.

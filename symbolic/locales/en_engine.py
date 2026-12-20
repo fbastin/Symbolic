@@ -537,3 +537,359 @@ EN.update({
     "Masse du Soleil": "Mass of the Sun",
     "Masse de la Lune": "Mass of the Moon",
 })
+EN.update({
+    # --- numbers: percentages, rounding, Roman numerals, conversions, greeting
+    "Pourcentage": "Percentage",
+    "Valeur après augmentation": "Value after increase",
+    "Valeur après réduction": "Value after decrease",
+    "Montant de la variation": "Amount of change",
+    "Coefficient multiplicateur": "Multiplier",
+    "Pour revenir à la valeur de départ, il faut multiplier par %(c)s, soit une variation de %(v)s %%.":
+        "To return to the starting value, multiply by %(c)s, a change of %(v)s %%.",
+    "Pourboire": "Tip",
+    "Total à payer": "Total to pay",
+    "Autres pourboires": "Other tips",
+    "Montant de la taxe": "Tax amount",
+    "Montant toutes taxes comprises": "Amount including tax",
+    "Variation absolue": "Absolute change",
+    "Variation en pourcentage": "Percentage change",
+    "Valeur arrondie": "Rounded value",
+    "Valeur de départ": "Starting value",
+    "Règle": "Rule",
+    "Le premier chiffre supprimé est %(d)s ≥ 5 : on arrondit au-dessus.":
+        "The first dropped digit is %(d)s ≥ 5: round up.",
+    "Le premier chiffre supprimé est %(d)s < 5 : on arrondit au-dessous.":
+        "The first dropped digit is %(d)s < 5: round down.",
+    "Nombre de chiffres non pris en charge.": "Unsupported number of digits.",
+    "\\text{%(n)s chiffres significatifs}": "\\text{%(n)s significant figures}",
+    "\\text{%(n)s décimales}": "\\text{%(n)s decimal places}",
+    "\\text{l'unité}": "\\text{the nearest integer}",
+    "%(s)s en chiffres romains": "%(s)s in Roman numerals",
+    "« %(s)s » n'est pas un nombre romain valide.": "“%(s)s” is not a valid Roman numeral.",
+    "Décomposition": "Breakdown",
+    "Fraction irréductible": "Fraction in lowest terms",
+    "La fraction est déjà irréductible.": "The fraction is already in lowest terms.",
+    "On simplifie par le PGCD %(g)s du numérateur et du dénominateur.":
+        "Divide numerator and denominator by their GCD %(g)s.",
+    "Ce nombre est irrationnel : il ne s'écrit pas comme une fraction.":
+        "This number is irrational: it cannot be written as a fraction.",
+    "Un nombre réel est attendu.": "A real number is expected.",
+    "Symbolic": "Symbolic",
+    "Bonjour ! Je suis un moteur de calcul : posez une question de mathématiques, de sciences ou d'unités, "
+    "en français ou en anglais.":
+        "Hello! I am a computational engine: ask a question about mathematics, science or units, "
+        "in English or in French.",
+    "Approximation à %(n)s décimales": "Approximation to %(n)s decimal places",
+    "\\;\\text{ avec %(n)s décimales}": "\\;\\text{ to %(n)s decimal places}",
+    "%(e)s, avec %(n)s décimales": "%(e)s, to %(n)s decimal places",
+    "tour": "turn",
+    "Domaine de validité": "Domain of validity",
+    "La simplification n'est valable que pour ces valeurs.": "The simplification holds only for these values.",
+
+    # --- analysis
+    "Maximum": "Maximum",
+    "Minimum": "Minimum",
+    "Maximum global": "Global maximum",
+    "Minimum global": "Global minimum",
+    "Valeur extrême de la fonction.": "Extreme value of the function.",
+    "Atteint en %(p)s.": "Attained at %(p)s.",
+    "Cette valeur est une borne qui n'est pas atteinte.": "This value is a bound that is not attained.",
+    "La fonction n'est pas majorée : pas de maximum.": "The function is not bounded above: no maximum.",
+    "La fonction n'est pas minorée : pas de minimum.": "The function is not bounded below: no minimum.",
+    "point critique": "critical point",
+    "borne": "endpoint",
+    "Sans contrainte, une fonction de plusieurs variables n'atteint pas toujours un maximum ou un minimum global ; "
+    "les points critiques sont les candidats.":
+        "Without constraints, a function of several variables need not have a global maximum or minimum; "
+        "the critical points are the candidates.",
+    "Un intervalle n'a de sens que pour une fonction d'une variable.":
+        "An interval only makes sense for a function of one variable.",
+    "sous la contrainte": "subject to",
+    "Système de Lagrange": "Lagrange system",
+    "Points candidats": "Candidate points",
+    "Aucun point candidat réel.": "No real candidate point.",
+    "La contrainte doit être une égalité, par ex. « x + y = 10 ».":
+        "The constraint must be an equation, e.g. “x + y = 10”.",
+    "Optimisation sous contrainte : deux à quatre variables et moins de contraintes que de variables.":
+        "Constrained optimization: two to four variables and fewer constraints than variables.",
+    "La contrainte définit un ensemble fermé borné : f y atteint son maximum et son minimum, parmi les points candidats.":
+        "The constraint defines a closed bounded set: f attains its maximum and minimum there, among the candidate points.",
+    "La contrainte n'est pas bornée : cette valeur est extrême parmi les candidats, sans garantie d'extremum global.":
+        "The constraint is unbounded: this value is extreme among the candidates, with no guarantee of a global extremum.",
+    "Pas de maximum : f n'est pas majorée sur la contrainte.": "No maximum: f is not bounded above on the constraint.",
+    "Pas de minimum : f n'est pas minorée sur la contrainte.": "No minimum: f is not bounded below on the constraint.",
+    "Deux fonctions d'une même variable sont attendues.": "Two functions of the same variable are expected.",
+    "Les courbes ne délimitent pas de domaine borné : précisez les bornes, par ex. « de 0 à 1 ».":
+        "The curves do not enclose a bounded region: give the bounds, e.g. “from 0 to 1”.",
+    "On intègre la valeur absolue de la différence, en coupant l'intervalle aux points où les courbes se croisent.":
+        "Integrate the absolute value of the difference, splitting the interval where the curves cross.",
+    "Précisez les bornes, par ex. « volume de révolution de sqrt(x) de 0 à 4 ».":
+        "Give the bounds, e.g. “volume of revolution of sqrt(x) from 0 to 4”.",
+    "Rotation autour de l'axe des ordonnées : l'intervalle doit être dans x ≥ 0.":
+        "Rotation about the y axis: the interval must lie in x ≥ 0.",
+    "Méthode des disques : chaque tranche est un disque de rayon |f(x)|.":
+        "Disk method: each slice is a disk of radius |f(x)|.",
+    "Méthode des coquilles cylindriques : rayon x, hauteur |f(x)|.":
+        "Shell method: radius x, height |f(x)|.",
+    "axe %(a)s": "%(a)s axis",
+    "aire": "area",
+    "Valeur moyenne": "Average value",
+    "La fonction n'est pas définie sur tout l'intervalle.": "The function is not defined on the whole interval.",
+    "Équivalent": "Asymptotic equivalent",
+    "au voisinage de": "near",
+    "Pas d'équivalent simple trouvé.": "No simple equivalent found.",
+    "Somme": "Sum",
+    "converge": "converges",
+    "diverge": "diverges",
+    "Le terme général ne doit dépendre que de %(n)s.": "The general term must depend on %(n)s only.",
+    "Un terme général en n est attendu, par ex. « 1/n^2 ».": "A general term in n is expected, e.g. “1/n^2”.",
+    "Le terme général ne tend pas vers 0 (sa limite vaut %(l)s) : la série diverge grossièrement.":
+        "The general term does not tend to 0 (its limit is %(l)s): the series diverges (term test).",
+    "Le terme général est équivalent à %(g)s, de signe constant : par comparaison avec une série de Riemann "
+    "(exposant %(p)s), la série %(v)s.":
+        "The general term is asymptotic to %(g)s and has constant sign: by comparison with a p-series "
+        "(exponent %(p)s), the series %(v)s.",
+    "Règle de d'Alembert : |u(n+1)/u(n)| tend vers %(l)s, %(c)s 1 : la série %(v)s.":
+        "Ratio test: |u(n+1)/u(n)| tends to %(l)s, %(c)s 1: the series %(v)s.",
+    "Série alternée dont la valeur absolue du terme décroît vers 0 : elle converge (critère des séries alternées).":
+        "Alternating series whose terms decrease to 0 in absolute value: it converges (alternating series test).",
+    "Le terme général ne tend pas vers 0 (|u(n)| tend vers %(l)s) : la série diverge grossièrement.":
+        "The general term does not tend to 0 (|u(n)| tends to %(l)s): the series diverges (term test).",
+    "Rayon de convergence": "Radius of convergence",
+    "Intervalle de convergence": "Interval of convergence",
+    "Règle de d'Alembert : la série converge quand %(l)s < 1.": "Ratio test: the series converges when %(l)s < 1.",
+    "En x = %(a)s la série %(u)s ; en x = %(b)s elle %(v)s.": "At x = %(a)s the series %(u)s; at x = %(b)s it %(v)s.",
+    "Une série entière en n est attendue, par ex. « sum x^n/n ».": "A power series in n is expected, e.g. “sum x^n/n”.",
+    "Dérivée n-ième": "n-th derivative",
+    "Vérification": "Check",
+    "La formule redonne les dérivées calculées directement pour n = 1 à 5 ; elle se démontre par récurrence.":
+        "The formula agrees with the derivatives computed directly for n = 1 to 5; it is proved by induction.",
+    "Pas de formule générale trouvée ; voici les premières dérivées.":
+        "No general formula found; here are the first derivatives.",
+    "Premières dérivées": "First derivatives",
+    "Ordre non pris en charge.": "Unsupported order.",
+    "Tableau de variations": "Table of variations",
+    "Tableau de variations de %(f)s": "Table of variations of %(f)s",
+    "Sens de variation": "Monotonicity",
+    "croissante sur": "increasing on",
+    "décroissante sur": "decreasing on",
+    "Formule d'itération": "Iteration formula",
+    "Racine approchée": "Approximate root",
+    "Convergence en %(k)s itérations.": "Converged in %(k)s iterations.",
+    "Itérations": "Iterations",
+    "La méthode ne converge pas depuis ce point de départ ; essayez une autre valeur de x0.":
+        "The method does not converge from this starting point; try another value of x0.",
+    "Une équation en une variable est attendue.": "An equation in one variable is expected.",
+    "Méthode des trapèzes": "Trapezoidal rule",
+    "Méthode de Simpson": "Simpson's rule",
+    "Méthode du point milieu": "Midpoint rule",
+    "Approximation": "Approximation",
+    "Erreur": "Error",
+    "Précisez les bornes, par ex. « intégrale de x^2 de 0 à 1 par la méthode des trapèzes ».":
+        "Give the bounds, e.g. “integral of x^2 from 0 to 1 by the trapezoidal rule”.",
+    "Discriminant": "Discriminant",
+    "Interprétation du signe": "Meaning of the sign",
+    "Un polynôme est attendu.": "A polynomial is expected.",
+    "Le discriminant concerne les polynômes de degré au moins 2.":
+        "The discriminant applies to polynomials of degree at least 2.",
+    "Δ > 0 : %(n)s racines réelles distinctes.": "Δ > 0: %(n)s distinct real roots.",
+    "Δ = 0 : une racine multiple.": "Δ = 0: a repeated root.",
+    "Δ < 0 : deux racines complexes conjuguées, pas de racine réelle.":
+        "Δ < 0: two complex conjugate roots, no real root.",
+    "Δ > 0 : racines toutes distinctes.": "Δ > 0: all roots are distinct.",
+    "Δ < 0 : racines distinctes, dont des racines complexes non réelles.":
+        "Δ < 0: distinct roots, some of them non-real.",
+
+    # --- geometry, matrices, complex numbers
+    "Distance": "Distance",
+    "Milieu": "Midpoint",
+    "milieu": "midpoint",
+    "droite passant par": "line through",
+    "cercle passant par": "circle through",
+    "et": "and",
+    "Équation réduite": "Slope-intercept form",
+    "Pente et ordonnée à l'origine": "Slope and y-intercept",
+    "Équation cartésienne": "Standard form",
+    "Vecteur directeur": "Direction vector",
+    "Représentation paramétrique": "Parametric form",
+    "Droite verticale : pas de pente.": "Vertical line: no slope.",
+    "Équation": "Equation",
+    "Longueurs des côtés": "Side lengths",
+    "En dimension 3, seule l'aire d'un triangle est prise en charge.": "In 3D, only the area of a triangle is supported.",
+    "Centre et rayon": "Center and radius",
+    "Les trois points sont alignés : aucun cercle ne passe par eux.":
+        "The three points are collinear: no circle passes through them.",
+    "Points d'intersection": "Intersection points",
+    "Aucun point d'intersection réel.": "No real intersection point.",
+    "Les deux équations décrivent la même courbe (ou des courbes confondues sur une partie).":
+        "The two equations describe the same curve (or curves that coincide on a part).",
+    "Hypoténuse": "Hypotenuse",
+    "Théorème de Pythagore": "Pythagorean theorem",
+    "Système équivalent": "Equivalent system",
+    "Le second membre doit être un vecteur ou une matrice.": "The right-hand side must be a vector or a matrix.",
+    "Dimensions incompatibles.": "Incompatible dimensions.",
+    "Le système n'a pas de solution.": "The system has no solution.",
+    "Infinité de solutions : %(p)s sont des paramètres libres.": "Infinitely many solutions: %(p)s are free parameters.",
+    "Projection": "Projection",
+    "Projection scalaire": "Scalar projection",
+    "Composante orthogonale": "Orthogonal component",
+    "On ne peut pas projeter sur le vecteur nul.": "Cannot project onto the zero vector.",
+    "Taille non prise en charge (12 au plus).": "Unsupported size (12 at most).",
+    "Partie réelle": "Real part",
+    "Partie imaginaire": "Imaginary part",
+    "Conjugué": "Conjugate",
+    "Dans le plan complexe": "In the complex plane",
+
+    # --- statistics
+    "Quartiles": "Quartiles",
+    "Écart interquartile": "Interquartile range",
+    "Résumé en cinq nombres": "Five-number summary",
+    "Valeurs atypiques": "Outliers",
+    "Hors de [Q1 - 1,5 IQR ; Q3 + 1,5 IQR] : %(v)s.": "Outside [Q1 - 1.5 IQR, Q3 + 1.5 IQR]: %(v)s.",
+    "Autres conventions": "Other conventions",
+    "Les quartiles principaux sont les médianes des deux moitiés de la série.":
+        "The main quartiles are the medians of the two halves of the data.",
+    "rang ⌈n/4⌉ et ⌈3n/4⌉ (lycée en France)": "ranks ⌈n/4⌉ and ⌈3n/4⌉ (French high-school convention)",
+    "interpolation linéaire (tableurs, NumPy)": "linear interpolation (spreadsheets, NumPy)",
+    "Centile": "Percentile",
+    "Déciles": "Deciles",
+    "Interpolation linéaire entre les valeurs ordonnées.": "Linear interpolation between the sorted values.",
+    "X compte les « %(f)s » en %(n)s lancers indépendants d'une pièce équilibrée : loi binomiale de paramètres "
+    "n = %(n)s et p = 1/2.":
+        "X counts the “%(f)s” in %(n)s independent tosses of a fair coin: binomial distribution with parameters "
+        "n = %(n)s and p = 1/2.",
+    "Intervalle de confiance": "Confidence interval",
+    "Marge d'erreur": "Margin of error",
+    "Quantile de la %(l)s.": "Quantile of the %(l)s.",
+    "loi de Student à %(d)s degrés de liberté": "Student's t distribution with %(d)s degrees of freedom",
+    "loi normale (écart type connu)": "normal distribution (known standard deviation)",
+    "n p ou n (1 - p) est inférieur à 5 : l'approximation normale est peu fiable.":
+        "n p or n (1 - p) is less than 5: the normal approximation is unreliable.",
+    "Niveau de confiance invalide.": "Invalid confidence level.",
+    "Précisez la taille de l'échantillon, par ex. « n = 25 ».": "Give the sample size, e.g. “n = 25”.",
+    "Précisez la moyenne et l'écart type, par ex. « moyenne 10 écart type 2 n = 25 ».":
+        "Give the mean and the standard deviation, e.g. “mean 10 sd 2 n = 25”.",
+    "Covariance": "Covariance",
+    "covariance": "covariance",
+    "covariance (échantillon)": "covariance (sample)",
+    "Corrélation": "Correlation",
+    "Corrélation linéaire %(s)s, %(d)s.": "Linear correlation: %(s)s, %(d)s.",
+    "très forte": "very strong",
+    "forte": "strong",
+    "modérée": "moderate",
+    "faible": "weak",
+    "positive": "positive",
+    "négative": "negative",
+    "nulle": "zero",
+    "Moyennes": "Means",
+    "Deux séries de même longueur sont attendues.": "Two data sets of the same length are expected.",
+
+    # --- finance
+    "Valeur acquise": "Future value",
+    "valeur acquise": "future value",
+    "Intérêts gagnés": "Interest earned",
+    "Taux effectif annuel": "Effective annual rate",
+    "Temps de doublement": "Doubling time",
+    "Règle de 72 : 72 / %(r)s ≈ %(v)s ans.": "Rule of 72: 72 / %(r)s ≈ %(v)s years.",
+    "Évolution": "Growth",
+    "intérêts simples": "simple interest",
+    "\\ \\text{ans}": "\\ \\text{years}",
+    "\\text{Année}": "\\text{Year}",
+    "année": "year",
+    "Durée non prise en charge.": "Unsupported duration.",
+    "Valeurs incohérentes.": "Inconsistent values.",
+    "Mensualité": "Monthly payment",
+    "Coût total": "Total cost",
+    "total remboursé": "total repaid",
+    "intérêts": "interest",
+    "\\text{total remboursé}": "\\text{total repaid}",
+    "\\text{intérêts}": "\\text{interest}",
+    "\\ \\text{mois}": "\\ \\text{months}",
+    "Tableau d'amortissement": "Amortization schedule",
+    "\\text{année} & \\text{intérêts} & \\text{capital} & \\text{restant dû}":
+        "\\text{year} & \\text{interest} & \\text{principal} & \\text{balance}",
+    "Capital restant dû": "Remaining balance",
+    "capital restant dû": "remaining balance",
+    "Valeur actuelle": "Present value",
+    "Facteur d'actualisation": "Discount factor",
+
+    # --- chemistry
+    "Équation équilibrée": "Balanced equation",
+    "Bilan des atomes": "Atom count",
+    "Masses molaires": "Molar masses",
+    "Conservation de la masse : %(a)s g = %(b)s g.": "Conservation of mass: %(a)s g = %(b)s g.",
+    "Aucun équilibrage n'existe : vérifiez les formules.": "No balancing exists: check the formulas.",
+    "Plusieurs équilibrages indépendants existent : la réaction est une combinaison de réactions plus simples.":
+        "Several independent balancings exist: the reaction is a combination of simpler reactions.",
+    "Formule chimique non reconnue.": "Unrecognized chemical formula.",
+    "Masse": "Mass",
+    "Quantité de matière": "Amount of substance",
+    "Nombre d'entités": "Number of entities",
+    "Masse molaire": "Molar mass",
+    "Composition": "Composition",
+    "Formule brute": "Molecular formula",
+    "Masses atomiques standard (IUPAC, valeurs abrégées).": "Standard atomic weights (IUPAC, abridged values).",
+    "Pour %(e)s, sans isotope stable, on prend le nombre de masse de l'isotope le plus stable.":
+        "For %(e)s, which has no stable isotope, the mass number of the most stable isotope is used.",
+
+    # --- fields and surfaces
+    "Champ de vecteurs": "Vector field",
+    "Divergence et rotationnel": "Divergence and curl",
+    "Potentiel": "Potential",
+    "Le rotationnel est nul : le champ dérive d'un potentiel (sur un domaine simplement connexe).":
+        "The curl is zero: the field derives from a potential (on a simply connected domain).",
+    "Les composantes doivent dépendre de x et y.": "The components must depend on x and y.",
+    "Un champ du plan est attendu, par ex. « champ de vecteurs (y, -x) ».":
+        "A planar field is expected, e.g. “vector field (y, -x)”.",
+    "Champ de pentes": "Slope field",
+    "Lecture": "How to read it",
+    "En chaque point, le segment a pour pente f(x, y) ; les courbes sont des solutions approchées "
+    "(méthode de Runge-Kutta).":
+        "At each point the segment has slope f(x, y); the curves are approximate solutions "
+        "(Runge-Kutta method).",
+    "Une équation de la forme y' = f(x, y) est attendue.": "An equation of the form y' = f(x, y) is expected.",
+    "Trois composantes (x(u,v), y(u,v), z(u,v)) sont attendues.": "Three components (x(u,v), y(u,v), z(u,v)) are expected.",
+    "Deux paramètres sont attendus, par ex. u et v.": "Two parameters are expected, e.g. u and v.",
+
+    # --- steps
+    "On développe %(t)s :": "Expand %(t)s:",
+    "Formule du binôme avec %(a)s et %(b)s :": "Binomial formula with %(a)s and %(b)s:",
+    "On calcule chaque terme :": "Compute each term:",
+    "On distribue %(c)s :": "Distribute %(c)s:",
+    "Double distributivité : chaque terme du premier facteur multiplie chaque terme du second.":
+        "Distribute twice: each term of the first factor multiplies each term of the second.",
+    "On calcule et on regroupe les termes semblables :": "Compute and collect like terms:",
+    "On regroupe les termes semblables :": "Collect like terms:",
+    "On factorise %(q)s :": "Factor %(q)s:",
+    "On met en facteur %(c)s, commun à tous les termes :": "Take out the common factor %(c)s:",
+    "Identité remarquable %(f)s :": "Special product %(f)s:",
+    "On cherche les racines du trinôme :": "Find the roots of the quadratic:",
+    "Pas de racine réelle : le trinôme ne se factorise pas sur ℝ.":
+        "No real root: the quadratic does not factor over ℝ.",
+    "Un trinôme de racines \\(x_1\\) et \\(x_2\\) s'écrit \\(a(x - x_1)(x - x_2)\\) :":
+        "A quadratic with roots \\(x_1\\) and \\(x_2\\) is \\(a(x - x_1)(x - x_2)\\):",
+    "%(r)s est une racine évidente :": "%(r)s is an obvious root:",
+    "On divise par %(d)s :": "Divide by %(d)s:",
+    "Forme factorisée :": "Factored form:",
+    "Dérivée partielle par rapport à %(v)s (%(o)s traité comme une constante) :":
+        "Partial derivative with respect to %(v)s (%(o)s treated as a constant):",
+    "On rassemble les dérivées partielles :": "Collect the partial derivatives:",
+    "On remplace :": "Substitute:",
+    "Composante par composante :": "Component by component:",
+    "On écrit le système sous forme matricielle %(f)s :": "Write the system in matrix form %(f)s:",
+    "Polynôme caractéristique :": "Characteristic polynomial:",
+    "Valeurs propres :": "Eigenvalues:",
+    "Vecteur propre pour %(l)s :": "Eigenvector for %(l)s:",
+    "Solution générale : combinaison des solutions propres %(f)s :":
+        "General solution: combination of the eigen-solutions %(f)s:",
+    "Valeurs propres complexes %(l)s : on prend un vecteur propre complexe pour %(l1)s :":
+        "Complex eigenvalues %(l)s: take a complex eigenvector for %(l1)s:",
+    "Les parties réelle et imaginaire de %(f)s donnent deux solutions réelles indépendantes :":
+        "The real and imaginary parts of %(f)s give two independent real solutions:",
+    "Solution générale %(f)s :": "General solution %(f)s:",
+
+    # --- constants
+    "Distance moyenne Terre-Lune": "Mean Earth–Moon distance",
+    "Distance moyenne Terre-Soleil (unité astronomique)": "Mean Earth–Sun distance (astronomical unit)",
+    "Vitesse du son dans l'air sec à 20 °C": "Speed of sound in dry air at 20 °C",
+})

@@ -108,6 +108,28 @@ QUERIES = [
     "0.999...", "sqrt(8) simplified", "how many seconds in a year", "5 ft 10 in to cm", "proton mass",
     "energy of a 500 nm photon", "volume of a sphere of radius 2 cm", "area of a circle", "100 days from now",
     "what day of the week was July 4, 1776", "days between 2026-01-01 and 2026-12-25",
+    # percentages, rounding, numerals, finance, chemistry
+    "15% tip on 80", "increase 50 by 20%", "percent change from 40 to 50", "round 3.14159 to 2 decimals",
+    "round 1234.5678 to the nearest hundred", "MMXXVI", "0.75 to fraction", "1/7 to decimal", "pi to 20 decimal places",
+    "hello", "compound interest 1000 at 5% for 10 years", "continuous compounding 1000 at 5% for 10 years",
+    "monthly payment on a 200000 loan at 3% for 30 years", "present value of 1000 in 5 years at 4%",
+    "molar mass of NaCl", "molar mass of CuSO4·5H2O", "molar mass of uranium", "balance KMnO4 + HCl -> KCl + MnCl2 + H2O + Cl2",
+    "2 mol of H2O in grams", "90 degrees to radians", "pi/3 rad to degrees", "speed of sound", "earth moon distance",
+    # calculus and algebra added later
+    "maximum of x e^(-x)", "minimize x^2 + y^2 subject to x + y = 1", "area between x^2 and x from 0 to 1",
+    "volume of revolution of sqrt(x) from 0 to 4", "average value of sin(x) on [0, pi]", "equivalent of sin(x) - x at 0",
+    "does sum 1/n^2 converge", "does the series (-1)^n/n converge", "radius of convergence of sum x^n/n",
+    "nth derivative of x e^x", "table of variations of x^3 - 3x", "newton's method for x^3 - 2 = 0",
+    "integral of x^2 from 0 to 1 by simpson's rule", "discriminant of x^2 + x + 1", "simplify (x^3 - 8)/(x - 2)",
+    "linearize cos(x)^3", "expand (x+1)^3 step by step", "factor x^2 - 5x + 6 step by step", "factor x^3 - 6x^2 + 11x - 6",
+    # geometry, matrices, complex numbers, statistics, plots
+    "distance from (1,2) to (4,6)", "distance from (0,0) to the line 3x + 4y = 10", "midpoint of (1,2) and (3,8)",
+    "line through (1,2) and (3,4)", "area of the triangle (0,0), (4,0), (0,3)", "circle through (0,0), (1,0), (0,1)",
+    "intersection of y = 2x + 1 and y = -x + 4", "hypotenuse of a right triangle with legs 3 and 4",
+    "solve [[1,2],[3,4]] X = [5,6]", "projection of (1,2) onto (1,0)", "identity matrix 3", "real part of (1+2i)/(3-i)",
+    "cube roots of 1", "quartiles of 1, 2, 3, 4, 5, 6, 7, 8, 100", "probability of 2 heads in 3 coin flips",
+    "95% confidence interval mean 10 sd 2 n 25", "covariance of (1,2,3) and (2,4,7)", "number of ways to choose 3 from 10",
+    "vector field (y, -x)", "slope field y' = x - y", "plot the parametric surface (cos u sin v, sin u sin v, cos v)",
 ]
 
 
