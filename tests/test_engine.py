@@ -1226,6 +1226,16 @@ class NinthRoundTests(unittest.TestCase):
         self.assertIn("60", texts(pods("ppcm de 4, 6 et 10")[1]["Résultat"]))
         self.assertIn("Il manque l'expression", answer("dérivée de")["error"])
 
+    def test_negative_values_in_formulas(self):
+        """Negative numbers keep their parentheses: no « 4 · 1 · -4 », « 6 - -2 » or « 3 -x(x - 2) »."""
+        def latex(query, title):
+            return " | ".join(i["latex"] for i in pods(query)[1][title]["items"])
+        self.assertIn(r"\left(-3\right)^2 - 4 \cdot 1 \cdot \left(-4\right) = 25", latex("discriminant de x^2 - 3x - 4", "Calcul"))
+        self.assertIn(r"6 - \left(-2\right)", latex("distance entre (1,-2) et (-4,6)", "Formule"))
+        self.assertIn(r"v_1 - 2\,v_2 + v_3 = 0", latex("les vecteurs (1,2,3), (4,5,6), (7,8,9) sont-ils libres", "Relation de dépendance"))
+        self.assertIn(r"3\,\left(- x", latex("polynôme de degré 2 passant par (0,1), (1,3), (2,7)", "Forme de Lagrange"))
+        self.assertIn(r"\left(-1\right)\,", latex("coordonnées de (3,5) dans la base (1,1), (1,-1)", "Vérification"))
+
     def test_dates_and_geography(self):
         self.assertIn("30 mars 2027", texts(pods("100 jours après le 20 décembre 2026")[1]["Date"]))
         self.assertIn("30 mars 2027", texts(pods("20 décembre 2026 + 100 jours")[1]["Date"]))

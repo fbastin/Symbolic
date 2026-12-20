@@ -7595,7 +7595,8 @@ def handle_discriminant(q, res):
     res.add(T("Discriminant"), item(latex=rf"\Delta = {tex(D)}", text=f"Δ = {txt(D)}"), primary=True)
     if poly.degree() == 2:
         a, b, c = poly.all_coeffs()
-        res.add(T("Calcul"), item(latex=rf"\Delta = b^2 - 4ac = {tex(sp.Mul(b, b, evaluate=False)) if b.is_Atom else '(' + tex(b) + ')^2'}"
+        bsq = rf"{tex(b)}^2" if (b.is_Integer and b >= 0) or b.is_Symbol else rf"\left({tex(b)}\right)^2"
+        res.add(T("Calcul"), item(latex=rf"\Delta = b^2 - 4ac = {bsq}"
                                         rf" - 4 \cdot {paren_tex(a)} \cdot {paren_tex(c)} = {tex(D)}",
                                   text=f"Δ = b² - 4ac = {txt(D)}"))
     if D.is_number:
@@ -7613,7 +7614,11 @@ def handle_discriminant(q, res):
 
 
 def paren_tex(v):
-    return tex(v) if (v.is_Atom and not (v.is_Number and v < 0)) else rf"\left({tex(v)}\right)"
+    """LaTeX of v, in parentheses when it is a sum or carries a minus sign: 4 · (−4), 6 − (−2), (n − 1) r, but 3 · 2x."""
+    v = sp.sympify(v)
+    if v.is_Add or (isinstance(v, sp.Expr) and v.could_extract_minus_sign()):
+        return rf"\left({tex(v)}\right)"
+    return tex(v)
 
 
 # ================================================================== analytic geometry
@@ -11786,10 +11791,6 @@ def handle_sequences(q, res):
     return False
 
 
-def paren_tex(e):
-    return rf"\left({tex(e)}\right)" if sp.sympify(e).is_Add else tex(e)
-
-
 # ------------------------------------------------------------------ polynomials
 
 def handle_polynomial_tools(q, res):
@@ -11991,8 +11992,13 @@ def handle_linear_algebra_extras(q, res):
             c = A.nullspace()[0]
             c = c * sp.lcm([sp.fraction(t)[1] for t in c])
             names = [f"v_{i + 1}" for i in range(len(vs))]
-            rel = " + ".join(f"{paren_tex(ci)}\\,{nm}" if ci != 1 else nm for ci, nm in zip(c, names) if ci != 0)
-            res.add(T("Relation de dépendance"), item(latex=rel.replace("+ \\left(-", "- \\left(") + " = 0", text=txt(c.T)))
+            rel = ""
+            for ci, nm in zip(c, names):
+                if ci == 0:
+                    continue
+                body = nm if abs(ci) == 1 else f"{tex(abs(ci))}\\,{nm}"
+                rel += (f" - {body}" if ci < 0 else f" + {body}") if rel else (f"-{body}" if ci < 0 else body)
+            res.add(T("Relation de dépendance"), item(latex=rel + " = 0", text=txt(c.T)))
         if A.is_square:
             res.add(T("Déterminant"), item(A.det()))
         return True
