@@ -150,6 +150,33 @@ QUERIES = [
     "rotation matrix of angle pi/3", "nth power of [[1,1],[0,1]]", "[[1,2],[3,4]] * (1,1)",
     "easter 2027", "is 2028 a leap year", "how old is someone born on March 3, 1990", "how many days in February 2028",
     "week number of March 15, 2027", "time between 8:15 and 17:40", "1 To en Go", "how many ways to arrange the letters of MISSISSIPPI",
+    # round 6
+    "solve y' + 2y = 4 step by step", "y' + y = x", "y'' - y = e^x", "y'' + 4y = 0, y(0) = 1, y'(0) = 0", "y' = y^2", "y' = x/y, y(0) = 1",
+    "-2x + 3 > 7", "(x-1)/(x+2) >= 0", "|x - 1| < 3", "|2x + 1| > 5", "x^2 - 3x + 2 > 0 step by step",
+    "sum of 1/2^n for n from 0 to oo", "sum of 1/(n(n+1)) from n = 1 to oo", "sum of k^2 + k for k from 1 to n",
+    "solve e^(2x) + e^x - 6 = 0", "solve 4^x - 3*2^x + 2 = 0", "solve ln(x) + ln(x - 1) = ln(6)",
+    "arithmetic sequence with first term 2 and common difference 3", "geometric sequence with first term 5 and ratio 1/2",
+    "collatz sequence of 27", "is the sequence n/(n+1) increasing", "first terms of a_n = n^2 + 1", "sum of the first 20 terms of 3n - 1",
+    "remainder of x^5 + 1 divided by x^2 + 1", "remainder of 2^100 divided by 7", "multiplicity of the root 1 in (x-1)^3 (x+2)",
+    "polynomial through (0,1), (1,3), (2,7)", "sum and product of the roots of 2x^2 - 3x + 1", "coefficient of x^3 in (1 + x)^7",
+    "degree of x^5 + 3x^2 + 1", "column space of [[1,2],[2,4]]", "null space basis of [[1,1,1],[1,2,3]]",
+    "are (1,2,3), (4,5,6), (7,8,9) linearly independent", "rank of the vectors (1,0,1), (0,1,1), (1,1,2)",
+    "coordinates of (3,5) in the basis (1,1), (1,-1)", "triple product of (1,0,0), (0,1,0), (0,0,1)", "cofactor matrix of [[1,2],[3,4]]",
+    "bayes theorem", "P(A|B) with P(A and B) = 0.2 and P(B) = 0.5", "P(A or B) with P(A) = 0.3, P(B) = 0.4, P(A and B) = 0.1",
+    "probability of 2 girls in 3 children", "probability of 2 red balls drawing 2 from 3 red and 5 blue", "birthday problem 23 people",
+    "hypergeometric N = 20, K = 5, n = 4, P(X = 2)", "95th percentile of the standard normal", "number of divisors of 360",
+    "sum of divisors of 28", "euler totient of 100", "is 2024 divisible by 8", "last digit of 7^2024", "twin primes below 100",
+    "bezout coefficients for 240 and 46", "are 15 and 28 coprime", "continued fraction of sqrt(2)", "continued fraction of 355/113",
+    "does the integral of 1/x^2 from 1 to oo converge", "riemann sum of x^2 on [0, 1] with 4 rectangles",
+    "logarithmic derivative of x^2 e^x", "is sin(x)/x continuous at 0", "is 1/x continuous at 0",
+    "intermediate value theorem x^3 + x - 1 on [0, 1]", "left limit of 1/x at 0", "double angle formulas", "unit circle pi/6",
+    "pythagorean theorem a = 3, b = 4", "arc length of radius 2 and angle pi/3", "area of a sector of radius 3 and angle 60 degrees",
+    "area of an ellipse with semi-axes 3 and 2", "line through (1,2) with slope 3", "angle between the lines y = x and y = 2x",
+    "area of the parallelogram spanned by (1,2) and (3,1)", "volume of the tetrahedron (0,0,0), (1,0,0), (0,1,0), (0,0,1)",
+    "center and radius of x^2 + y^2 - 4x + 6y = 3", "20% VAT on 150", "pre-tax price of 120 with 20% VAT",
+    "if 3 kg cost 12, how much do 5 kg cost", "convert 1h45 to minutes", "20h30 + 5h45", "speed for 15 km in 1h30",
+    "mean of 12, 15 and 9 with weights 1, 2, 3", "45 out of 60 as a percentage", "15% off then 10% off",
+    "fuel for 450 km at 6 L/100 km", "fourth root of 81",
 ]
 
 
@@ -173,7 +200,7 @@ class EnglishOutputTests(unittest.TestCase):
             warnings.simplefilter("ignore")
             for q in QUERIES:
                 for text in english_texts(answer(q, "en")):
-                    if text and FRENCH.search(text.replace("Hôpital", "Hopital")):   # English spelling too
+                    if text and FRENCH.search(text.replace("Hôpital", "Hopital").replace("Bézout", "Bezout")):   # English spelling too
                         leaks.append(f"{q!r}: {text[:100]!r}")
         self.assertEqual(leaks, [], "\n" + "\n".join(leaks))
 

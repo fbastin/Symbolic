@@ -279,6 +279,104 @@ def _isolate(L, R, x, depth=0):
     raise NoSteps()
 
 
+# ================================================================== substitution X = e^(cx), logarithms
+
+def _exp_substitution(lhs, rhs, x):
+    """a e^(2x) + b e^x + c = 0 (or 4^x - 3·2^x + 2 = 0): put X = e^(cx), solve in X > 0, go back to x."""
+    expr = sp.expand(lhs - rhs)
+    exps = [a for a in expr.atoms(sp.exp) if a.has(x)]
+    pows = [a for a in expr.atoms(sp.Pow) if a.exp.has(x) and not a.base.has(x)]
+    if exps and pows or not (exps or pows):
+        return None
+    if exps:
+        ks = [sp.simplify(a.args[0] / x) for a in exps]
+        base = sp.E
+    else:
+        bases = sorted({a.base for a in pows}, key=lambda b: float(b))
+        b0 = bases[0]
+        if not (b0.is_Integer and b0 > 1):
+            return None
+        ks = []
+        for a in pows:
+            if not a.base.is_Integer:
+                return None
+            mult, exact = sp.integer_log(int(a.base), int(b0))
+            if not exact:
+                return None
+            ks.append(sp.simplify(mult * a.exp / x))
+        base = b0
+    if not all(k.is_Rational and k > 0 for k in ks):
+        return None
+    c = ks[0]
+    for k in ks[1:]:
+        c = sp.gcd(c, k)
+    X = sp.Symbol("X", positive=True)
+    u = sp.exp(c * x) if base == sp.E else base**(c * x)
+    P = expr
+    for a, k in zip(exps or pows, ks):
+        P = P.subs(a, X**int(k / c))
+    P = sp.expand(P)
+    if P.has(x) or not P.is_polynomial(X) or sp.degree(P, X) < 2:
+        return None
+    Xs = sp.Symbol("X")
+    steps = [Step(T("On pose %(u)s, avec %(c)s :", u=m(sp.Eq(Xs, u)), c=r"\(X > 0\)"), rf"{tex(P.subs(X, Xs))} = 0")]
+    cands, sub = _poly(P.subs(X, Xs), Xs)
+    if cands is None:
+        raise NoSteps()
+    steps += sub
+    sols = []
+    for r in cands:
+        if not (r.is_real and r > 0):
+            steps.append(Step(T("%(r)s est exclue car %(c)s.", r=m(sp.Eq(Xs, r)), c=r"\(X > 0\)")))
+            continue
+        val = sp.simplify(sp.log(r) / (c * sp.log(base)))
+        steps.append(Step(T("On revient à %(x)s :", x=m(x)), rf"{tex(u)} = {tex(r)} \iff {tex(x)} = {tex(val)}"))
+        sols.append(val)
+    sols = _uniq(sols)
+    steps.append(Step(T("Solution(s) : %(s)s", s=_sols_text(x, sols))))
+    return steps
+
+
+def _log_equation(lhs, rhs, x):
+    """ln A + ln B = ln C: conditions of existence, combine the logarithms, compare the arguments."""
+    logs = [a for a in (lhs - rhs).atoms(sp.log) if a.has(x)]
+    if len(logs) < 2 or not all(a.args[0].is_polynomial(x) for a in logs):
+        return None
+    L, R = sp.logcombine(sp.expand_log(lhs, force=True), force=True), sp.logcombine(sp.expand_log(rhs, force=True), force=True)
+    if not isinstance(L, sp.log):
+        L, R = sp.logcombine(lhs - rhs, force=True), sp.S.Zero
+        if not isinstance(L, sp.log):
+            return None
+    if R.has(x) and not isinstance(R, sp.log):
+        return None
+    A = L.args[0]
+    B = R.args[0] if isinstance(R, sp.log) else sp.exp(R)
+    steps = [Step(T("Conditions d'existence : chaque logarithme doit avoir un argument strictement positif :"),
+                  r",\quad ".join(f"{tex(a.args[0])} > 0" for a in sorted(logs, key=str)))]
+    steps.append(Step(T("On regroupe les logarithmes avec %(f)s :", f=r"\(\ln a + \ln b = \ln(ab)\)"),
+                      rf"\ln\left({tex(A)}\right) = " + (rf"\ln\left({tex(B)}\right)" if isinstance(R, sp.log) else tex(R))))
+    P, den = sp.fraction(sp.together(A - B))
+    P = sp.expand(P)
+    if den.has(x) or not P.is_polynomial(x):
+        return None
+    steps.append(Step(T("La fonction ln est strictement croissante, donc les arguments sont égaux :"),
+                      rf"{tex(A)} = {tex(B)} \iff {tex(P)} = 0"))
+    cands, sub = _poly(P, x)
+    if cands is None:
+        raise NoSteps()
+    steps += sub
+    good = []
+    for c in cands:
+        ok = c.is_real and all(sp.simplify(a.args[0].subs(x, c)) > 0 for a in logs)
+        steps.append(Step(T(r"Vérification de \(%(x)s = %(c)s\) : elle convient.", x=tex(x), c=tex(c)) if ok else
+                          T("%(e)s ne vérifie pas les conditions d'existence : cette valeur est rejetée.",
+                            e=m(sp.Eq(x, c)))))
+        if ok:
+            good.append(c)
+    steps.append(Step(T("Solution(s) : %(s)s", s=_sols_text(x, good))))
+    return steps
+
+
 def equation_steps(lhs, rhs, x) -> list[Step]:
     lhs, rhs = sp.sympify(lhs), sp.sympify(rhs)
     steps: list[Step] = []
@@ -348,7 +446,12 @@ def equation_steps(lhs, rhs, x) -> list[Step]:
                     good.append(c)
             steps.append(Step(T("Solution(s) : %(s)s", s=_sols_text(x, good))))
             return steps
-    # 3) rational equations: forbidden values, then multiply by the common denominator
+    # 3) exponentials of the same base, logarithms
+    for special in (_exp_substitution, _log_equation):
+        out = special(lhs, rhs, x)
+        if out:
+            return out
+    # 4) rational equations: forbidden values, then multiply by the common denominator
     expr = sp.together(lhs - rhs)
     num, den = sp.fraction(expr)
     forbidden = []

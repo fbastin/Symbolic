@@ -805,6 +805,150 @@ class FifthRoundTests(unittest.TestCase):
         self.assertIn(" ans, ", texts(p["Âge"]))
 
 
+class SixthRoundTests(unittest.TestCase):
+    def test_ode_steps(self):
+        st = steps_text("y' + 2y = 4 étape par étape", "Solution générale")[1]
+        self.assertIn("solution constante", st)
+        self.assertIn("y_h = C_1 e^{- 2 x}", st)
+        st = steps_text("y' + y = x", "Solution générale")[1]
+        self.assertIn("Variation de la constante", st)
+        st = steps_text("y'' - 3y' + 2y = 0", "Solution générale")[1]
+        self.assertIn("deux racines réelles distinctes", st)
+        st = steps_text("y'' + 4y = 0, y(0) = 1, y'(0) = 0", "Solution")[1]
+        self.assertIn("problème de Cauchy", st)
+        st = steps_text("y'' - y = e^x", "Solution générale")[1]
+        self.assertIn("on multiplie par", st)
+        self.assertIn("variables séparables", steps_text("y' = y^2", "Solution générale")[1])
+
+    def test_inequality_steps(self):
+        st = steps_text("-2x + 3 > 7", "Solution")[1]
+        self.assertIn("le sens de l'inégalité change", st)
+        st = steps_text("(x-1)/(x+2) >= 0", "Solution")[1]
+        self.assertIn("Tableau de signes", st)
+        self.assertIn("valeur interdite", st)
+        self.assertIn("compris entre", steps_text("|x - 1| < 3", "Solution")[1])
+        self.assertIn("au-dessus de", steps_text("|2x + 1| > 5", "Solution")[1])
+
+    def test_sum_and_exp_log_steps(self):
+        self.assertIn("somme géométrique de raison", steps_text("somme de 1/2^n pour n de 0 à oo", "Résultat")[1])
+        self.assertIn("télescopique", steps_text("somme de 1/(n(n+1)) pour n de 1 à oo", "Résultat")[1])
+        self.assertIn("sommes usuelles", steps_text("somme de k^2 + k pour k de 1 à n", "Résultat")[1])
+        st = steps_text("résoudre e^(2x) + e^x - 6 = 0", "Solutions")[1]
+        self.assertIn("X = e^{x}", st)
+        self.assertIn("exclue", st)
+        st = steps_text("résoudre ln(x) + ln(x - 1) = ln(6)", "Solutions")[1]
+        self.assertIn("Conditions d'existence", st)
+        self.assertIn("rejetée", st)
+
+    def test_fixed_answers(self):
+        self.assertEqual(texts(pods("fonction réciproque de e^(2x) + 1")[1]["Fonction réciproque"]), "f^-1(x) = log(x - 1)/2")
+        self.assertEqual(texts(pods("réciproque de x^3 + 1")[1]["Fonction réciproque"]), "f^-1(x) = (x - 1)^(1/3)")
+        self.assertIn("Aucune solution", texts(pods("ln(x-1) - ln(x+1) = 0")[1]["Solutions"]))
+        self.assertEqual(texts(pods("limite à gauche de 1/x en 0")[1]["Limite"]), "-oo")
+        self.assertEqual(answer("limite de (e^x - 1)/x en 0")["pods"][0]["items"][0]["text"], "lim(x→0) (e^x - 1)/x")
+        self.assertEqual(answer("intégrale de x e^x de 0 à 1")["pods"][0]["items"][0]["text"], "∫[0, 1] x*e^x dx")
+        self.assertEqual(texts(pods("diagonaliser [[2,0],[0,3]]")[1]["Diagonalisation"]), "P = [[1, 0], [0, 1]], D = [[2, 0], [0, 3]]")
+        en = answer_pods("surface area of a sphere of radius 2", "en")
+        self.assertEqual(texts(en["Input interpretation"]), "Area: sphere of radius 2")
+
+    def test_sequences_and_polynomials(self):
+        p = pods("suite arithmétique de premier terme 2 et de raison 3")[1]
+        self.assertTrue(texts(p["Terme général"]).startswith("u_n = 3*n + 2"))
+        self.assertIn("S_10 = 155", texts(p["Sommes"]))
+        p = pods("suite géométrique de premier terme 5 et de raison 2")[1]
+        self.assertTrue(texts(p["Terme général"]).startswith("u_n = 5*2^n"))
+        self.assertIn("111", texts(pods("suite de Syracuse de 27")[1]["Propriétés"]))
+        self.assertIn("strictement croissante", texts(pods("la suite n/(n+1) est-elle croissante")[1]["Sens de variation"]))
+        self.assertEqual(texts(pods("u_n = 3n - 1, somme des 20 premiers termes")[1]["Résultat"]), "550")
+        self.assertEqual(texts(pods("reste de 2^100 par 7")[1]["Reste"]), "2")
+        self.assertEqual(texts(pods("reste de la division de x^5 + 1 par x^2 + 1")[1]["Reste"]), "x + 1")
+        self.assertIn("d'ordre 3", texts(pods("multiplicité de la racine 1 dans (x-1)^3 (x+2)")[1]["Résultat"]))
+        self.assertEqual(texts(pods("polynôme de degré 2 passant par (0,1), (1,3), (2,7)")[1]["Polynôme d'interpolation"]), "P(x) = x^2 + x + 1")
+        self.assertEqual(texts(pods("somme et produit des racines de 2x^2 - 3x + 1")[1]["Relations coefficients–racines"]),
+                         "somme = 3/2 | produit = 1/2")
+        self.assertEqual(texts(pods("coefficient de x^3 dans (1 + x)^7")[1]["Résultat"]), "35")
+        self.assertEqual(texts(pods("x^3 - 6x^2 + 11x - 6 en facteurs")[1]["Forme factorisée"]), "(x - 3)*(x - 2)*(x - 1)")
+
+    def test_linear_algebra(self):
+        self.assertEqual(texts(pods("image de [[1,2],[2,4]]")[1]["Rang"]), "1")
+        self.assertEqual(texts(pods("base du noyau de [[1,1,1],[1,2,3]]")[1]["Base du noyau"]), "[[1], [-2], [1]]")
+        self.assertTrue(texts(pods("les vecteurs (1,2,3), (4,5,6), (7,8,9) sont-ils libres")[1]["Résultat"]).startswith("Non"))
+        self.assertEqual(texts(pods("rang de la famille (1,0,1), (0,1,1), (1,1,2)")[1]["Rang"]), "2")
+        self.assertEqual(texts(pods("coordonnées de (3,5) dans la base (1,1), (1,-1)")[1]["Coordonnées"]), "[4, -1]")
+        self.assertEqual(texts(pods("produit mixte de (1,0,0), (0,1,0), (0,0,1)")[1]["Résultat"]), "1")
+        self.assertEqual(texts(pods("comatrice de [[1,2],[3,4]]")[1]["Comatrice"]), "[[4, -3], [-2, 1]]")
+
+    def test_probability(self):
+        self.assertEqual(texts(pods("probabilité conditionnelle P(A|B) avec P(A et B) = 0.2 et P(B) = 0.5")[1]["Résultat"]), "P(A|B) = 2/5")
+        p = pods("P(A ou B) avec P(A) = 0.3, P(B) = 0.4, P(A et B) = 0.1")[1]
+        self.assertEqual(texts(p["Résultat"]), "P(A∪B) = 3/5")
+        self.assertEqual(texts(p["Calcul"]), "P(A∪B) = 3/5")
+        self.assertTrue(texts(pods("probabilité d'avoir 2 filles sur 3 enfants")[1]["Probabilité"]).startswith("3/8"))
+        self.assertTrue(texts(pods("on tire 2 boules dans une urne de 3 rouges et 5 bleues, probabilité de 2 rouges")[1]["Probabilité"])
+                        .startswith("3/28"))
+        self.assertIn("0.507297", texts(pods("paradoxe des anniversaires 23 personnes")[1]["Probabilité"]))
+        self.assertIn("70/323", texts(pods("loi hypergéométrique N = 20, K = 5, n = 4, P(X = 2)")[1]["Probabilité"]))
+        self.assertIn("1.6448536", texts(pods("quantile à 95 % de la loi normale")[1]["Quantile"]))
+
+    def test_arithmetic(self):
+        self.assertEqual(texts(pods("nombre de diviseurs de 360")[1]["Résultat"]), "24")
+        self.assertIn("parfait", pods("somme des diviseurs de 28")[1]["Somme des diviseurs stricts"]["items"][0].get("caption", ""))
+        self.assertEqual(texts(pods("indicatrice d'Euler de 100")[1]["Résultat"]), "40")
+        self.assertTrue(texts(pods("2024 est-il divisible par 8")[1]["Résultat"]).startswith("Oui"))
+        self.assertEqual(texts(pods("chiffre des unités de 7^2024")[1]["Résultat"]), "1")
+        self.assertIn("(71, 73)", texts(pods("nombres premiers jumeaux inférieurs à 100")[1]["Résultat"]))
+        self.assertEqual(texts(pods("coefficients de Bézout de 240 et 46")[1]["PGCD"]), "2")
+        self.assertIn("23 (mod 105)", texts(pods("théorème des restes chinois x = 2 mod 3, x = 3 mod 5, x = 2 mod 7")[1]["Solutions"]))
+        self.assertTrue(texts(pods("15 et 28 sont-ils premiers entre eux")[1]["Résultat"]).startswith("Oui"))
+        self.assertIn("577/408", texts(pods("fraction continue de sqrt(2)")[1]["Réduites"]))
+        self.assertIn("11", texts(pods("conversion de 1011 de binaire en décimal")[1]["Résultat"]))
+
+    def test_analysis_trig_geometry(self):
+        self.assertIn("converge", texts(pods("intégrale impropre de 1/x^2 de 1 à oo converge-t-elle")[1]["Convergence"]))
+        self.assertIn("0.21875", texts(pods("somme de Riemann de x^2 sur [0, 1] avec 4 rectangles")[1]["Sommes de Riemann"]))
+        self.assertIn("prolonge par continuité", texts(pods("f est-elle continue en 0 avec f(x) = sin(x)/x")[1]["Résultat"]))
+        self.assertIn("0.6823278038", texts(pods("théorème des valeurs intermédiaires x^3 + x - 1 sur [0, 1]")[1]["Conclusion"]))
+        self.assertEqual(texts(pods("croissance comparée x^100 / e^x en +oo")[1]["Limite"]), "0")
+        self.assertEqual(texts(pods("formule de duplication de sin")[1]["Formules de duplication"]), "sin(2a) = 2 sin a cos a")
+        self.assertIn("120°", texts(pods("convertir 2pi/3 en degrés")[1]["Résultat"]))
+        self.assertIn("(sqrt(3)/2, 1/2)", texts(pods("cercle trigonométrique pi/6")[1]["Point du cercle"]))
+        self.assertEqual(texts(pods("théorème de Pythagore a = 3, b = 4")[1]["Hypoténuse"]), "c = 5")
+        self.assertEqual(texts(pods("volume d'une pyramide de base carrée de côté 3 et de hauteur 4")[1]["Résultat"]), "V = 12")
+        self.assertIn("2*pi/3", texts(pods("longueur d'un arc de rayon 2 et d'angle pi/3")[1]["Longueur de l'arc"]))
+        self.assertIn("6*pi", texts(pods("aire d'une ellipse de demi-axes 3 et 2")[1]["Aire"]))
+        self.assertEqual(texts(pods("équation de la droite passant par (1,2) de pente 3")[1]["Équation réduite"]), "y = 3*x - 1")
+        self.assertIn("18.434949", texts(pods("angle entre les droites y = x et y = 2x")[1]["Angle"]))
+        self.assertEqual(texts(pods("aire du parallélogramme engendré par (1,2) et (3,1)")[1]["Aire"]), "5")
+        self.assertEqual(texts(pods("volume du tétraèdre (0,0,0), (1,0,0), (0,1,0), (0,0,1)")[1]["Volume"]), "V = 1/6")
+        p = pods("centre et rayon du cercle x^2 + y^2 - 4x + 6y = 3")[1]
+        self.assertEqual(texts(p["Centre et rayon"]), "Ω = (2, -3) | r = 4")
+        self.assertEqual(texts(p["Équation centre-rayon"]), "(x - 2)^2 + (y + 3)^2 = 16")
+
+    def test_points_plots_have_ranges(self):
+        # plot.js needs xrange and yrange for a « points » plot
+        for q, title in (("suite géométrique de premier terme 5 et de raison 1/2", "Tracé"), ("suite de Syracuse de 7", "Tracé"),
+                         ("premiers termes de u_n = n^2 + 1", "Tracé"),
+                         ("loi hypergéométrique N = 20, K = 5, n = 4, P(X = 2)", "Distribution")):
+            with self.subTest(q=q):
+                plot = pods(q)[1][title]["plot"]
+                self.assertEqual(plot["type"], "points")
+                self.assertLessEqual({"x", "series", "xrange", "yrange"}, set(plot))
+
+    def test_everyday(self):
+        self.assertIn("= 180", texts(pods("TVA de 20 % sur 150 €")[1]["Prix TTC"]))
+        self.assertIn("= 100", texts(pods("prix HT de 120 € TTC avec TVA 20 %")[1]["Prix HT"]))
+        self.assertEqual(texts(pods("règle de trois 3 kg pour 12 €, 5 kg")[1]["Résultat"]), "20 €")
+        self.assertEqual(texts(pods("convertir 1h45 en minutes")[1]["Résultat"]), "105 min")
+        self.assertEqual(texts(pods("3h20 + 2h55")[1]["Résultat"]), "6 h 15")
+        self.assertIn("10 km/h", texts(pods("vitesse de 15 km en 1h30")[1]["Vitesse"]))
+        self.assertEqual(texts(pods("pourcentage de 45 sur 60")[1]["Résultat"]), "75 %")
+        self.assertEqual(texts(pods("15 % de réduction puis 10 %")[1]["Variation globale"]), "-23.5 %")
+        self.assertEqual(texts(pods("consommation de 6 L aux 100 km pour 450 km")[1]["Carburant nécessaire"]), "27 L")
+        en = answer_pods("if 3 kg cost 12, how much do 5 kg cost", "en")
+        self.assertEqual(texts(en["Unit value"]), "4 per kg")
+        self.assertIn("3", texts(answer_pods("fourth root of 81", "en")["Result"]))
+
+
 def answer_pods(query, lang):
     return {p["title"]: p for p in answer(query, lang)["pods"]}
 
