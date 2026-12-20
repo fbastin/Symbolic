@@ -112,7 +112,7 @@ def check_safe(text: str) -> None:
     if re.search(r"[À-ÿ]", text):
         raise ParseError(T("Requête non comprise : « %(t)s ».", t=text))
     for word in re.findall(r"[A-Za-z]+", text):
-        if word.lower() in _STOPWORDS:
+        if word.lower() in _STOPWORDS and word != "To":      # To: téraoctet
             raise ParseError(T("Requête non comprise (mot « %(w)s »).", w=word))
     if "__" in text or _FORBIDDEN_CHARS.search(text) or _ATTRIBUTE.search(text):
         raise ParseError(T("Caractères non pris en charge dans « %(t)s ».", t=text))

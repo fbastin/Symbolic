@@ -70,7 +70,15 @@ CONSTANTS = [
      u.boltzmann_constant, "k_B", u.joule / u.kelvin),
     (r"avogadro(?:'?s)? (?:number|constant)|(?:nombre|constante) d'avogadro", lambda: T("Constante d'Avogadro"),
      u.avogadro_constant, "N_A", 1 / u.mol),
-    (r"elementary charge|charge [eé]l[eé]mentaire", lambda: T("Charge élémentaire"), u.elementary_charge, "e", u.coulomb),
+    (r"elementary charge|charge [eé]l[eé]mentaire|charge (?:de l'|d'un |du )?[eé]lectron|(?:the )?charge of (?:the |an )?electron|"
+     r"electron charge", lambda: T("Charge élémentaire"), u.elementary_charge, "e", u.coulomb),
+    (r"masse volumique de l'eau|density of (?:pure )?water|water density|densit[eé] de l'eau",
+     lambda: T("Masse volumique de l'eau (à 4 °C)"), Rational(1000) * u.kg / u.meter**3, "\\rho", u.kg / u.meter**3),
+    (r"(?:acc[eé]l[eé]ration de la )?pesanteur (?:sur la|de la) lune|gravit[eé] (?:sur la|de la) lune|gravity on the moon|"
+     r"(?:lunar|moon) gravity|g lunaire", lambda: T("Pesanteur à la surface de la Lune"), Rational("1.62") * u.meter / u.second**2,
+     "g_L", u.meter / u.second**2),
+    (r"(?:acc[eé]l[eé]ration de la )?pesanteur sur mars|gravit[eé] sur mars|gravity on mars|mars gravity",
+     lambda: T("Pesanteur à la surface de Mars"), Rational("3.71") * u.meter / u.second**2, "g_M", u.meter / u.second**2),
     (r"electron mass|mass of (?:the |an )?electron|masse (?:de l'|d'un |du )?[eé]lectron", lambda: T("Masse de l'électron"),
      u.electron_rest_mass, "m_e", u.kg),
     (r"proton mass|mass of (?:the |a )?proton|masse (?:du |d'un )?proton", lambda: T("Masse du proton"),
@@ -197,18 +205,43 @@ def natural_unit_query(query: str) -> str:
     return q
 
 
+_SEP = re.compile(r"\s+(?:to|in|into|en|vers|->|→|=\s*\?)(?=\s)", re.I)     # lookahead: « 1 To en Go »
+_POWER_WORDS = [
+    (r"\b([A-Za-zÀ-ÿ]+)\s+carr[eé]s?\b", r"\1^2"), (r"\b([A-Za-zÀ-ÿ]+)\s+cubes?\b", r"\1^3"),
+    (r"\bsquare\s+([A-Za-z]+)", r"\1^2"), (r"\bcubic\s+([A-Za-z]+)", r"\1^3"),
+    (r"\bsq\.?\s+([A-Za-z]+)", r"\1^2"), (r"²", "^2"), (r"³", "^3"),
+]
+
+
+def split_conversion(query: str):
+    """'1 To en Go' -> ('1 To', 'Go'): the first separator after which both sides are quantities."""
+    q = natural_unit_query(query)
+    for a, b in _POWER_WORDS:
+        q = re.sub(a, b, q, flags=re.I)
+    q = re.sub(r"^(?:convert(?:ir)?\s+)", "", q, flags=re.I)
+    q = re.sub(r"(\d)\s*in(?=\s+(?:to|into|en|in|vers)\s)", r"\1 inch", q)     # 3 in to cm
+    for m in _SEP.finditer(q):
+        left, right = q[:m.start()].strip(), q[m.end():].strip()
+        if not left or not right:
+            continue
+        try:
+            source, target = parse_quantity(left), parse_quantity(right)
+        except ParseError:
+            continue
+        except Exception:
+            continue
+        if _has_units(source) and _has_units(target) and not source.free_symbols and not target.free_symbols:
+            return left, right, source, target
+    return None
+
+
 def try_unit_conversion(query: str):
     """Return (source_expr, target_expr, converted) or None if not a unit query."""
-    m = _CONV.match(natural_unit_query(query))
-    if not m:
+    found = split_conversion(query)
+    if not found:
         return None
-    try:
-        source = parse_quantity(m.group(1))
-        target = parse_quantity(m.group(2))
-    except ParseError:
-        return None
-    if not (_has_units(source) and _has_units(target)) or source.free_symbols or target.free_symbols:
-        return None
+    _, _, source, target = found
+    source = source.xreplace({f: Rational(str(f)) for f in source.atoms(sympy.Float)})   # 2.5 j -> 5/2 j, exact
     converted = convert_to(source, target)
     ratio = sympy.simplify(converted / target)
     if _has_units(ratio):
@@ -242,7 +275,7 @@ _RELATED_LABELS = {
 
 
 _ABBREV = {
-    "hour": "h", "minute": "min", "second": "s", "day": "j", "year": "an", "tropical_year": "an", "mile": "mi",
+    "milliliter": "mL", "centiliter": "cL", "deciliter": "dL", "hour": "h", "minute": "min", "second": "s", "day": "j", "year": "an", "tropical_year": "an", "mile": "mi",
     "nautical_mile": "nmi", "inch": "in", "foot": "ft", "yard": "yd", "pound": "lb",
     "liter": "L", "electronvolt": "eV", "lightyear": "al", "astronomical_unit": "au",
     "atmosphere": "atm", "tonne": "t", "hectare": "ha", "byte": "o",

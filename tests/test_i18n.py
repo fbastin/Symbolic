@@ -130,6 +130,26 @@ QUERIES = [
     "cube roots of 1", "quartiles of 1, 2, 3, 4, 5, 6, 7, 8, 100", "probability of 2 heads in 3 coin flips",
     "95% confidence interval mean 10 sd 2 n 25", "covariance of (1,2,3) and (2,4,7)", "number of ways to choose 3 from 10",
     "vector field (y, -x)", "slope field y' = x - y", "plot the parametric surface (cos u sin v, sin u sin v, cos v)",
+    # fifth round: definitions, numbers, physics, geometry, dates, matrices, statistics
+    "f(x) = x^2 + 1, f(3)", "f(x) = x^3 - 2x, f'(2)", "composition of f(x) = x^2 and g(x) = x + 1", "sum of the first 100 integers",
+    "area under x^2 from 0 to 2", "log(1000)", "log base 2 of 64", "solve |x - 2| = 3", "solve sin(x) > 1/2 on [0, 2pi]",
+    "factorial of 20", "number of digits of 2^1000", "sum of the digits of 2^100", "first 10 primes", "15th fibonacci number",
+    "is 28 a perfect number", "0.000345 in scientific notation", "weighted mean of 12, 15 with weights 2, 3", "pascal's triangle 5",
+    "golden ratio", "euler mascheroni constant", "1234 in words", "capital of Canada",
+    "kinetic energy of a 2 kg mass at 3 m/s", "weight of 70 kg on the moon", "period of a pendulum of 1 m", "free fall from 20 m",
+    "ohm's law U = 12 V and R = 4 ohms", "E = mc^2 for 1 g", "force to accelerate 10 kg at 2 m/s^2", "absolute zero",
+    "time to travel 100 km at 80 km/h", "average speed of 100 m in 9.58 s", "density of water",
+    "area of a triangle with sides 3, 4, 5", "sum of interior angles of a hexagon", "area of a trapezoid with bases 3 and 5 and height 2",
+    "slope of the line 2x + 3y = 6", "equation of the circle with center (1,2) and radius 3", "plane through (1,0,0), (0,1,0) and (0,0,1)",
+    "line perpendicular to y = 2x + 1 through (1,1)", "perpendicular bisector of (0,0) and (2,2)", "vertex of y = x^2 - 4x + 3",
+    "is x^3 an odd function", "concavity of x^3 - 3x", "period of sin(3x)", "write 2 sin(x) + 3 cos(x) as R cos(x - phi)",
+    "study the function x e^(-x)", "modulus and argument of 1 + i sqrt(3)",
+    "z score of 130 with mean 100 and sd 15", "probability of drawing an ace", "probability of at least 2 sixes in 5 rolls",
+    "lottery odds 6 of 49", "frequency table of 1, 2, 2, 3, 3, 3", "range of 3, 8, 1, 9",
+    "matrix exponential of [[0,1],[-1,0]]", "is [[1,2],[2,1]] symmetric", "gram schmidt (1,1,0), (1,0,1)",
+    "rotation matrix of angle pi/3", "nth power of [[1,1],[0,1]]", "[[1,2],[3,4]] * (1,1)",
+    "easter 2027", "is 2028 a leap year", "how old is someone born on March 3, 1990", "how many days in February 2028",
+    "week number of March 15, 2027", "time between 8:15 and 17:40", "1 To en Go", "how many ways to arrange the letters of MISSISSIPPI",
 ]
 
 
