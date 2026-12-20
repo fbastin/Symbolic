@@ -734,7 +734,7 @@ class FifthRoundTests(unittest.TestCase):
         self.assertIn("1 6 15 20 15 6 1", texts(pods("triangle de Pascal jusqu'à la ligne 6")[1]["Triangle de Pascal"]))
         self.assertIn("1.6180339887", texts(pods("nombre d'or")[1]["Valeur"]))
         self.assertIn("0.5772156649", texts(pods("constante d'Euler")[1]["Valeur"]))
-        out = answer("capitale du Canada")
+        out = answer("hauteur de la tour Eiffel")              # geography is answered (EighthRoundTests), not this
         self.assertIn("données encyclopédiques", out["error"])
 
     def test_physics(self):
@@ -1045,6 +1045,102 @@ class SeventhRoundTests(unittest.TestCase):
         self.assertIn("km/h", texts(pods("vitesse de la lumière en km/h")[1]["Résultat"]))
         self.assertEqual(texts(answer_pods("how many minutes in a day", "en")["Result"]), "1440 min")
         self.assertIn("{a, b, c}", texts(answer_pods("subsets of {a, b, c}", "en")["Power set"]))
+
+
+class EighthRoundTests(unittest.TestCase):
+    """Geography, from the copy of the Earth project's data."""
+
+    def test_capitals(self):
+        self.assertEqual(texts(pods("capitale de la France")[1]["Capitale"]), "Paris")
+        self.assertEqual(texts(pods("quelle est la capitale du Japon ?")[1]["Capitale"]), "Tokyo")      # not Kyoto
+        self.assertEqual(texts(pods("capitale du Nigeria")[1]["Capitale"]), "Abuja")                    # not Lagos
+        self.assertEqual(texts(pods("capitale de l'Afrique du Sud")[1]["Capitales"]), "Pretoria | Le Cap | Bloemfontein")
+        self.assertEqual(texts(pods("capitale du Kazakhstan")[1]["Capitale"]), "Astana")               # not Nur-Sultan
+        self.assertEqual(texts(pods("capitale du Groenland")[1]["Capitale"]), "Nuuk")
+        self.assertIn("Pas de capitale", texts(pods("capitale de Hong Kong")[1]["Capitale"]))
+        self.assertEqual(texts(pods("Ottawa est la capitale de quel pays ?")[1]["Résultat"]), "Canada")
+        self.assertEqual(texts(pods("Sydney est-elle la capitale de l'Australie ?")[1]["Résultat"]), "Non")
+        self.assertIn("Abuja", texts(pods("de quel pays Lagos est-elle la capitale ?")[1]["Capitale"]))
+        self.assertEqual(texts(answer_pods("capital of the Netherlands", "en")["Capitals"]), "Amsterdam | The Hague")
+        self.assertEqual(texts(answer_pods("Canada capital", "en")["Capital"]), "Ottawa")
+
+    def test_population(self):
+        out, p = pods("population de la France en 1990")
+        self.assertTrue(texts(p["Population (1990)"]).endswith("millions d'habitants"))
+        self.assertNotIn("volatile", out)
+        out, p = pods("population mondiale en 2000")
+        self.assertTrue(6.0 < float(texts(p["Population (2000)"]).split()[0].replace(",", ".")) < 6.3)
+        out, p = pods("population du Nigeria")
+        self.assertTrue(out.get("volatile"))                       # « now » moves with the date
+        title = next(t for t in p if t.startswith("Population ("))
+        self.assertIn("Fourchette à 80 %", texts(p[title]))
+        self.assertEqual(p[next(t for t in p if t.startswith("Évolution"))]["plot"]["type"], "line")
+        self.assertIn("Rang dans le pays", pods("nombre d'habitants de Lyon")[1])
+        self.assertTrue(answer_pods("how many people live in Brazil?", "en")[title]["items"][0]["text"]
+                        .endswith("million people"))
+        self.assertTrue(texts(pods("pays les plus peuplés")[1][title.replace("Population", "Pays les plus peuplés")])
+                        .startswith("1. Inde"))
+        self.assertTrue(texts(pods("plus grandes villes du Japon")[1]["Plus grandes villes (Japon)"]).startswith("1. Tokyo"))
+
+    def test_distance(self):
+        out, p = pods("distance entre Paris et New York")
+        km = int(texts(p["Distance à vol d'oiseau"]).strip("≈ km").replace("\u202f", ""))
+        self.assertTrue(5800 <= km <= 5880, km)
+        self.assertIn("haversine", steps_text("distance entre Paris et New York", "Distance à vol d'oiseau")[1])
+        self.assertEqual(p["Carte"]["plot"]["type"], "map")
+        self.assertTrue(p["Carte"]["plot"]["routes"])
+        for q in ("distance de Paris à Tokyo", "distance Paris Lyon", "à quelle distance est Lyon de Marseille ?"):
+            with self.subTest(q=q):
+                self.assertIn("Distance à vol d'oiseau", pods(q)[1])
+        self.assertIn("Distance as the crow flies", answer_pods("how far is Paris from Rome?", "en"))
+        # points of the plane are still points of the plane
+        self.assertEqual(texts(pods("distance entre (1,2) et (3,4)")[1]["Distance"]).split(" ≈")[0], "d = 2*sqrt(2)")
+
+    def test_spherical_geometry(self):
+        from symbolic import geo
+        d, _h = geo.haversine_km(0, 0, 0, 90)
+        self.assertAlmostEqual(d, geo.R_EARTH_KM * 3.141592653589793 / 2, places=6)
+        self.assertAlmostEqual(geo.bearing_deg(0, 0, 0, 90), 90)
+        self.assertAlmostEqual(geo.bearing_deg(0, 0, 10, 0), 0)
+        lons, lats = geo.great_circle(48.86, 2.35, 40.72, -74.0)
+        self.assertEqual((lats[0], lons[0], lats[-1], lons[-1]), (48.86, 2.35, 40.72, -74.0))
+
+    def test_place_names(self):
+        from symbolic import geo
+        self.assertEqual(geo.find_place("Mexico", "fr")[0], "city")
+        self.assertEqual(geo.find_place("Mexico", "en")[0], "country")
+        self.assertEqual(geo.city_name(geo.find_city("de La Paz")[0]), "La Paz")
+        self.assertEqual(geo.city_name(geo.find_city("du Caire")[0]), "Le Caire")
+        self.assertEqual(geo.country_name(geo.find_country("aux Pays-Bas")), "Pays-Bas")
+        self.assertEqual(geo.country_name(geo.find_country("of the United States"), "en"), "United States")
+        paris_tx = geo.find_city("Paris, Texas")[0]
+        self.assertEqual(geo.iso_of(geo.places()["cities"][paris_tx][2]), "USA")
+        for iso, caps in geo.CAPITALS.items():          # every curated capital is in the synchronised data
+            with self.subTest(iso=iso):
+                self.assertEqual(len(geo.capitals(geo._main_rows()[iso])), len(caps))
+
+    def test_gdp_and_indicators(self):
+        p = pods("PIB par habitant du Japon en 2010")[1]
+        self.assertTrue(texts(p["PIB par habitant (2010)"]).endswith(" $"))
+        self.assertIn("milliards de dollars", texts(pods("PIB de la Chine en 2020")[1]["PIB (2020)"]))
+        p = pods("espérance de vie au Japon")[1]
+        title = next(t for t in p if t.startswith("Espérance de vie à la naissance ("))
+        self.assertTrue(texts(p[title]).endswith(" ans"))
+        self.assertIn("Définition", p)
+        self.assertIn("enfants par femme", texts(pods("fécondité du Niger en 2000")[1]["Enfants par femme (2000)"]))
+        self.assertIn("Remarque", pods("espérance de vie à Lyon")[1])              # a city stands for its country
+        self.assertIn("Life expectancy at birth (1960)", answer_pods("life expectancy in France in 1960", "en"))
+
+    def test_cards_and_refusals(self):
+        p = pods("Japon")[1]
+        self.assertEqual(texts(p["Capitale"]), "Tokyo")
+        self.assertIn("Plus grandes villes", p)
+        self.assertIn("France", texts(pods("Lyon")[1]["Ville"]))
+        self.assertIn("Ville", pods("Paris, Texas")[1])
+        self.assertNotIn("Ville", pods("delta")[1])                # a Greek letter, not Delta (Canada)
+        self.assertIn("Lieu inconnu : « Narnia »", answer("capitale de Narnia")["error"])
+        self.assertIn("météo", answer("météo à Paris")["error"])
+        self.assertIn("Masse molaire", pods("masse molaire du CO2")[1])     # chemistry, not CO₂ per capita
 
 
 def answer_pods(query, lang):

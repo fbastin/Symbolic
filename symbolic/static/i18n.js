@@ -197,6 +197,9 @@
         "distribution stationnaire de [[0.9, 0.1], [0.5, 0.5]]", "probabilité d'un full au poker",
         "maximiser 3x + 2y sous x + y <= 4, x + 3y <= 6, x >= 0, y >= 0", "minimum de x^x pour x > 0",
         "forme quadratique x^2 + 2xy + 3y^2", "base de Gröbner de x^2 + y, x y - 1", "décomposer en éléments simples (x + 1)/(x^2 (x - 1))"]],
+      ["Géographie (données d'Earth)", ["capitale de l'Australie", "population du Nigeria en 2050", "distance entre Paris et Tokyo",
+        "plus grandes villes du Brésil", "espérance de vie au Japon", "PIB par habitant de l'Allemagne", "pays les plus peuplés",
+        "où se trouve Tombouctou", "Canada"]],
     ],
     en: [
       ["Calculus", ["derivative of x^2 sin x", "integrate sin(x)^2 from 0 to pi", "limit of (1+1/n)^n as n -> oo",
@@ -266,6 +269,9 @@
         "stationary distribution of [[0.9, 0.1], [0.5, 0.5]]", "probability of a full house in poker",
         "maximize 3x + 2y subject to x + y <= 4, x + 3y <= 6, x >= 0, y >= 0", "minimum of x^x for x > 0",
         "quadratic form x^2 + 2xy + 3y^2", "groebner basis of x^2 + y, x y - 1", "partial fractions of (x + 1)/(x^2 (x - 1))"]],
+      ["Geography (Earth data)", ["capital of Australia", "population of Nigeria in 2050", "distance from Paris to Tokyo",
+        "largest cities in Brazil", "life expectancy in Japan", "GDP per capita of Germany", "most populous countries",
+        "where is Timbuktu", "Canada"]],
     ],
   };
 

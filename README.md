@@ -94,6 +94,7 @@ Tests : `python3 -m unittest -v`
 | Optimisation | `maximiser 3x + 2y sous x + y <= 4, x + 3y <= 6, x >= 0, y >= 0` (programmation linéaire : sommets, domaine réalisable tracé, problèmes non bornés ou vides), `maximum de x y sous x + y = 10`, `minimum de x^x pour x > 0`, `point le plus proche de (1, 2) sur la droite y = x`, `rectangle d'aire maximale de périmètre 20`, `boîte de volume maximal découpée dans un carré de 12` |
 | Tests et lois | `test du khi-deux observés 10, 20, 30 attendus 20, 20, 20`, `test t de 5.1, 4.9, 5.3, 5.0 contre 5`, `distribution stationnaire de [[0.9, 0.1], [0.5, 0.5]]` (chaîne de Markov), `intervalle de fluctuation à 95 % pour p = 0.3 et n = 100`, `P(Z < 1.96)`, `loi normale de moyenne 100 et d'écart-type 15, P(X > 130)`, `loi uniforme sur [0, 10]`, `fonction génératrice de la loi binomiale` (et des moments), `probabilité d'un full au poker`, `moyenne géométrique de 2 et 8` (harmonique, quadratique) |
 | Au quotidien (suite) | `10 % de 10 % de 1000`, `vitesse de la lumière en km/h` (une constante dans l'unité voulue), `how many minutes in a day` |
+| Géographie (données d'Earth) | `capitale de l'Australie` (capitales multiples : `capitale de l'Afrique du Sud`), `Ottawa est la capitale de quel pays`, `population du Nigeria en 2050` (estimation ou projection de l'ONU, fourchette à 80 %, rang, courbe 1950-2050), `population mondiale`, `nombre d'habitants de Lyon`, `pays les plus peuplés`, `les 5 pays les plus riches`, `plus grandes villes du Japon`, `où se trouve Tombouctou`, `latitude de Sydney`, `distance entre Paris et New York` (orthodromie, cap initial, carte, étapes), `PIB par habitant de l'Allemagne`, `PIB de la Chine en 2020`, `espérance de vie au Japon` (enfants par femme, CO₂ par habitant, part urbaine), `Japon`, `Lyon` (fiches) |
 
 ### Solutions étape par étape
 
@@ -125,6 +126,7 @@ ce panneau.
 | Suites récurrentes | suites arithmétiques, géométriques, arithmético-géométriques (point fixe), récurrences linéaires d'ordre 2 (équation caractéristique, racine double), conditions initiales |
 | Algèbre linéaire | valeurs et vecteurs propres (polynôme caractéristique, puis chaque sous-espace propre par le pivot de Gauss), rang, noyau (variables libres) |
 | Équations de Bernoulli | changement d'inconnue z = y^(1−n), équation linéaire en z, retour à y |
+| Distances sur la Terre | formule de haversine (rayon moyen 6 371,0088 km), écarts de latitude et de longitude, angle au centre |
 
 Quand aucune démarche lisible n'est trouvée (par exemple `cos(x) = x`), le
 bouton n'apparaît simplement pas.
@@ -145,6 +147,9 @@ symbolic/
   engine.py     reconnaissance de la requête + calcul des panneaux (« pods »)
   units.py      conversions d'unités et constantes physiques
   chemistry.py  masses atomiques, lecture des formules chimiques, équilibrage des réactions
+  geo.py        données géographiques d'Earth : recherche des lieux, capitales, séries, sphère
+  geography.py  questions de géographie (capitales, population, distances, PIB, indicateurs)
+  data/earth/   copie des données d'Earth (deploy/sync_earth.py)
   plotting.py   échantillonnage numérique des tracés
   numbers.py    chiffres romains, nombres en toutes lettres (français, anglais)
   i18n.py       langue des résultats : T("texte français") → texte de la langue choisie
@@ -155,8 +160,35 @@ symbolic/
   server.py     serveur HTTP (stdlib) + exécution isolée des requêtes
   static/       interface web (index.html, i18n.js, app.js, plot.js, style.css)
 tests/          tests de bout en bout du moteur, du confinement et des traductions
-deploy/         publication sur slashbin.net (service systemd, script)
+deploy/         publication sur slashbin.net (service systemd, script), synchronisation avec Earth
 ```
+
+### Données géographiques (projet Earth)
+
+Les réponses de géographie viennent du projet [Earth](https://github.com/fbastin/Earth),
+pour que les deux sites donnent les mêmes chiffres. `deploy/sync_earth.py` en
+recopie les données dans `symbolic/data/earth/` (population et indicateurs tels
+quels ; pays, villes d'au moins 15 000 habitants et capitales dans un fichier
+allégé) et les côtes et frontières, simplifiées, dans `symbolic/static/world.json`
+pour les cartes. `meta.json` garde la version d'Earth et l'empreinte de chaque
+fichier source :
+
+```bash
+python3 deploy/sync_earth.py ~/Earth            # recopie (défaut : $EARTH_DIR, sinon ~/Earth)
+python3 deploy/sync_earth.py --check ~/Earth    # la copie est-elle à jour ?
+```
+
+`deploy_slashbin.sh` lance la vérification et prévient (sans bloquer) quand
+Earth a changé. Quelques corrections, dans `symbolic/geo.py`, complètent les
+drapeaux de capitale de Natural Earth : capitales secondaires (Kyoto,
+Johannesbourg, Lagos…) écartées, rôles des capitales multiples, chefs-lieux des
+territoires, Astana au lieu de Noursoultan.
+
+Sources et licences : Natural Earth (domaine public) et GeoNames (CC BY 4.0)
+pour les lieux ; Nations unies, World Population Prospects 2024 (CC BY 3.0 IGO)
+pour la population ; Banque mondiale (CC BY 4.0), FMI et OCDE pour le PIB, avec
+les fourchettes du projet pib-mondial ; Our World in Data (CC BY 4.0) pour les
+indicateurs, dont le Global Carbon Project pour le CO₂.
 
 ### Traductions
 
@@ -217,8 +249,10 @@ confinement est fait par le processus lui-même. Les appels Landlock doivent
 
 ## Limites
 
-Pas de base de connaissances générale (géographie, histoire, données en temps
-réel…) : ces questions reçoivent un message qui le dit. Les étapes ne couvrent pas
+Pas de base de connaissances générale en dehors de la géographie (histoire,
+météo, dirigeants, monnaies, données en temps réel…) : ces questions reçoivent un
+message qui le dit. Les populations des villes ne sont pas datées
+(agglomération pour les grandes villes, commune pour les autres). Les étapes ne couvrent pas
 tout : par exemple ni les équations différentielles non linéaires qui ne sont pas à
 variables séparables, ni les sommes qui ne sont ni géométriques, ni polynomiales, ni
 télescopiques ; le bouton **Étapes** n'apparaît alors pas. Le rendu des

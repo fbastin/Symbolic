@@ -19,6 +19,7 @@ import sympy as sp
 from sympy import Derivative, Eq, Integral, Limit, Matrix, Product, S, Sum, Symbol, oo
 
 from . import chemistry as chem
+from .geography import handle_geography, handle_place_card
 from . import plotting
 from . import steps as st
 from .i18n import T, pick
@@ -9136,7 +9137,7 @@ def handle_math_constant(q, res):
 
 _OUT_OF_SCOPE = re.compile(
     r"^(?:(?:quelle?\s+est\s+|what\s+is\s+|who\s+is\s+|qui\s+est\s+)?(?:la\s+|le\s+|l'\s*|the\s+)?)?"
-    r"(?:capitale|capital(?:\s+city)?|population|superficie\s+(?:du|de\s+la|de\s+l'|des)|pr[eé]sident|president|"
+    r"(?:superficie\s+(?:du|de\s+la|de\s+l'|des)|pr[eé]sident|president|"
     r"m[eé]t[eé]o|weather|temp[eé]rature\s+[aà]|monnaie|currency|langue\s+officielle|official\s+language|"
     r"hauteur\s+de\s+la\s+tour|height\s+of\s+the\s+(?:eiffel|empire)|altitude\s+du|date\s+de\s+naissance|birthday\s+of|"
     r"cours\s+(?:de\s+l'|du)\s*(?:action|euro|dollar|bitcoin)|stock\s+price|prix\s+du)\b", re.I)
@@ -9144,8 +9145,9 @@ _OUT_OF_SCOPE = re.compile(
 
 def handle_out_of_scope(q, res):
     if _OUT_OF_SCOPE.match(q.strip()):
-        raise ParseError(T("Symbolic est un moteur de calcul : il ne contient pas de données encyclopédiques "
-                           "(géographie, population, météo, actualité…)."))
+        raise ParseError(T("Symbolic est un moteur de calcul : en dehors de la géographie (pays, villes, population, "
+                           "PIB, distances), il ne contient pas de données encyclopédiques (météo, actualité, "
+                           "dirigeants, monnaies…)."))
     return False
 
 
@@ -13562,6 +13564,7 @@ def handle_linear_programming(q, res):
 HANDLERS = [
     handle_temperature,
     handle_greeting,
+    handle_geography,
     handle_out_of_scope,
     handle_number_theory_extras,
     handle_counting_extras,
@@ -13669,6 +13672,7 @@ HANDLERS = [
     handle_transform,
     handle_solve,
     handle_units,
+    handle_place_card,
     handle_generic,
 ]
 

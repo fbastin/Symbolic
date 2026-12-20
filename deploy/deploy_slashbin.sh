@@ -17,6 +17,10 @@ echo "=== Tests ==="
 cd "$SOURCE"
 python3 -W ignore -m unittest tests.test_engine tests.test_server tests.test_i18n 2>&1 | tail -3
 
+echo "=== Données d'Earth ==="
+python3 deploy/sync_earth.py --check "${EARTH_DIR:-$HOME/Earth}" \
+    || echo "  (attention : la copie n'est pas à jour ; elle est publiée telle quelle)" >&2
+
 echo "=== Publication vers $TARGET ==="
 mkdir -p "$TARGET"
 rsync -rlt --delete --chmod=D775,F664 \
@@ -36,7 +40,7 @@ else
 fi
 
 echo "=== Vérification ==="
-for required in index.php api.php .htaccess index.html i18n.js app.js plot.js style.css; do
+for required in index.php api.php .htaccess index.html i18n.js app.js plot.js style.css world.json; do
     if [[ -e "$TARGET/$required" ]]; then
         echo "  ok      $required"
     else

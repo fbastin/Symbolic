@@ -202,6 +202,11 @@ QUERIES = [
     "stationary distribution of [[0.9, 0.1], [0.5, 0.5]]", "95% fluctuation interval for p = 0.3 and n = 100",
     "probability of a full house in poker", "pgf of the binomial distribution", "mgf of the normal distribution",
     "geometric mean of 2 and 8", "20% of 50% of 300", "speed of light in km/h", "beta(2, 3)",
+    # geography (Earth data)
+    "capital of South Africa", "Ottawa is the capital of which country?", "population of Nigeria in 2050",
+    "world population", "distance from London to Sydney step by step", "largest cities in Japan", "most populous countries",
+    "10 richest countries", "where is Timbuktu?", "GDP per capita of Germany", "GDP of Japan in 2020",
+    "fertility rate in Niger", "CO2 emissions per capita of China", "urbanization rate in Japan", "Japan", "city of Osaka",
 ]
 
 

@@ -209,6 +209,13 @@ code { font-family: var(--mono); font-size: .92em; background: var(--surface-2);
 .plot .dot { stroke: var(--surface-1); stroke-width: 2; }
 .plot .point-label { font-size: 11px; fill: var(--text-secondary); paint-order: stroke; stroke: var(--surface-1); stroke-width: 3px; }
 .plot .contour { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.plot.map { margin: 4px auto; }
+.plot.map svg { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.plot.map .sea { fill: var(--surface-2); }
+.plot.map .coast { fill: none; stroke: var(--text-secondary); stroke-width: .9; stroke-linejoin: round; }
+.plot.map .border { fill: none; stroke: var(--axis); stroke-width: .6; stroke-dasharray: 2 2; }
+.plot.map .route { fill: none; stroke-width: 2.2; stroke-linecap: round; }
+.plot.map .point-label.main { font-weight: 600; fill: var(--text-primary); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; margin: 2px 0 6px; color: var(--text-primary); }
 .legend .sw { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
 .legend .katex { font-size: 1.02em; }

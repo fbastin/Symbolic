@@ -640,6 +640,88 @@
     });
   }
 
+  /* ------------------------------------------------------------ map (coastlines and borders from Earth) */
+  let world = null;
+  function loadWorld() {
+    if (!world) world = fetch("world.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    return world;
+  }
+
+  function mapPlot(container, p) {
+    const DEG = Math.PI / 180;
+    const width = Math.max(280, Math.min(760, container.clientWidth || 640));
+    let lonC = 0, latC = 12, latSpan = 145, k = 1;          // whole world, from 60° S to 85° N
+    let height = Math.round(width / 2.4);
+    if (p.view) {
+      height = Math.round(Math.min(440, Math.max(220, width / 1.6)));
+      latC = p.view.lat; lonC = p.view.lon; latSpan = p.view.span;
+      k = Math.max(0.2, Math.cos(latC * DEG));
+      if (latSpan * (width / height) / k > 360) { lonC = 0; latC = 12; latSpan = 145; k = 1; height = Math.round(width / 2.4); }
+    }
+    const scale = height / latSpan;                           // pixels per degree of latitude
+    const wrap = (d) => ((d + 540) % 360) - 180;
+    const sx = (lon) => width / 2 + wrap(lon - lonC) * k * scale;
+    const sy = (lat) => height / 2 - (lat - latC) * scale;
+    const box = document.createElement("div");
+    box.className = "plot map";
+    box.style.maxWidth = width + "px";
+    const svg = el("svg", { viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": p.aria || L("plot") });
+    box.appendChild(svg);
+    container.appendChild(box);
+    el("rect", { class: "sea", x: 0, y: 0, width, height }, svg);
+    const grid = el("g", { class: "grid" }, svg);
+    const step = latSpan > 90 ? 30 : latSpan > 40 ? 10 : latSpan > 15 ? 5 : latSpan > 6 ? 2 : 1;
+    for (let lat = -90; lat <= 90; lat += step) el("line", { x1: 0, x2: width, y1: sy(lat), y2: sy(lat) }, grid);
+    for (let lon = -180; lon < 180; lon += step) {
+      const x = sx(lon);
+      if (x >= 0 && x <= width) el("line", { x1: x, x2: x, y1: 0, y2: height }, grid);
+    }
+    const base = el("g", {}, svg);
+    const over = el("g", {}, svg);
+    const path = (lons, lats) => {
+      let d = "", pen = false, px = null;
+      for (let i = 0; i < lons.length; i++) {
+        if (lons[i] === null || lats[i] === null) { pen = false; continue; }
+        const x = sx(lons[i]), y = sy(lats[i]);
+        if (pen && Math.abs(x - px) > width / 2) pen = false;    // seam of the map
+        d += (pen ? "L" : "M") + x.toFixed(1) + "," + y.toFixed(1);
+        pen = true; px = x;
+      }
+      return d;
+    };
+    (p.routes || []).forEach((r) => el("path", { d: path(r.lon, r.lat), class: "route", stroke: color(1) }, over));
+    const placed = [];                                       // label boxes, so that labels never overlap
+    const free = (b) => placed.every((q) => b.x2 < q.x1 || b.x1 > q.x2 || b.y2 < q.y1 || b.y1 > q.y2);
+    const pts = (p.points || []).slice().sort((a, b) => (b.main ? 1 : 0) - (a.main ? 1 : 0));
+    pts.forEach((pt) => {
+      const x = sx(pt.lon), y = sy(pt.lat);
+      const c = el("circle", { cx: x, cy: y, r: pt.main ? 5 : 3.5, class: "dot", fill: pt.main ? color(1) : color(0) }, over);
+      el("title", {}, c).textContent = pt.label;
+      if (!pt.label || pts.length > 30) return;
+      const w = 6.4 * pt.label.length, right = x > width - w - 12;
+      const box = { x1: right ? x - 7 - w : x + 7, x2: right ? x - 7 : x + 7 + w, y1: y - 8, y2: y + 6 };
+      if (!pt.main && !free(box)) return;
+      placed.push(box);
+      const t = el("text", { x: right ? x - 7 : x + 7, y: y + 4, class: "point-label" + (pt.main ? " main" : "") }, over);
+      if (right) t.setAttribute("text-anchor", "end");
+      t.textContent = pt.label;
+    });
+    loadWorld().then((w) => {
+      if (!w) return;
+      const draw = (lines, cls) => {
+        let d = "";
+        for (const line of lines) {
+          const lons = [], lats = [];
+          for (let i = 0; i < line.length; i += 2) { lons.push(line[i] / 10); lats.push(line[i + 1] / 10); }
+          d += path(lons, lats);
+        }
+        el("path", { d, class: cls }, base);
+      };
+      draw(w.borders || [], "border");
+      draw(w.coast || [], "coast");
+    });
+  }
+
   window.SymbolicPlot = {
     render(container, p) {
       try {
@@ -650,6 +732,7 @@
         if (p.type === "curve") return curvePlot(container, p);
         if (p.type === "surface") return surfacePlot(container, p);
         if (p.type === "field") return fieldPlot(container, p);
+        if (p.type === "map") return mapPlot(container, p);
       } catch (e) {
         console.error(e);
         container.textContent = L("plotUnavailable");

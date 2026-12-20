@@ -944,8 +944,9 @@ EN.update({
     "Suite de Fibonacci": "Fibonacci sequence",
     "À ne pas confondre avec le nombre d'Euler e ≈ 2,71828 (base du logarithme népérien).":
         "Not to be confused with Euler's number e ≈ 2.71828 (base of the natural logarithm).",
-    "Symbolic est un moteur de calcul : il ne contient pas de données encyclopédiques (géographie, population, météo, actualité…).":
-        "Symbolic is a computation engine: it holds no encyclopedic data (geography, population, weather, news…).",
+    "Symbolic est un moteur de calcul : en dehors de la géographie (pays, villes, population, PIB, distances), il ne contient pas de données encyclopédiques (météo, actualité, dirigeants, monnaies…).":
+        "Symbolic is a computation engine: apart from geography (countries, cities, population, GDP, distances), it "
+        "holds no encyclopedic data (weather, news, leaders, currencies…).",
     # physics
     "Autres valeurs": "Other values",
     "Il manque une donnée : %(p)s.": "A quantity is missing: %(p)s.",

@@ -162,7 +162,7 @@ def main(argv=None):
     _sandbox_mode = args.sandbox
 
     if _ctx.get_start_method() == "forkserver":
-        _ctx.set_forkserver_preload(["symbolic.engine"])
+        _ctx.set_forkserver_preload(["symbolic.preload"])
 
     if args.sandbox != "off":
         from symbolic import sandbox
