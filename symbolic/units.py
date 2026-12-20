@@ -53,6 +53,16 @@ _EXTRA = {
     "tonnes": u.tonne, "noeud": u.nautical_mile / u.hour, "noeuds": u.nautical_mile / u.hour,
     "octet": u.byte, "octets": u.byte, "o": u.byte, "B": u.byte,
     "annee_lumiere": u.lightyear, "al": u.lightyear,
+    # kitchen measures: French spoons are metric, the others are US customary
+    "cuillere_soupe": 15 * u.milliliter, "cuillere_cafe": 5 * u.milliliter,
+    "tbsp": Rational("14.78676478125") * u.milliliter, "tablespoon": Rational("14.78676478125") * u.milliliter,
+    "tablespoons": Rational("14.78676478125") * u.milliliter, "tsp": Rational("4.92892159375") * u.milliliter,
+    "teaspoon": Rational("4.92892159375") * u.milliliter, "teaspoons": Rational("4.92892159375") * u.milliliter,
+    "cup": Rational("236.5882365") * u.milliliter, "cups": Rational("236.5882365") * u.milliliter,
+    "tasse": 250 * u.milliliter, "tasses": 250 * u.milliliter,
+    "floz": Rational("29.5735295625") * u.milliliter,
+    # ton = US short ton; tonne = metric
+    "ton": 2000 * u.pound, "tons": 2000 * u.pound, "long_ton": 2240 * u.pound,
 }
 
 UNIT_NAMES: dict = {n: o for n, o in vars(u).items() if isinstance(o, Quantity)}
@@ -173,6 +183,10 @@ def parse_quantity(text: str):
     text = strip_accents(text.strip())
     text = re.sub(r"(\d),(\d)", r"\1.\2", text)          # 3,5 km -> 3.5 km
     text = re.sub(r"\bannees?[- ]lumiere\b|\blight[- ]years?\b", "lightyear", text, flags=re.I)
+    for pat, name in ((r"\bcuill?[eè]res?\s+(?:a|à)\s+soupe\b", "cuillere_soupe"), (r"\bcuill?[eè]res?\s+(?:a|à)\s+caf[eé]\b", "cuillere_cafe"),
+                      (r"\bmetric\s+tons?\b|\btonnes?\s+metriques?\b", "tonne"), (r"\blong\s+tons?\b", "long_ton"),
+                      (r"\bshort\s+tons?\b", "ton"), (r"\bfl(?:uid)?\.?\s*(?:oz|ounces?)\b", "floz")):
+        text = re.sub(pat, name, text, flags=re.I)
     expr = parse_math(text, local=_unit_local(), exclude={"e", "i", "C", "S", "N", "O", "Q", "ch", "th", "sh"})
     expr = expr.subs({s: UNIT_NAMES[s.name] for s in expr.free_symbols if s.name in UNIT_NAMES})
     return expr
@@ -294,6 +308,7 @@ def _abbrev(q) -> str:
     return _ABBREV.get(name) or str(getattr(q, "abbrev", q) or q)
 
 
+_WEEK = str(7 * u.day)
 _TEXT_LABELS = {
     str(1000 * u.watt * u.hour): "kWh", str(Rational(4184) * u.joule): "kcal",
     str(Rational("3.785411784") * u.liter): "gal (US)", str(Rational("4046.8564224") * u.meter**2): "acres",
@@ -307,6 +322,8 @@ def unit_text(expr) -> str:
     expr = sympy.sympify(expr)
     if get_lang() == "en" and str(expr) in _BYTES_EN:
         return _BYTES_EN[str(expr)]
+    if str(expr) == _WEEK:
+        return "weeks" if get_lang() == "en" else "semaines"
     if str(expr) in _TEXT_LABELS:
         return _TEXT_LABELS[str(expr)]
     coeff, rest = expr.as_coeff_Mul()
@@ -320,6 +337,8 @@ def unit_label(expr) -> str:
     expr = sympy.sympify(expr)
     if get_lang() == "en" and str(expr) in _BYTES_EN:
         return r"\text{" + _BYTES_EN[str(expr)] + "}"
+    if str(expr) == _WEEK:
+        return r"\text{weeks}" if get_lang() == "en" else r"\text{semaines}"
     known = _RELATED_LABELS.get(str(expr))
     if known:
         return known

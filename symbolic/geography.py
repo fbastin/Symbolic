@@ -561,13 +561,15 @@ def _population(text, res):
 
 # ================================================================== rankings
 
+_CONT = r"(?:afrique|africa|europe|asie|asia|oc[ée]anie|oceania|am[ée]rique(?:\s+du\s+(?:nord|sud))?|am[ée]riques|americas|(?:north|south)\s+america|antarctique|antarctica)"
 _RANK_COUNTRIES = [
     re.compile(r"^(?:quels\s+sont\s+)?(?:les\s+)?(?:(?P<n>\d+)\s+)?pays\s+(?:les\s+)?(?P<w>plus|moins)\s+"
-               r"(?P<k>peupl[ée]s|riches|pauvres)(?:\s+du\s+monde)?" + _YEAR, re.I),
+               r"(?P<k>peupl[ée]s|riches|pauvres)(?:\s+du\s+monde|\s+(?:d['’]\s*|de\s+l['’]\s*|du\s+|des\s+|en\s+)(?P<c>" + _CONT + r"))?"
+               + _YEAR, re.I),
     re.compile(r"^(?:what\s+are\s+)?(?:the\s+)?(?:(?P<n>\d+)\s+)?(?P<w>most|least)\s+(?P<k>populous|populated)\s+"
-               r"countries(?:\s+in\s+the\s+world)?" + _YEAR, re.I),
+               r"countries(?:\s+in\s+the\s+world|\s+(?:in|of)\s+(?:the\s+)?(?P<c>" + _CONT + r"))?" + _YEAR, re.I),
     re.compile(r"^(?:what\s+are\s+)?(?:the\s+)?(?:(?P<n>\d+)\s+)?(?P<k>richest|poorest)\s+countries"
-               r"(?:\s+in\s+the\s+world)?" + _YEAR, re.I),
+               r"(?:\s+in\s+the\s+world|\s+(?:in|of)\s+(?:the\s+)?(?P<c>" + _CONT + r"))?" + _YEAR, re.I),
     re.compile(r"^(?:le\s+)?classement\s+des\s+pays\s+(?:par|selon\s+(?:la|leur))\s+(?P<k>population|pib)" + _YEAR, re.I),
     re.compile(r"^(?:the\s+)?(?:ranking\s+of\s+)?countries\s+by\s+(?P<k>population|gdp(?:\s+per\s+capita)?)" + _YEAR, re.I),
 ]
@@ -601,6 +603,10 @@ def _ranking(text, res):
         year, default = _year(m, meta["debut"], meta["fin"], _now_year(meta["debut"], meta["fin"]))
         res.volatile = res.volatile or default
         rows = [r for r in range(len(geo.places()["countries"])) if geo.has_national_figures(r)]
+        cont = geo.continent_codes(m.group("c")) if m.groupdict().get("c") else None
+        if cont:
+            rows = [r for r in rows if geo.CONTINENT_OF.get(geo.iso_of(r)) in cont]
+            cname = geo.CONTINENT_NAMES["AM" if cont == {"NA", "SA"} else next(iter(cont))][0 if lang == "fr" else 1]
         vals = [(geo.value(r, "pib" if gdp else "pop", year), r) for r in rows]
         vals = sorted([(v, r) for v, r in vals if v is not None], reverse=not asc)[:n]
         if gdp:
@@ -609,6 +615,8 @@ def _ranking(text, res):
         else:
             title = T("Pays et territoires les moins peuplés (%(y)s)", y=year) if asc else \
                 T("Pays les plus peuplés (%(y)s)", y=year)
+        if cont:
+            title = f"{title[:title.rindex('(')].rstrip()} — {cname} ({year})"
         res.interpretation(rf"\text{{{_esc(title)}}}", title)
         items = [_note(f"{k + 1}. {geo.country_name(r, lang)} — {_dollars(v) if gdp else _people_text(v)}")
                  for k, (v, r) in enumerate(vals)]
@@ -1139,9 +1147,73 @@ def handle_place_card(q, res):
     return False
 
 
+_COMPARE = [
+    re.compile(r"^(?:comparer|compare[rz]?|comparaison\s+(?:de|entre))\s+(?:la\s+|le\s+|the\s+)?(?P<k>population|pib(?:\s+par\s+habitant)?|"
+               r"gdp(?:\s+per\s+capita)?)\s+(?:de\s+|du\s+|des\s+|d['’]\s*|of\s+|entre\s+|between\s+)?(?P<a>.+?)\s+(?:et|and|avec|with|à|to)\s+"
+               r"(?:de\s+|du\s+|des\s+|d['’]\s*|of\s+)?(?P<b>.+?)" + _YEAR, re.I),
+    re.compile(r"^(?:comparer|compare[rz]?)\s+(?P<a>.+?)\s+(?:et|and|avec|with|à|to)\s+(?P<b>.+?)\s+(?:en|par|by|in)\s+(?P<k>population|pib|gdp)"
+               + _YEAR, re.I),
+    re.compile(r"^(?:la\s+|the\s+)?(?P<k>population|pib|gdp)\s*:?\s*(?P<a>.+?)\s+(?:vs\.?|versus|contre|face\s+à|compar[ée]e?\s+(?:à|avec)|"
+               r"compared\s+(?:to|with))\s+(?P<b>.+?)" + _YEAR, re.I),
+]
+_AREA = [
+    re.compile(r"^(?:quelle\s+est\s+)?(?:la\s+)?(?:superficie|surface|aire|taille)\s+(?:du|de\s+la|de\s+l['’]|des|de|d['’])\s*(?P<p>.+?)\s*\??$", re.I),
+    re.compile(r"^(?:what\s+is\s+)?(?:the\s+)?(?:area|land\s+area|surface\s+area|size)\s+of\s+(?P<p>.+?)\s*\??$", re.I),
+    re.compile(r"^(?:quelle\s+est\s+)?(?:la\s+)?densit[ée](?:\s+de\s+population)?\s+(?:du|de\s+la|de\s+l['’]|des|de|d['’])\s*(?P<p>.+?)\s*\??$", re.I),
+    re.compile(r"^(?:what\s+is\s+)?(?:the\s+)?population\s+density\s+(?:of|in)\s+(?P<p>.+?)\s*\??$", re.I),
+]
+
+
+def _area(text, res):
+    for rx in _AREA:
+        m = rx.match(text)
+        if m and (geo.find_country(m.group("p")) is not None or geo.find_city(m.group("p"))[0] is not None or _is_world(m.group("p"))):
+            raise ParseError(T("Les données géographiques de Symbolic (celles d'Earth) ne contiennent pas les superficies : "
+                               "pas de superficie ni de densité de population. Population, PIB par habitant, villes et "
+                               "distances sont disponibles."))
+    return False
+
+
+def _compare(text, res):
+    lang = _lang()
+    for rx in _COMPARE:
+        m = rx.match(text)
+        if not m:
+            continue
+        ra, rb = _country(m.group("a"), res=res), _country(m.group("b"), res=res)
+        if ra is None or rb is None:
+            return False
+        gdp = m.group("k").lower().startswith(("pib", "gdp"))
+        meta = geo.population()["pib" if gdp else "population"]
+        year, default = _year(m, meta["debut"], meta["fin"], _now_year(meta["debut"], meta["fin"]))
+        res.volatile = res.volatile or default
+        key = "pib" if gdp else "pop"
+        va, vb = geo.value(ra, key, year), geo.value(rb, key, year)
+        na, nb = geo.country_name(ra, lang), geo.country_name(rb, lang)
+        if va is None or vb is None:
+            raise ParseError(T("Pas de valeur dans les données pour %(p)s.", p=na if va is None else nb))
+        what = T("PIB par habitant") if gdp else T("population")
+        sep = " : " if lang == "fr" else ": "
+        res.interpretation(rf"\text{{{_esc(what)}{sep}{_esc(na)} / {_esc(nb)} ({year})}}", f"{what}{sep}{na} / {nb} ({year})")
+        fmt = _dollars if gdp else _people_text
+        res.add(T("Comparaison (%(y)s)", y=year), [_item(f"{na} — {fmt(va)}"), _item(f"{nb} — {fmt(vb)}")], primary=True)
+        hi, lo = (va, vb) if va >= vb else (vb, va)
+        nhi, nlo = (na, nb) if va >= vb else (nb, na)
+        lines = [_note(T("%(a)s : %(r)s fois %(b)s.", a=nhi, r=_num(hi / lo, 2), b=nlo))] if lo else []
+        lines.append(_note(T("Écart : %(d)s.", d=fmt(hi - lo))))
+        res.add(T("Rapport"), lines)
+        countries = geo.places()["countries"]
+        points = [{"lat": countries[r][3], "lon": countries[r][4], "label": geo.country_name(r, lang), "main": k == 0}
+                  for k, r in enumerate((ra, rb))]
+        res.add(T("Carte"), _map(points, aria=f"{na}, {nb}"))
+        _source(res, "gdp" if gdp else "pop")
+        return True
+    return False
+
+
 def handle_geography(q, res):
     text = q.strip()
-    for fn in (_capital_reverse, _capital, _distance, _ranking, _indicator, _gdp, _population, _where):
+    for fn in (_capital_reverse, _capital, _distance, _ranking, _compare, _area, _indicator, _gdp, _population, _where):
         if fn(text, res):
             return True
     return False

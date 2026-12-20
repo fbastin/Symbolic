@@ -306,7 +306,7 @@ def preprocess(text: str, known=frozenset()) -> str:
         s = s.replace(a, b)
     s = unicodedata.normalize("NFKC", s)
     # degrees: 30° -> 30*pi/180
-    s = re.sub(r"(\d+(?:\.\d+)?|\))\s*°", r"\1*(pi/180)", s)
+    s = re.sub(r"(\d+(?:\.\d+)?|\))\s*°(?!\s*[CF](?![A-Za-z]))", r"\1*(pi/180)", s)   # not 20 °C, 98 °F
     # |x| -> Abs(x)  (non nested)
     s = re.sub(r"\|([^|]+)\|", r"Abs(\1)", s)
     # log_2(8), log_2 8 -> logbase(2, 8)
@@ -357,6 +357,11 @@ def parse_math(text: str, *, local: dict | None = None, exclude: set | None = No
     except ParseError:
         raise
     except Exception as exc:  # SyntaxError, TypeError, TokenError ...
+        t = str(text)
+        for o, c in ("()", "[]", "{}"):
+            if t.count(o) != t.count(c):
+                raise ParseError(T("Parenthèses non équilibrées dans « %(t)s » : %(a)s « %(o)s » pour %(b)s « %(c)s ».",
+                                   t=text, a=t.count(o), o=o, b=t.count(c), c=c)) from exc
         raise ParseError(T("Impossible d'interpréter « %(t)s ».", t=text)) from exc
 
 

@@ -1143,6 +1143,105 @@ class EighthRoundTests(unittest.TestCase):
         self.assertIn("Masse molaire", pods("masse molaire du CO2")[1])     # chemistry, not CO₂ per capita
 
 
+class NinthRoundTests(unittest.TestCase):
+    """French number formats, physics and chemistry formulas, everyday phrasings, geometry, dates, continents."""
+
+    def test_french_numbers(self):
+        self.assertEqual(texts(pods("1 000 000 / 7")[1]["Développement décimal"]), "142857.(142857)")
+        self.assertEqual(texts(pods("3,5 + 2,25")[1]["Résultat"]), "5.75")
+        self.assertIn("1/2", texts(pods("cos(60 degrés)")[1]["Résultat"]))
+        self.assertEqual(texts(pods("P(X ≤ 3) pour X ~ B(10, 0,5)")[1]["Probabilité"]).split(" = ")[-1].split(" ≈")[0], "11/64")
+        self.assertEqual(texts(pods("pgcd(12,18)")[1]["Résultat"]), "6")          # a tuple, not 12.18
+        self.assertIn("3.14", texts(pods("arrondir 3,14159 au centième")[1]["Valeur arrondie"]))
+        self.assertIn("168", texts(pods("cent vingt-trois plus quarante-cinq")[1]["Résultat"]))
+        self.assertEqual(texts(pods("quatre-vingt-dix-sept fois deux")[1]["Résultat"]).split(" | ")[0], "194")
+        self.assertIn("Vrai", texts(pods("résoudre 0 = 0")[1]["Résultat"]))
+        self.assertIn("Aucune solution", texts(pods("résoudre x = x + 1")[1]["Résultat"]))
+
+    def test_physics(self):
+        self.assertIn("1.98056 × 10^20 N", texts(pods("force gravitationnelle entre la Terre et la Lune")[1]["Force gravitationnelle"]))
+        self.assertIn("11.1862 km/s", texts(pods("vitesse de libération de la Terre")[1]["Vitesse de libération"]))
+        self.assertEqual(texts(pods("travail d'une force de 10 N sur 5 m")[1]["Travail"]), "50 J")
+        self.assertEqual(texts(pods("pression de 50 N sur 2 m²")[1]["Pression"]), "25 Pa")
+        self.assertEqual(texts(pods("masse volumique de 500 g dans 200 cm³")[1]["Masse volumique"]), "2500 kg/m³")
+        self.assertIn("6.66667 Ω", texts(pods("résistance équivalente de 10 Ω et 20 Ω en parallèle")[1]["Résistance équivalente"]))
+        self.assertEqual(texts(pods("résistances de 10 Ω et 20 Ω en série")[1]["Résistance équivalente"]), "30 Ω")
+        self.assertIn("40.7886 m", texts(pods("portée d'un projectile lancé à 20 m/s à 45°")[1]["Portée"]))
+        self.assertIn("19.4712°", texts(pods("loi de Snell n1 = 1, n2 = 1,5, angle 30°")[1]["Angle de réfraction"]))
+        self.assertEqual(texts(pods("image par une lentille de focale 10 cm d'un objet à 30 cm")[1]["Position de l'image"]), "15 cm")
+        self.assertIn("92.414 min", texts(pods("période d'un satellite à 400 km d'altitude")[1]["Période de révolution"]))
+        self.assertIn("1.79751 N", texts(pods("force de Coulomb entre 1 µC et 2 µC à 10 cm")[1]["Force électrique"]))
+        self.assertIn("88.6062 %", texts(pods("fraction de carbone 14 restante après 1000 ans")[1]["Fraction restante"]))
+        self.assertEqual(texts(pods("poussée d'Archimède sur 1 L d'eau")[1]["Poussée d'Archimède"]), "9.80665 N")
+        self.assertEqual(texts(pods("énergie consommée par 60 W pendant 3 h")[1]["Énergie"]), "180 Wh")
+        self.assertIn("22.414 L", texts(pods("volume molaire à 0 °C")[1]["Volume"]))
+        self.assertEqual(texts(pods("chaleur pour chauffer 1 kg d'eau de 20 °C à 100 °C")[1]["Énergie thermique"]), "334880 J")
+        self.assertIn("4.99654 × 10^14 Hz", texts(pods("fréquence d'une lumière de 600 nm")[1]["Fréquence"]))
+        self.assertIn("619.921 nm", texts(pods("longueur d'onde d'un photon de 2 eV")[1]["Longueur d'onde"]))
+        self.assertIn("2.01962 s", texts(answer_pods("time to fall 20 m", "en")["Fall time"]))
+
+    def test_chemistry(self):
+        self.assertEqual(texts(pods("pH d'une solution d'acide chlorhydrique à 0,01 mol/L")[1]["pH"]), "2")
+        self.assertEqual(texts(pods("pH de NaOH 0,001 mol/L")[1]["pH"]), "11")
+        self.assertIn("2.88286", texts(pods("pH de l'acide acétique à 0,1 mol/L")[1]["pH"]))
+        self.assertIn("6.97829", texts(answer_pods("pH of 1e-8 M HCl", "en")["pH"]))       # water counts
+        p = pods("concentration de 5 g de NaCl dans 250 mL")[1]
+        self.assertEqual(texts(p["Concentration massique"]), "20 g/L")
+        self.assertIn("0.342231 mol/L", texts(p["Concentration molaire"]))
+        p = pods("configuration électronique du fer")[1]
+        self.assertIn("[Ar] 4s² 3d⁶", texts(p["Configuration électronique"]))
+        self.assertIn("groupe 8", texts(p["Position dans le tableau périodique"]))
+        self.assertIn("[Ar] 4s¹ 3d¹⁰", texts(pods("configuration électronique du cuivre")[1]["Configuration électronique"]))
+        self.assertIn("Z = 79", texts(pods("numéro atomique de l'or")[1]["Numéro atomique"]))
+        self.assertIn("Z = 26", texts(pods("élément 26")[1]["Numéro atomique"]))
+
+    def test_everyday(self):
+        self.assertIn("= 36", texts(pods("prix après une remise de 20 % sur 45 €")[1]["Valeur après réduction"]))
+        self.assertIn("= 100", texts(pods("prix HT de 120 € TTC")[1]["Prix HT"]))
+        self.assertIn("12.5", texts(pods("3 kg coûtent 7,5 €, combien coûtent 5 kg ?")[1]["Résultat"]))
+        self.assertIn("2 h 10 (le lendemain)", texts(pods("quelle heure sera-t-il 3 h 20 après 22 h 50")[1]["Heure"]))
+        self.assertIn("6 h 15", texts(pods("3h20 + 2h55")[1]["Résultat"]))                 # a sum of durations stays one
+        self.assertIn("22.9", texts(pods("IMC pour 70 kg et 1,75 m")[1]["IMC"]))
+        self.assertIn("13.8", texts(pods("moyenne pondérée de 12 coefficient 2 et 15 coefficient 3")[1]["Résultat"]))
+        self.assertIn("= 60 €", texts(pods("partager 120 € en parts proportionnelles à 2, 3 et 5")[1]["Parts"]))
+        self.assertIn("45 mL", texts(pods("3 cuillères à soupe en mL")[1]["Résultat"]))
+        self.assertIn("1.8519648 km/h", texts(pods("1 nœud en km/h")[1]["Résultat"]))
+        self.assertIn("2000 lb", texts(answer_pods("1 ton in pounds", "en")["Result"]))
+        self.assertIn("1 × 10^-5 m^3", texts(pods("2 cuillères à café en mL")[1]["Autres conversions"]))   # not 10 × 10^-6
+
+    def test_geometry_and_numbers(self):
+        self.assertIn("Oui", texts(pods("le triangle 5, 12, 13 est-il rectangle")[1]["Réponse"]))
+        self.assertIn("Non", texts(pods("le triangle 4, 5, 6 est-il rectangle")[1]["Réponse"]))
+        self.assertIn("5*sqrt(2)", texts(pods("côté d'un carré d'aire 50")[1]["Côté"]))
+        self.assertIn("A = 24", texts(pods("aire d'un parallélogramme de base 6 et hauteur 4")[1]["Résultat"]))
+        self.assertIn("V = 12", texts(pods("volume d'une pyramide de base 9 m² et hauteur 4 m")[1]["Volume"]))
+        self.assertIn("[-1, 3]", texts(pods("image de [0, 2] par x^2 - 1")[1]["Image"]))
+        self.assertIn("= 45°", texts(pods("angle entre les vecteurs (1,0) et (1,1)")[1]["Angle entre les vecteurs"]))
+        self.assertIn("c = 5", texts(pods("hypoténuse pour des côtés de 3 et 4")[1]["Hypoténuse"]))
+        self.assertIn("Oui", texts(pods("15 est-il un nombre triangulaire ?")[1]["Réponse"]))
+        self.assertIn("Primalité", pods("97 est-il premier")[1])                        # the richer number card
+        self.assertIn("1/221", texts(pods("tirer 2 as dans un jeu de 52 cartes")[1]["Probabilité"]))
+        self.assertIn("1/4", texts(pods("probabilité de tirer un cœur")[1]["Probabilité"]))
+        self.assertIn("moyenne = 14", texts(pods("moyenne de 12, 15, 9 et 20")[1]["Résultat"]))
+        self.assertIn("60", texts(pods("ppcm de 4, 6 et 10")[1]["Résultat"]))
+        self.assertIn("Il manque l'expression", answer("dérivée de")["error"])
+
+    def test_dates_and_geography(self):
+        self.assertIn("30 mars 2027", texts(pods("100 jours après le 20 décembre 2026")[1]["Date"]))
+        self.assertIn("30 mars 2027", texts(pods("20 décembre 2026 + 100 jours")[1]["Date"]))
+        self.assertIn("November 30, 2026", texts(answer_pods("2 months before 2027-01-31", "en")["Date"]))
+        p = pods("pays les plus peuplés d'Afrique")[1]
+        title = next(t for t in p if t.startswith("Pays les plus peuplés — Afrique"))
+        self.assertTrue(texts(p[title]).startswith("1. Nigeria"))
+        self.assertIn("Comparaison (", " ".join(pods("comparer la population de la France et de l'Allemagne")[1]))
+        self.assertIn("superficies", answer("superficie du Brésil")["error"])
+        self.assertIn("Formule", pods("aire du cercle de rayon 2")[1])               # a circle, not a place
+        self.assertIn("moteur de calcul", answer("plus haut sommet du monde")["error"])
+        from symbolic import geo
+        self.assertEqual(geo.CONTINENT_OF["EGY"], "AF")
+        self.assertEqual(len({r[0] for r in geo.places()["countries"]} - set(geo.CONTINENT_OF)), 0)
+
+
 def answer_pods(query, lang):
     return {p["title"]: p for p in answer(query, lang)["pods"]}
 

@@ -342,6 +342,41 @@ def iso_of(row: int) -> str:
     return places()["countries"][row][0]
 
 
+# Continents after the UN M49 regions (the Americas split into North, with Central America and the Caribbean, and South).
+_CONTINENT_CODES = {
+    "AF": "AGO BDI BEN BFA BWA CAF CIV CMR COD COG COM CPV DJI DZA EGY ERI ESH ETH GAB GHA GIN GMB GNB GNQ IOT KEN LBR LBY LSO MAR "
+          "MDG MLI MOZ MRT MUS MWI NAM NER NGA RWA SDN SEN SHN SLE SOM SSD STP SWZ SYC TCD TGO TUN TZA UGA ZAF ZMB ZWE ATF",
+    "EU": "ALA ALB AND AUT BEL BGR BIH BLR CHE CZE DEU DNK ESP EST FIN FRA FRO GBR GGY GRC HRV HUN IMN IRL ISL ITA JEY LIE LTU LUX "
+          "LVA MCO MDA MKD MLT MNE NLD NOR POL PRT ROU RUS SMR SRB SVK SVN SWE UKR VAT XKX",
+    "AS": "AFG ARE ARM AZE BGD BHR BRN BTN CHN CYP GEO HKG IDN IND IRN IRQ ISR JOR JPN KAZ KGZ KHM KOR KWT LAO LBN LKA MAC MDV MMR "
+          "MNG MYS NPL OMN PAK PHL PRK PSE QAT SAU SGP SYR THA TJK TKM TLS TUR TWN UZB VNM YEM",
+    "NA": "ABW AIA ATG BHS BLM BLZ BMU BRB CAN CRI CUB CUW CYM DMA DOM GRD GRL GTM HND HTI JAM KNA LCA MAF MEX MSR NIC PAN PRI SLV "
+          "SPM SXM TCA TTO USA VCT VGB VIR",
+    "SA": "ARG BOL BRA CHL COL ECU FLK GUY PER PRY SGS SUR URY VEN",
+    "OC": "ASM AUS COK FJI FSM GUM HMD KIR MHL MNP NCL NFK NIU NRU NZL PCN PLW PNG PYF SLB TON TUV VUT WLF WSM",
+    "AN": "ATA",
+}
+CONTINENT_OF = {iso: c for c, codes in _CONTINENT_CODES.items() for iso in codes.split()}
+CONTINENT_NAMES = {"AF": ("Afrique", "Africa"), "EU": ("Europe", "Europe"), "AS": ("Asie", "Asia"),
+                   "NA": ("Amérique du Nord", "North America"), "SA": ("Amérique du Sud", "South America"),
+                   "OC": ("Océanie", "Oceania"), "AN": ("Antarctique", "Antarctica"), "AM": ("Amérique", "the Americas")}
+
+
+def continent_codes(text: str):
+    """« d'Afrique », « in South America » -> {'AF'}, {'SA'}; « Amérique » -> {'NA', 'SA'}; None if not a continent."""
+    t = fold(text)
+    t = re.sub(r"^(?:d|de l|de la|du|des|en|in|of|the)\s+", "", t).strip()
+    t = re.sub(r"^(?:l|la|le|the)\s+", "", t).strip()
+    table = {"afrique": "AF", "africa": "AF", "europe": "EU", "asie": "AS", "asia": "AS", "oceanie": "OC", "oceania": "OC",
+             "amerique du nord": "NA", "north america": "NA", "amerique du sud": "SA", "south america": "SA",
+             "antarctique": "AN", "antarctica": "AN"}
+    if t in table:
+        return {table[t]}
+    if t in ("amerique", "ameriques", "americas"):
+        return {"NA", "SA"}
+    return None
+
+
 def has_national_figures(row: int) -> bool:
     """False for the extra rows that share a code with a larger country (Somaliland, Northern Cyprus…)."""
     return _main_rows().get(iso_of(row)) == row

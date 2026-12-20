@@ -21,6 +21,7 @@ from sympy import Derivative, Eq, Integral, Limit, Matrix, Product, S, Sum, Symb
 from . import chemistry as chem
 from .geography import handle_geography, handle_place_card
 from . import plotting
+from . import i18n
 from . import steps as st
 from .i18n import T, pick
 from .numbers import english_words, french_words, roman
@@ -139,6 +140,9 @@ def txt(e) -> str:
         return f"{txt(e.lhs)} = {txt(e.rhs)}"
     if isinstance(e, sp.MatrixBase):
         return str(e.tolist()).replace("**", "^")
+    if isinstance(e, (sp.Interval, sp.Union, sp.FiniteSet, sp.Complement)) or \
+            (isinstance(e, sp.Basic) and e in _SET_NAMES):     # Union(Interval.open(-oo, -2), …) -> (-∞, -2) ∪ …
+        return _set_text(e)
     try:
         out = _TEXT_PRINTER.doprint(e)
     except Exception:
@@ -187,12 +191,12 @@ def sci(v, digits=10):
     f = float(sp.N(v, digits + 2))
     if f == 0:
         return "0", "0"
-    exp = int(math.floor(math.log10(abs(f))))
+    m, exp = f"{f:.{digits - 1}e}".split("e")          # rounded first: 1e-5 is not 10 × 10^-6
+    exp = int(exp)
     if -3 <= exp < 6:
         s, _ = num_str(v, digits)
         return s, s
-    mant = f / 10**exp
-    m = f"{mant:.{digits - 1}f}".rstrip("0").rstrip(".")
+    m = m.rstrip("0").rstrip(".")
     if exp == 0:
         return m, m
     return rf"{m} \times 10^{{{exp}}}", f"{m} × 10^{exp}"
@@ -323,9 +327,58 @@ _FILLER = re.compile(
 OF = r"(?:\s+(?:of|de|du|des|of\s+the)\b|\s*d['’]|\s*:)?\s*"
 
 
+_PURE_TUPLE = re.compile(r"\s*-?\d+(?:,-?\d+)+\s*")
+
+
+def _enclosing_group(q, pos):
+    """Content of the innermost (…), […] or {…} around ``pos``, or None at top level."""
+    depth, start = 0, None
+    for i in range(pos - 1, -1, -1):
+        c = q[i]
+        if c in ")]}":
+            depth += 1
+        elif c in "([{":
+            if depth == 0:
+                start = i + 1
+                break
+            depth -= 1
+    if start is None:
+        return None
+    depth = 0
+    for j in range(start, len(q)):
+        c = q[j]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if depth == 0:
+                return q[start:j]
+            depth -= 1
+    return q[start:]
+
+
+def normalize_numbers(q: str) -> str:
+    """French number formats: « 1 000 000 » -> 1000000 (groups of three digits); in French, « 3,5 » -> 3.5 when
+    the comma stands alone between two digits, outside numeric tuples such as (1,2), pgcd(12,18) or [[1,2],[3,4]]
+    and runs such as 3,1,4,1; « 30 degrés » -> 30° (not before Celsius or Fahrenheit)."""
+    q = re.sub(r"(?<![\w.,])\d{1,3}(?: \d{3})+(?![\d])(?!\s*[,.]\d{3}\b)", lambda m: m.group(0).replace(" ", ""), q)
+    if i18n.get_lang() == "fr":
+        out, last = [], 0
+        for m in re.finditer(r"(?<![\d.])(?<!\d,)\d+(,)\d+(?!\d|,\d)", q):
+            group = _enclosing_group(q, m.start())
+            if group is not None and _PURE_TUPLE.fullmatch(group):
+                continue
+            out.append(q[last:m.start(1)] + ".")
+            last = m.end(1)
+        q = "".join(out) + q[last:]
+    q = re.sub(r"(\d(?:[.,]\d+)?)\s*(?:degr[eé]s?|degrees?)(?![A-Za-zÀ-ÿ])(?!\s*(?:celsius|fahrenheit|[CF](?![A-Za-z])))",
+               r"\1°", q, flags=re.I)
+    return q
+
+
 def clean_query(q: str) -> str:
-    q = q.strip().replace("’", "'")
+    q = q.strip().replace("’", "'").replace("œ", "oe").replace("Œ", "Oe").replace("æ", "ae").replace("Æ", "Ae")
     q = re.sub(r"\s+", " ", q)
+    q = normalize_numbers(q)
     if not re.search(r"\d\s*(?:\.\.\.|…)$", q):
         q = re.sub(r"[?.!]+$", lambda m: "" if "!" not in m.group(0) else m.group(0), q).strip()
     prev = None
@@ -469,13 +522,22 @@ def handle_units(q, res):
     res.add(T("Résultat"), items, primary=True)
 
     def others():
-        out, si = related_conversions(source, exclude=(target, source.as_coeff_Mul()[1]))
+        excluded = [target, source.as_coeff_Mul()[1]]
+        amount = re.match(r"\s*(\d+(?:\.\d+)?)\s*[^\d\s.]", raw[0]) if raw else None
+        if amount and float(amount.group(1)) != 0:                 # 1 acre: not "1 acres" again
+            excluded.append(source / sp.Rational(amount.group(1)))
+        out, si = related_conversions(source, exclude=tuple(excluded))
         rows = [item(latex=f"{sci(r, 8)[0]}\\;{unit_label(unit)}", text=f"{sci(r, 8)[1]} {unit_text(unit)}")
                 for r, unit in out]
         coeff, units_part = si.as_coeff_Mul()
         rows.append(item(latex=f"{sci(coeff, 8)[0]}\\;{unit_label(units_part)}",
                          text=f"{sci(coeff, 8)[1]} {unit_text(units_part)}", caption=T("Unités SI de base")))
-        return rows
+        seen, unique = {items[0]["text"].lstrip("≈ ")}, []
+        for row in rows:                                           # 1000 kg listed, then again as SI base units
+            if row["text"] not in seen:
+                seen.add(row["text"])
+                unique.append(row)
+        return unique
 
     res.pod(T("Autres conversions"), others)
     return True
@@ -1329,7 +1391,7 @@ def handle_number_phrases(q, res):
         (r"^(?:divisors|diviseurs)\s*(?:of|de|du)?\s*(.+)$", "divisors"),
         (r"^(.+?)\s+(?:in|en)\s+(?:binary|binaire)$", "bases"),
         (r"^(.+?)\s+(?:in|en)\s+(?:hexad[eé]cimal|hex)$", "bases"),
-        (r"^(.+?)\s+(?:in|en)\s+(?:roman\s+numerals?|chiffres\s+romains)$", "bases"),
+        (r"^(.+?)\s+(?:in|en|to|into)\s+(?:roman(?:\s+numerals?)?|chiffres\s+romains|romain)$", "roman"),
         (r"^(.+?)\s+(?:in|en)\s+(?:words|lettres|toutes\s+lettres)$", "words"),
         (r"^(?:[eé]crire\s+|write\s+)?(.+?)\s+(?:in|en)\s+(?:words|lettres|toutes\s+lettres)$", "words"),
     ]
@@ -1775,11 +1837,18 @@ def _angle_item(u, v):
     if nu == 0 or nv == 0:
         return None
     theta = sp.simplify(sp.acos(sp.simplify(u.dot(v) / (nu * nv))))
-    deg = sp.N(theta * 180 / sp.pi, 8)
+    deg_exact = sp.nsimplify(sp.simplify(theta * 180 / sp.pi))
+    if deg_exact.is_Rational:
+        dl, dt, rel = tex(deg_exact), txt(deg_exact), "="
+    else:
+        dl = dt = _sci(sp.N(theta * 180 / sp.pi, 15))[1]
+        rel = r"\approx"
     latex = rf"\theta = {tex(theta)}"
+    text = f"θ = {txt(theta)}"
     if not is_simple_number(theta):
         latex += rf" \approx {tex(sp.N(theta, 8))}"
-    return item(latex=latex + rf" \;\text{{rad}} \approx {tex(deg)}^\circ", text=f"θ = {txt(theta)} rad ≈ {deg}°")
+        text += f" ≈ {sp.N(theta, 8)}"
+    return item(latex=latex + rf" \;\text{{rad}} {rel} {dl}^\circ", text=f"{text} rad {'=' if rel == '=' else '≈'} {dt}°")
 
 
 def _cross(u, v):
@@ -1801,7 +1870,7 @@ def handle_vectors(q, res):
                          ("angle", r"angle")):
             m = _lead_cmd(q, pat)
             if m:
-                rest = re.sub(r"^(?:between|entre)\s+", "", m.group(1), flags=re.I)
+                rest = re.sub(r"^(?:(?:between|entre)\s+)?(?:(?:les|des|the)\s+)?(?:vecteurs|vectors)?\s*", "", m.group(1), flags=re.I)
                 pair = _two_vectors(rest)
                 if pair:
                     kind, (u, v) = key, pair
@@ -2173,12 +2242,14 @@ def handle_counting(q, res):
         if kind == "C":
             res.interpretation(rf"\binom{{{n}}}{{{k}}}", f"C({n}, {k})")
             formula = rf"\binom{{{n}}}{{{k}}} = \frac{{{n}!}}{{{k}!\,{n - k}!}}" if k <= n else None
+            formula_text = f"C({n}, {k}) = {n}! / ({k}! {n - k}!)"
         else:
             res.interpretation(rf"A_{{{n}}}^{{{k}}}", f"A({n}, {k})")
             formula = rf"A_{{{n}}}^{{{k}}} = \frac{{{n}!}}{{{n - k}!}}" if k <= n else None
+            formula_text = f"A({n}, {k}) = {n}! / {n - k}!"
         res.add(T("Résultat"), item(value), primary=True)
         if formula:
-            res.add(T("Formule"), item(latex=formula + f" = {tex(value)}", text=txt(value)))
+            res.add(T("Formule"), item(latex=formula + f" = {tex(value)}", text=f"{formula_text} = {txt(value)}"))
         return True
     ma = re.match(r"^(?:how\s+many\s+(?:ways|different\s+ways)\s+(?:are\s+there\s+|can\s+you\s+|can\s+one\s+)?(?:to\s+)?"
                   r"(?:arrange|permute|order|rearrange)|(?:le\s+)?nombre\s+de\s+(?:fa[cç]ons|mani[eè]res)\s+d['’]\s*(?:arranger|ordonner|"
@@ -2200,7 +2271,10 @@ def handle_counting(q, res):
         res.interpretation(r"\text{" + word + "}", word)
         res.add(T("Résultat"), item(value), primary=True)
         den = r"\,".join(f"{c}!" for c in counts.values() if c > 1)
-        res.add(T("Formule"), item(latex=rf"\frac{{{len(word)}!}}{{{den or '1'}}} = {tex(value)}", text=txt(value)))
+        den_text = " ".join(f"{c}!" for c in counts.values() if c > 1)
+        res.add(T("Formule"), item(latex=rf"\frac{{{len(word)}!}}{{{den or '1'}}} = {tex(value)}",
+                                   text=f"{len(word)}! / ({den_text}) = {txt(value)}" if den_text else
+                                   f"{len(word)}! = {txt(value)}"))
         return True
     return False
 
@@ -4589,9 +4663,10 @@ _SHAPES = {
     "pyramid": (r"pyramide(?:\s+[aà]\s+base\s+carr[eé]e)?|(?:square\s+)?pyramid", ["a", "h"], {
         "volume": _a ** 2 * _h / 3}),
     "trapezoid": (r"trap[eè]ze|trapezoid|trapezium", ["B", "b", "h"], {"area": (_B + _b) * _h / 2}),
+    "parallelogram": (r"parall[eé]logramme|parallelogram", ["b", "h"], {"area": _b * _h}),
 }
 _SHAPE_ORDER = ["pyramid", "equilateral", "hexagon", "rectangle", "square", "circle", "triangle", "sphere", "cube", "cylinder",
-                "cone", "box", "trapezoid"]
+                "cone", "box", "trapezoid", "parallelogram"]
 _QUANTITY_WORDS = [
     ("area", r"aire(?:\s+totale)?|surface|superficie|area|surface\s+area"),
     ("lateral", r"aire\s+lat[eé]rale|surface\s+lat[eé]rale|lateral\s+(?:surface\s+)?area"),
@@ -4714,7 +4789,12 @@ _PHOTON = re.compile(
     r"^(?:(?:l['’]\s*)?[eé]nergie\s+(?:d['’]\s*un|du|of\s+an?|of\s+the)\s+photon|photon\s+energy|energy\s+of\s+(?:an?|the)\s+photon|"
     r"photon)\s*(?:de|of|at|à|a|with|avec|d['’]\s*une?|for)?\s*(?:(?:la\s+|une\s+|a\s+)?(?:longueur\s+d['’]\s*onde|wavelength|"
     r"fr[eé]quence|frequency)\s*)?(?:de|of|=|:)?\s*(?P<v>.+?)\s*\??$", re.I)
-_PHOTON_EN = re.compile(r"^(?:the\s+)?energy\s+of\s+an?\s+(?P<v>.+?)\s+photon\s*\??$", re.I)
+_PHOTON_EN = re.compile(r"^(?:the\s+)?(?P<ask>energy|frequency|wavelength)\s+of\s+(?:an?\s+)?(?P<v>\d.+?)\s+(?:photon|light|radiation)\s*\??$", re.I)
+_PHOTON_ASK = re.compile(
+    r"^(?:la\s+|l'\s*|the\s+)?(?P<ask>fr[eé]quence|longueur\s+d'\s*onde|[eé]nergie|frequency|wavelength|energy)\s+"
+    r"(?:d'\s*une?|du|de\s+la|of\s+(?:an?|the)?)\s*(?:lumi[eè]re|photon|rayonnement|onde|light|radiation|wave)\s+"
+    r"(?:de|of|at|à|with|avec)?\s*(?:(?:longueur\s+d'\s*onde|wavelength|fr[eé]quence|frequency|[eé]nergie|energy)\s*)?(?:de|of|=|:)?\s*"
+    r"(?P<v>\d.+?)\s*\??$", re.I)
 _BANDS = [(1e-11, lambda: T("rayons gamma")), (1e-8, lambda: T("rayons X")), (3.8e-7, lambda: T("ultraviolet")),
           (4.5e-7, lambda: T("lumière visible (violet)")), (4.95e-7, lambda: T("lumière visible (bleu)")),
           (5.7e-7, lambda: T("lumière visible (vert)")), (5.9e-7, lambda: T("lumière visible (jaune)")),
@@ -4723,9 +4803,11 @@ _BANDS = [(1e-11, lambda: T("rayons gamma")), (1e-8, lambda: T("rayons X")), (3.
 
 
 def handle_photon(q, res):
-    m = _PHOTON.match(q.strip()) or _PHOTON_EN.match(q.strip())
+    m = _PHOTON_ASK.match(q.strip()) or _PHOTON.match(q.strip()) or _PHOTON_EN.match(q.strip())
     if not m:
         return False
+    ask = strip_accents((m.groupdict().get("ask") or "energie").lower())
+    ask = "f" if ask.startswith("fr") else "l" if ask.startswith(("longueur", "wave")) else "E"
     import sympy.physics.units as u
     from .units import parse_quantity
     try:
@@ -4757,12 +4839,23 @@ def handle_photon(q, res):
     res.interpretation(rf"\text{{{T('photon')} ({m.group('v')})}}", f"{T('photon')} ({m.group('v')})")
     el, et = sci(E_J, 6)
     vl, vt = sci(E_eV, 6)
-    res.add(T("Énergie"), [item(latex=rf"E = \frac{{hc}}{{\lambda}} = {el}\;\text{{J}}", text=f"E = hc/λ = {et} J"),
-                            item(latex=rf"E = {vl}\;\text{{eV}}", text=f"E = {vt} eV")], primary=True)
+    energy = [item(latex=rf"E = \frac{{hc}}{{\lambda}} = {el}\;\text{{J}}", text=f"E = hc/λ = {et} J"),
+              item(latex=rf"E = {vl}\;\text{{eV}}", text=f"E = {vt} eV")]
     ll, lt = sci(lam_m * 1e9, 6)
     fl, ft = sci(f_Hz, 6)
-    res.add(T("Onde associée"), [item(latex=rf"\lambda = {ll}\;\text{{nm}}", text=f"λ = {lt} nm"),
-                                 item(latex=rf"f = \frac{{c}}{{\lambda}} = {fl}\;\text{{Hz}}", text=f"f = c/λ = {ft} Hz")])
+    lam_item = item(latex=rf"\lambda = {ll}\;\text{{nm}}", text=f"λ = {lt} nm")
+    f_item = item(latex=rf"f = \frac{{c}}{{\lambda}} = {fl}\;\text{{Hz}}", text=f"f = c/λ = {ft} Hz")
+    if ask == "f":
+        res.add(T("Fréquence"), f_item, primary=True)
+        res.add(T("Longueur d'onde"), lam_item)
+        res.add(T("Énergie du photon"), energy)
+    elif ask == "l":
+        res.add(T("Longueur d'onde"), [lam_item, item(latex=rf"\lambda = \frac{{hc}}{{E}}", text="λ = hc/E")], primary=True)
+        res.add(T("Fréquence"), f_item)
+        res.add(T("Énergie du photon"), energy)
+    else:
+        res.add(T("Énergie"), energy, primary=True)
+        res.add(T("Onde associée"), [lam_item, f_item])
     band = next(name for limit, name in _BANDS if lam_m < limit)
     res.add(T("Domaine"), note(band()))
     return True
@@ -4922,6 +5015,30 @@ def handle_dates(q, res):
         res.add(T("Date"), item(latex=rf"\text{{{_date_long(d)}}}", text=_date_long(d)), primary=True)
         res.add(T("Informations"), _date_items(d, res))
         return True
+    # a shift from a given date: « 100 jours après le 20 décembre 2026 », « December 20 2026 + 100 days »
+    lead = r"(?:(?:quelle\s+(?:est\s+la\s+|sera\s+la\s+)?)?date\s+|(?:what\s+(?:is\s+the\s+)?)?date\s+)?(?:dans\s+|in\s+)?"
+    m = re.fullmatch(lead + rf"{num}\s+{units}\s+(apres|avant|after|from|before)\s+(?:le\s+|the\s+)?(.+)", low)
+    if m:
+        n_word, unit_word, way, when = m.groups()
+    else:
+        m = re.fullmatch(rf"(?:(?:la\s+)?date\s+(?:du\s+)?|the\s+date\s+)?(?:le\s+)?(.+?)\s*(\+|-|plus|moins|minus)\s*{num}\s+{units}", low)
+        if m:
+            when, op, n_word, unit_word = m.groups()
+            way = "avant" if op in ("-", "moins", "minus") else "apres"
+    if m:
+        n = _count(n_word) if not n_word.isdigit() else int(n_word)
+        n = n if n is not None else {"cent": 100, "hundred": 100}.get(n_word)
+        unit = _SPAN_UNITS.get(unit_word)
+        start = _parse_date(when.strip(), res)
+        if n is not None and unit is not None and start is not None and n <= 100000:
+            back = way in ("avant", "before")
+            d = _shift(start, -n if back else n, unit)
+            span = f"{'-' if back else '+'}{n} " + {"days": T("jours"), "weeks": T("semaines"), "months": T("mois"),
+                                                     "years": T("ans")}[unit]
+            res.interpretation(rf"\text{{{_date_long(start)} {span}}}", f"{_date_long(start)} {span}")
+            res.add(T("Date"), item(latex=rf"\text{{{_date_long(d)}}}", text=_date_long(d)), primary=True)
+            res.add(T("Informations"), _date_items(d, res))
+            return True
     m = (re.fullmatch(r"(?:quel\s+jour\s+(?:de\s+la\s+semaine\s+)?(?:etait|sera|est|tombe|tombait)(?:-t-il|-il)?|"
                       r"jour\s+de\s+la\s+semaine\s+(?:du|de)|quel\s+jour\s+de\s+la\s+semaine\s+pour)\s+(.+)", low)
          or re.fullmatch(r"(?:what\s+day\s+(?:of\s+the\s+week\s+)?(?:was|is|will\s+be|falls\s+on)|day\s+of\s+the\s+week\s+(?:for|of|on))"
@@ -5282,6 +5399,16 @@ def _integer_pods(n, res, primary):
         sentence = ", ".join(props)
         return note(sentence[0].upper() + sentence[1:] + ".")
 
+    if primary == "roman":
+        if not 0 < n_int < 4000:
+            raise ParseError(T("Les chiffres romains ne s'écrivent que de 1 à 3999."))
+        r = roman(n_int)
+        parts = _roman_parts(r)
+        res.add(T("Chiffres romains"), item(latex=rf"\mathrm{{{r}}}", text=r), primary=True)
+        res.add(T("Décomposition"), item(latex=" + ".join(rf"\mathrm{{{sym}}}" for sym, _ in parts) + " = "
+                                         + " + ".join(str(v) for _, v in parts),
+                                         text=" + ".join(sym for sym, _ in parts) + " = " + " + ".join(str(v) for _, v in parts)))
+        primary = "bases"
     if primary == "words" and abs(n_int) < 10**15:
         res.add(T("En toutes lettres"), note(pick(french_words(n_int), english_words(n_int))), primary=True)
         primary = "bases"
@@ -5605,6 +5732,19 @@ def equation_pods(text, res, vars_text=None, reals=False):
     eqs = [Eq(l, r) for _, l, r, *_ in rels]
     shown = [make_relation(parse_display(lt), "=", parse_display(rt)) for _, _, _, lt, rt in rels]
     res.interpretation(r",\quad ".join(tex(e) for e in shown), text)
+    if not any(l.free_symbols or r.free_symbols for _, l, r, *_ in rels):    # 2 = 3, 0 = 0: no unknown
+        ok = all(e is sp.true or (e is not sp.false and sp.simplify(e.lhs - e.rhs) == 0) for e in eqs)
+        res.add(T("Résultat"), note(T("Vrai") if ok else T("Faux")), primary=True)
+        return
+    if any(e is sp.false for e in eqs):         # x = x + 1 reduces to 0 = 1
+        res.add(T("Résultat"), note(T("Aucune solution : l'équation se réduit à une égalité toujours fausse.")),
+                primary=True)
+        return
+    if eqs and all(e is sp.true for e in eqs):  # 0 = 0, x + 1 = 1 + x
+        res.add(T("Résultat"), note(T("Toute valeur est solution : l'équation se réduit à une égalité toujours vraie.")),
+                primary=True)
+        return
+    eqs = [e for e in eqs if e is not sp.true]
     free = set().union(*(e.free_symbols for e in eqs)) if eqs else set()
     if not free:
         ok = all(sp.simplify(e.lhs - e.rhs) == 0 for e in eqs)
@@ -6141,9 +6281,9 @@ _ROUND_WORDS = {
 
 def handle_rounding(q, res):
     from decimal import ROUND_HALF_UP, Decimal, localcontext
-    m = re.match(r"^(?:arrondi(?:r|s|ssez)?|round(?:ed)?|arrondi\s+de)\s+(?P<x>.+?)\s+(?:à|a|au|to(?:\s+the)?(?:\s+nearest)?|"
+    m = re.match(r"^(?:arrondi(?:r|s|ssez)?|round(?:ed)?|arrondi\s+de)\s+(?P<x>.+?)\s+(?:au|aux|à|a|to(?:\s+the)?(?:\s+nearest)?|"
                  r"[aà]\s+l['’]\s*)\s*(?P<spec>.+)$", q, re.I) or \
-        re.match(r"^(?P<x>.+?)\s+(?:arrondie?|rounded)\s+(?:à|a|au|to(?:\s+the)?(?:\s+nearest)?|[aà]\s+l['’]\s*)\s*(?P<spec>.+)$",
+        re.match(r"^(?P<x>.+?)\s+(?:arrondie?|rounded)\s+(?:au|aux|à|a|to(?:\s+the)?(?:\s+nearest)?|[aà]\s+l['’]\s*)\s*(?P<spec>.+)$",
                  q, re.I)
     if not m:
         return False
@@ -7645,7 +7785,7 @@ def handle_analytic_geometry(q, res):
         return _intersection_pods(m.group("a"), m.group("b"), res)
     # hypotenuse / Pythagoras
     m = re.match(r"^(?:l['’]\s*|the\s+)?(?:hypot[eé]nuse|hypotenuse)\s+(?:d['’]\s*un\s+triangle\s+rectangle\s+|of\s+a\s+right\s+triangle\s+)?"
-                 r"(?:de\s+|of\s+|with\s+|dont\s+les\s+)?(?:c[oô]t[eé]s|cath[eè]tes|legs|sides)?\s*(?:de\s+|of\s+|mesurent\s+)?"
+                 r"(?:de\s+|of\s+|with\s+|dont\s+les\s+|pour\s+(?:des\s+|les\s+)?|for\s+)?(?:c[oô]t[eé]s|cath[eè]tes|legs|sides)?\s*(?:de\s+|of\s+|mesurent\s+)?"
                  r"(?P<a>[\d.,/]+(?:\s*\w+)?)\s+(?:et|and|,)\s+(?P<b>[\d.,/]+)(?:\s*(?P<u>[a-zA-Zµ]+))?$", q, re.I) or \
         re.match(r"^(?:un\s+|a\s+)?(?:triangle\s+rectangle|right\s+triangle)\s+(?:de\s+|with\s+)?(?:c[oô]t[eé]s|cath[eè]tes|legs|sides)\s+"
                  r"(?P<a>[\d.,/]+)\s+(?:et|and|,)\s+(?P<b>[\d.,/]+)(?:\s*(?P<u>[a-zA-Zµ]+))?$", q, re.I)
@@ -9140,7 +9280,10 @@ _OUT_OF_SCOPE = re.compile(
     r"(?:superficie\s+(?:du|de\s+la|de\s+l'|des)|pr[eé]sident|president|"
     r"m[eé]t[eé]o|weather|temp[eé]rature\s+[aà]|monnaie|currency|langue\s+officielle|official\s+language|"
     r"hauteur\s+de\s+la\s+tour|height\s+of\s+the\s+(?:eiffel|empire)|altitude\s+du|date\s+de\s+naissance|birthday\s+of|"
-    r"cours\s+(?:de\s+l'|du)\s*(?:action|euro|dollar|bitcoin)|stock\s+price|prix\s+du)\b", re.I)
+    r"cours\s+(?:de\s+l'|du)\s*(?:action|euro|dollar|bitcoin)|stock\s+price|prix\s+du|"
+    r"plus\s+haute?s?\s+(?:sommets?|montagnes?|pics?)|(?:sommet|montagne|pic)s?\s+(?:le|la|les)\s+plus\s+haute?s?|"
+    r"(?:highest|tallest)\s+(?:mountains?|peaks?|summits?)|plus\s+longs?\s+(?:fleuves?|rivi[eè]res?)|longest\s+rivers?|"
+    r"plus\s+grands?\s+(?:lacs?|d[eé]serts?|oc[eé]ans?|[iî]les?)|(?:largest|biggest)\s+(?:lakes?|deserts?|oceans?|islands?))\b", re.I)
 
 
 def handle_out_of_scope(q, res):
@@ -9205,7 +9348,7 @@ def _phys_values(text):
 
 def _sci(v, digits=6):
     """Exact short decimals as they are, others with 6 significant digits; large and small in powers of ten."""
-    v = sp.nsimplify(v) if isinstance(v, float) else v
+    v = sp.nsimplify(v) if isinstance(v, float) else sp.sympify(v)
     s, exact = num_str(v, digits) if v.is_Rational else (None, False)
     if exact and len(s.replace("-", "").replace(".", "")) <= 10:
         return s, s, True
@@ -9230,8 +9373,9 @@ def _phys_pods(res, title, formula_tex, formula_txt, numeric_tex, value, unit_te
 
 def _q(v, unit_tex, unit_txt, caption=None):
     lt, tt, exact = _sci(v)
-    return item(latex=("" if exact else r"\approx ") + rf"{lt}\;{unit_tex}", text=("" if exact else "≈ ") + f"{tt} {unit_txt}",
-                caption=caption)
+    sep = "" if unit_txt == "°" else " "
+    return item(latex=("" if exact else r"\approx ") + ((lt + ("" if unit_txt == "°" else r"\;") + unit_tex) if unit_tex else lt),
+                text=("" if exact else "≈ ") + (f"{tt}{sep}{unit_txt}" if unit_txt else tt), caption=caption)
 
 
 def _one(vals, kind, label):
@@ -9294,7 +9438,9 @@ def handle_physics(q, res):
                    [_q(sp.N(1 / Tp, 15), r"\mathrm{Hz}", "Hz", caption=T("fréquence")),
                     note(T("Petites oscillations, g = %(g)s m/s².", g=_sci(g)[1]))])
         return True
-    if re.search(r"chute\s+libre|free\s+fall|tomb(?:er|e)\s+(?:de|d'une\s+hauteur\s+de)|(?:falls?|drop(?:ped)?)\s+from", low):
+    if re.search(r"chute\s+libre|free\s+fall|tomb(?:er|e)\s+(?:de|d'une\s+hauteur\s+de)|(?:falls?|drop(?:ped)?)\s+from|"
+                 r"time\s+to\s+(?:fall|drop)|how\s+long\s+(?:does\s+it\s+take\s+)?(?:for\s+\w+\s+)?to\s+fall|fall(?:ing)?\s+time|"
+                 r"(?:temps|dur[eé]e)\s+de\s+(?:la\s+)?chute", low):
         if "l" in vals:
             h = vals["l"][0]
             t = sp.sqrt(2 * h / g)
@@ -9387,6 +9533,1298 @@ def handle_physics(q, res):
                        d / 1000, r"\mathrm{km}", "km", [_q(d, r"\mathrm{m}", "m")])
         else:
             _phys_pods(res, T("Distance"), r"d = v\, t", "d = v t", rf"d = {_sci(v)[0]} \times {_sci(t)[0]}", d, r"\mathrm{m}", "m")
+        return True
+    return False
+
+
+# ================================================================== round 9: more physics formulas
+
+_PV_UNITS = dict(_PHYS_UNITS)
+_PV_UNITS.update({
+    "tonne": ("m", 1000), "tonnes": ("m", 1000), "nm": ("l", sp.Rational(1, 10**9)), "µm": ("l", sp.Rational(1, 10**6)),
+    "μm": ("l", sp.Rational(1, 10**6)), "um": ("l", sp.Rational(1, 10**6)), "mètres": ("l", 1), "mètre": ("l", 1),
+    "ans": ("t", 31557600), "an": ("t", 31557600), "années": ("t", 31557600), "année": ("t", 31557600),
+    "years": ("t", 31557600), "year": ("t", 31557600), "jours": ("t", 86400), "days": ("t", 86400), "day": ("t", 86400),
+    "ampère": ("I", 1), "ampere": ("I", 1), "Ω": ("R", 1), "kΩ": ("R", 1000), "wh": ("E", 3600), "ev": ("E", sp.Rational("1.602176634e-19")),
+    "kev": ("E", sp.Rational("1.602176634e-16")), "mev": ("E", sp.Rational("1.602176634e-13")), "cal": ("E", sp.Rational("4.184")),
+    "kcal": ("E", 4184), "kn": ("F", 1000), "newtons": ("F", 1), "newton": ("F", 1),
+    "m²": ("S", 1), "m^2": ("S", 1), "m2": ("S", 1), "cm²": ("S", sp.Rational(1, 10**4)), "cm^2": ("S", sp.Rational(1, 10**4)),
+    "cm2": ("S", sp.Rational(1, 10**4)), "mm²": ("S", sp.Rational(1, 10**6)), "km²": ("S", 10**6), "dm²": ("S", sp.Rational(1, 100)),
+    "m³": ("V", 1), "m^3": ("V", 1), "m3": ("V", 1), "cm³": ("V", sp.Rational(1, 10**6)), "cm^3": ("V", sp.Rational(1, 10**6)),
+    "cm3": ("V", sp.Rational(1, 10**6)), "dm³": ("V", sp.Rational(1, 1000)), "dm3": ("V", sp.Rational(1, 1000)),
+    "l": ("V", sp.Rational(1, 1000)), "litre": ("V", sp.Rational(1, 1000)), "litres": ("V", sp.Rational(1, 1000)),
+    "liter": ("V", sp.Rational(1, 1000)), "liters": ("V", sp.Rational(1, 1000)), "ml": ("V", sp.Rational(1, 10**6)),
+    "cl": ("V", sp.Rational(1, 10**5)), "dl": ("V", sp.Rational(1, 10**4)),
+    "c": ("q", 1), "mc": ("q", sp.Rational(1, 1000)), "µc": ("q", sp.Rational(1, 10**6)), "μc": ("q", sp.Rational(1, 10**6)),
+    "uc": ("q", sp.Rational(1, 10**6)), "nc": ("q", sp.Rational(1, 10**9)), "pc": ("q", sp.Rational(1, 10**12)),
+    "pa": ("p", 1), "hpa": ("p", 100), "kpa": ("p", 1000), "bar": ("p", 10**5), "bars": ("p", 10**5), "mbar": ("p", 100),
+    "atm": ("p", 101325), "mol": ("n", 1), "mmol": ("n", sp.Rational(1, 1000)), "moles": ("n", 1), "k": ("K", 1),
+    "kelvin": ("K", 1), "kelvins": ("K", 1), "°": ("ang", 1), "deg": ("ang", 1),
+    "hz": ("f", 1), "khz": ("f", 1000), "mhz": ("f", 10**6), "ghz": ("f", 10**9),
+})
+_PV_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9.,_])(-?\d+(?:\.\d+)?(?:\s*(?:[eE]|[×x*]\s*10\^)\s*-?\d+)?)\s*("
+    + "|".join(re.escape(k) for k in sorted(_PV_UNITS, key=len, reverse=True)).replace(r"m/s\^2", r"m\s*/\s*s\s*\^?\s*2")
+    + r")(?![A-Za-zÀ-ÿ0-9²³^/])", re.I)
+_TEMP_TOKEN = re.compile(r"(?<![\w.])(-?\d+(?:\.\d+)?)\s*(?:°\s*([CF])|degr[eé]s?\s+(celsius|fahrenheit)|(celsius|fahrenheit)|"
+                         r"([CFK])(?![A-Za-z]))", re.I)
+
+
+def _interp_parts(res, label, parts, extra=None):
+    """« loi de Coulomb : q₁ = 1 µC, q₂ = 2 µC, d = 10 cm », from (symbol, text as typed) pairs."""
+    lat = r",\; ".join(rf"{sym} = \text{{{v}}}" for sym, v in parts)
+    res.interpretation(rf"\text{{{label}}}\colon\; {lat}" + (rf"\ (\text{{{extra}}})" if extra else ""),
+                       label + pick(" : ", ": ") + ", ".join(f"{sym} = {v}" for sym, v in parts) + (f" ({extra})" if extra else ""))
+
+
+def _pv(text):
+    """Quantities with their units, in SI (exact): {'m': [2], 'v': [25]}, and as typed: {'m': ['2 kg'], …}."""
+    out, raw = {}, {}
+    for m in _PV_TOKEN.finditer(text):
+        unit = re.sub(r"\s+", "", m.group(2))
+        key = unit if unit in _PV_UNITS else unit.lower()
+        if key not in _PV_UNITS:
+            continue
+        kind, factor = _PV_UNITS[key]
+        num = re.sub(r"(?:[×x*]\s*10\^|[eE])\s*(-?\d+)$", r"e\1", m.group(1).replace(" ", ""))
+        out.setdefault(kind, []).append(sp.Rational(num) * factor)
+        raw.setdefault(kind, []).append(re.sub(r"\s+", " ", m.group(0).strip()))
+    return out, raw
+
+
+def _temperatures(text):
+    """Temperatures in kelvins (exact), in reading order: « de 20 °C à 100 °C » -> [293.15, 373.15]."""
+    out = []
+    for m in _TEMP_TOKEN.finditer(text):
+        v = sp.Rational(m.group(1))
+        u = (m.group(2) or m.group(3) or m.group(4) or m.group(5) or "").lower()
+        if u.startswith("c"):
+            out.append((v + sp.Rational("273.15"), m.group(0).strip()))
+        elif u.startswith("f"):
+            out.append(((v - 32) * sp.Rational(5, 9) + sp.Rational("273.15"), m.group(0).strip()))
+        elif u == "k":
+            out.append((v, m.group(0).strip()))
+    return out
+
+
+_G_NEWTON = sp.Rational("6.67430e-11")
+_BODIES = {   # mass (kg), mean radius (m)
+    "terre": ("Terre", sp.Rational("5.9722e24"), sp.Rational("6.371e6")), "earth": ("Terre", sp.Rational("5.9722e24"), sp.Rational("6.371e6")),
+    "lune": ("Lune", sp.Rational("7.342e22"), sp.Rational("1.7374e6")), "moon": ("Lune", sp.Rational("7.342e22"), sp.Rational("1.7374e6")),
+    "mars": ("Mars", sp.Rational("6.4171e23"), sp.Rational("3.3895e6")),
+    "jupiter": ("Jupiter", sp.Rational("1.89813e27"), sp.Rational("6.9911e7")),
+    "saturne": ("Saturne", sp.Rational("5.6834e26"), sp.Rational("5.8232e7")), "saturn": ("Saturne", sp.Rational("5.6834e26"), sp.Rational("5.8232e7")),
+    "venus": ("Vénus", sp.Rational("4.8675e24"), sp.Rational("6.0518e6")), "vénus": ("Vénus", sp.Rational("4.8675e24"), sp.Rational("6.0518e6")),
+    "mercure": ("Mercure", sp.Rational("3.3011e23"), sp.Rational("2.4397e6")), "mercury": ("Mercure", sp.Rational("3.3011e23"), sp.Rational("2.4397e6")),
+    "soleil": ("Soleil", sp.Rational("1.98847e30"), sp.Rational("6.957e8")), "sun": ("Soleil", sp.Rational("1.98847e30"), sp.Rational("6.957e8")),
+}
+_BODY_NAMES = {"Terre": ("la Terre", "Earth"), "Lune": ("la Lune", "the Moon"), "Mars": ("Mars", "Mars"), "Jupiter": ("Jupiter", "Jupiter"),
+               "Saturne": ("Saturne", "Saturn"), "Vénus": ("Vénus", "Venus"), "Mercure": ("Mercure", "Mercury"),
+               "Soleil": ("le Soleil", "the Sun")}
+_BODY_DISTANCES = {frozenset({"Terre", "Lune"}): sp.Rational("3.844e8"), frozenset({"Terre", "Soleil"}): sp.Rational("1.495978707e11"),
+                   frozenset({"Soleil", "Mars"}): sp.Rational("2.279e11"), frozenset({"Soleil", "Jupiter"}): sp.Rational("7.785e11")}
+_BODY_RE = r"\b(terre|earth|lune|moon|mars|jupiter|saturne|saturn|v[eé]nus|mercure|mercury|soleil|sun)\b"
+
+
+def _bodies(low):
+    found = []
+    for m in re.finditer(_BODY_RE, low):
+        b = _BODIES[m.group(1).replace("é", "e") if m.group(1).replace("é", "e") in _BODIES else m.group(1)]
+        if b[0] not in [x[0] for x in found]:
+            found.append(b)
+    return found
+
+
+def _body_name(b):
+    fr, en = _BODY_NAMES[b[0]]
+    return pick(fr, en)
+
+
+_SPECIFIC_HEAT = {   # J/(kg·K)
+    "eau": 4186, "water": 4186, "glace": 2090, "ice": 2090, "fer": 449, "iron": 449, "cuivre": 385, "copper": 385,
+    "aluminium": 897, "aluminum": 897, "air": 1005, "huile": 1970, "oil": 1970, "plomb": 129, "lead": 129, "or": 129,
+    "gold": 129, "argent": 235, "silver": 235, "verre": 840, "glass": 840, "acier": 490, "steel": 490,
+}
+_FLUID_DENSITY = {"eau de mer": 1025, "sea water": 1025, "seawater": 1025, "eau": 1000, "water": 1000, "huile": 920,
+                  "oil": 920, "air": sp.Rational("1.225"), "mercure": 13534, "mercury": 13534, "alcool": 789, "ethanol": 789}
+_REFRACTION = {"vide": 1, "vacuum": 1, "air": 1, "eau": sp.Rational("1.333"), "water": sp.Rational("1.333"),
+               "verre": sp.Rational("1.5"), "glass": sp.Rational("1.5"), "diamant": sp.Rational("2.417"),
+               "diamond": sp.Rational("2.417"), "glace": sp.Rational("1.31"), "ice": sp.Rational("1.31")}
+_HALF_LIVES = {   # seconds
+    "carbone 14": ("carbone 14", 5730 * 31557600), "carbon 14": ("carbone 14", 5730 * 31557600), "c14": ("carbone 14", 5730 * 31557600),
+    "c 14": ("carbone 14", 5730 * 31557600), "uranium 238": ("uranium 238", sp.Rational("4.468e9") * 31557600),
+    "u238": ("uranium 238", sp.Rational("4.468e9") * 31557600), "uranium 235": ("uranium 235", sp.Rational("7.04e8") * 31557600),
+    "iode 131": ("iode 131", sp.Rational("8.02") * 86400), "iodine 131": ("iode 131", sp.Rational("8.02") * 86400),
+    "cobalt 60": ("cobalt 60", sp.Rational("5.27") * 31557600), "radium 226": ("radium 226", 1600 * 31557600),
+    "plutonium 239": ("plutonium 239", 24110 * 31557600), "radon 222": ("radon 222", sp.Rational("3.8235") * 86400),
+    "tritium": ("tritium", sp.Rational("12.32") * 31557600), "potassium 40": ("potassium 40", sp.Rational("1.248e9") * 31557600),
+}
+
+
+def _duration_text(seconds, caption=None):
+    s = float(seconds)
+    if s >= 2 * 31557600:
+        return _q(seconds / 31557600, r"\text{" + T("ans") + "}", T("ans"), caption)
+    if s >= 2 * 86400:
+        return _q(seconds / 86400, r"\text{" + T("jours") + "}", T("jours"), caption)
+    if s >= 2 * 3600:
+        return _q(seconds / 3600, r"\mathrm{h}", "h", caption)
+    if s >= 120:
+        return _q(seconds / 60, r"\mathrm{min}", "min", caption)
+    return _q(seconds, r"\mathrm{s}", "s", caption)
+
+
+def handle_physics_more(q, res):
+    low = q.lower().replace("’", "'")
+    vals, raw = _pv(q)
+
+    def one(kind, label):
+        if kind not in vals:
+            raise ParseError(T("Il manque une donnée : %(p)s.", p=label))
+        return vals[kind][0]
+
+    # ---- gravitation between two bodies: named (Terre, Lune) or two masses and a distance
+    if re.search(r"(?:force\s+(?:de\s+)?(?:gravitation|gravitationnelle|d'attraction(?:\s+gravitationnelle)?)|attraction\s+"
+                 r"gravitationnelle|gravitational\s+(?:force|attraction)|newton'?s\s+law\s+of\s+gravitation|loi\s+de\s+la\s+gravitation)", low):
+        bodies = _bodies(low)
+        if len(bodies) >= 2 and len(vals.get("m", [])) < 2:
+            b1, b2 = bodies[:2]
+            m1, m2 = b1[1], b2[1]
+            d = vals["l"][0] if "l" in vals else _BODY_DISTANCES.get(frozenset({b1[0], b2[0]}))
+            if d is None:
+                raise ParseError(T("Précisez la distance entre les deux corps."))
+            names = f"{_body_name(b1)}, {_body_name(b2)}"
+            res.interpretation(rf"\text{{{T('force gravitationnelle')} ({names})}}", f"{T('force gravitationnelle')} ({names})")
+            res.add(T("Données"), [_q(m1, r"\mathrm{kg}", "kg", caption=pick(f"masse de {_body_name(b1)}", f"mass of {_body_name(b1)}")),
+                                   _q(m2, r"\mathrm{kg}", "kg", caption=pick(f"masse de {_body_name(b2)}", f"mass of {_body_name(b2)}")),
+                                   _q(d / 1000, r"\mathrm{km}", "km", caption=T("distance moyenne entre les centres"))])
+        else:
+            ms = vals.get("m", [])
+            if len(ms) < 2 or "l" not in vals:
+                if len(ms) == 1 and "l" in vals:
+                    ms = [ms[0], ms[0]]
+                else:
+                    raise ParseError(T("Donnez deux masses et une distance, ou deux astres (la Terre et la Lune)."))
+            m1, m2, d = ms[0], ms[1], vals["l"][0]
+            mraw = (raw["m"] * 2)[:2]
+            _interp_parts(res, T("force gravitationnelle"), [("m₁", mraw[0]), ("m₂", mraw[1]), ("d", raw["l"][0])])
+        if d == 0:
+            raise ParseError(T("La distance ne peut pas être nulle."))
+        F = _G_NEWTON * m1 * m2 / d ** 2
+        _phys_pods(res, T("Force gravitationnelle"), r"F = G\,\frac{m_1 m_2}{d^2}", "F = G m₁ m₂ / d²",
+                   r"F = 6{,}674 \times 10^{-11}\,\frac{m_1 m_2}{d^2}" if pick("fr", "en") == "fr" else
+                   r"F = 6.674 \times 10^{-11}\,\frac{m_1 m_2}{d^2}", F, r"\mathrm{N}", "N",
+                   [note(T("G = 6,674 × 10⁻¹¹ N·m²/kg²"))])
+        return True
+    # ---- escape velocity, surface gravity of a body
+    if re.search(r"vitesse\s+de\s+lib[eé]ration|escape\s+(?:velocity|speed)|deuxi[eè]me\s+vitesse\s+cosmique", low):
+        bodies = _bodies(low) or [_BODIES["terre"]]
+        b = bodies[0]
+        v = sp.sqrt(2 * _G_NEWTON * b[1] / b[2])
+        res.interpretation(rf"\text{{{T('vitesse de libération')} ({_body_name(b)})}}", f"{T('vitesse de libération')} ({_body_name(b)})")
+        _phys_pods(res, T("Vitesse de libération"), r"v_\ell = \sqrt{\frac{2\,G\,M}{R}}", "v = √(2 G M / R)",
+                   r"v_\ell = \sqrt{\frac{2\,G\,M}{R}}", sp.N(v / 1000, 15), r"\mathrm{km/s}", "km/s",
+                   [_q(sp.N(v * sp.Rational(18, 5), 15), r"\mathrm{km/h}", "km/h"),
+                    _q(b[1], r"\mathrm{kg}", "kg", caption=T("masse M")), _q(b[2] / 1000, r"\mathrm{km}", "km", caption=T("rayon R")),
+                    note(T("Sans atmosphère ni rotation."))])
+        return True
+    # ---- orbit: period and speed of a satellite at an altitude
+    if re.search(r"satellite|orbite|orbit", low) and re.search(r"altitude|au[- ]dessus|above|hauteur|height", low) and "l" in vals:
+        b = (_bodies(low) or [_BODIES["terre"]])[0]
+        h = vals["l"][0]
+        r = b[2] + h
+        GM = _G_NEWTON * b[1]
+        Tp = 2 * sp.pi * sp.sqrt(r ** 3 / GM)
+        v = sp.sqrt(GM / r)
+        _phys_interp(res, T("orbite circulaire"), raw, [("h", "l")], _body_name(b))
+        _phys_pods(res, T("Période de révolution"), r"T = 2\pi\sqrt{\frac{(R + h)^3}{G\,M}}", "T = 2π √((R + h)³ / (G M))",
+                   r"T = 2\pi\sqrt{\frac{(R + h)^3}{G\,M}}", sp.N(Tp / 60, 15), r"\mathrm{min}", "min",
+                   [_q(sp.N(Tp / 3600, 15), r"\mathrm{h}", "h"),
+                    _q(sp.N(v / 1000, 15), r"\mathrm{km/s}", "km/s", caption=T("vitesse orbitale")),
+                    _q(r / 1000, r"\mathrm{km}", "km", caption=T("rayon de l'orbite R + h"))])
+        return True
+    # ---- Coulomb's law
+    if re.search(r"coulomb|force\s+(?:[eé]lectrique|[eé]lectrostatique)|electrostatic\s+force|electric\s+force", low) and "q" in vals:
+        qs = vals["q"]
+        if len(qs) < 2 or "l" not in vals:
+            raise ParseError(T("Donnez deux charges et une distance, par ex. « force de Coulomb entre 1 µC et 2 µC à 10 cm »."))
+        q1, q2, d = qs[0], qs[1], vals["l"][0]
+        if d == 0:
+            raise ParseError(T("La distance ne peut pas être nulle."))
+        k = sp.Rational("8.9875517923e9")
+        F = k * q1 * q2 / d ** 2
+        _interp_parts(res, T("loi de Coulomb"), [("q₁", raw["q"][0]), ("q₂", raw["q"][1]), ("d", raw["l"][0])])
+        _phys_pods(res, T("Force électrique"), r"F = k\,\frac{|q_1 q_2|}{d^2}", "F = k |q₁ q₂| / d²",
+                   r"F = 8{,}99 \times 10^{9}\,\frac{|q_1 q_2|}{d^2}" if pick("fr", "en") == "fr" else
+                   r"F = 8.99 \times 10^{9}\,\frac{|q_1 q_2|}{d^2}", abs(F), r"\mathrm{N}", "N",
+                   [note(T("Répulsive : charges de même signe.") if F > 0 else T("Attractive : charges de signes opposés."))])
+        return True
+    # ---- resistors in series / parallel
+    if re.search(r"r[eé]sistances?|resistors?|resistances?", low) and re.search(r"parall[eè]le|s[eé]rie|series|parallel|[eé]quivalente?|equivalent", low) \
+            and len(vals.get("R", [])) >= 2:
+        Rs = vals["R"]
+        parallel = bool(re.search(r"parall[eè]le|parallel|d[eé]rivation", low))
+        _interp_parts(res, T("résistances en parallèle") if parallel else T("résistances en série"),
+                      [(f"R{chr(0x2081 + i)}" if i < 9 else f"R{i + 1}", r) for i, r in enumerate(raw["R"])])
+        shown = ", ".join(raw["R"])
+        if parallel:
+            if any(r == 0 for r in Rs):
+                raise ParseError(T("Une résistance nulle court-circuite le montage."))
+            Req = 1 / sum(1 / r for r in Rs)
+            _phys_pods(res, T("Résistance équivalente"), r"\frac{1}{R_{eq}} = \sum_i \frac{1}{R_i}", "1/Req = Σ 1/Ri",
+                       r"\frac{1}{R_{eq}} = " + " + ".join(rf"\frac{{1}}{{{_sci(r)[0]}}}" for r in Rs), Req, r"\Omega", "Ω",
+                       [note(T("En parallèle, la résistance équivalente est plus petite que la plus petite résistance (%(r)s).", r=shown))])
+        else:
+            Req = sum(Rs)
+            _phys_pods(res, T("Résistance équivalente"), r"R_{eq} = \sum_i R_i", "Req = Σ Ri",
+                       r"R_{eq} = " + " + ".join(_sci(r)[0] for r in Rs), Req, r"\Omega", "Ω")
+        return True
+    # ---- projectile: range, maximum height, flight time
+    if re.search(r"projectile|port[eé]e\s+(?:d'un|du|of)|\brange\s+of\s+a|tir\s+(?:oblique|parabolique)|lanc[eé]", low) and "v" in vals \
+            and "ang" in vals:
+        v, a = vals["v"][0], vals["ang"][0] * sp.pi / 180
+        R_ = v ** 2 * sp.sin(2 * a) / _G0
+        H = (v * sp.sin(a)) ** 2 / (2 * _G0)
+        tf = 2 * v * sp.sin(a) / _G0
+        _phys_interp(res, T("tir d'un projectile"), raw, [("v₀", "v"), ("α", "ang")])
+        _phys_pods(res, T("Portée"), r"R = \frac{v_0^2 \sin(2\alpha)}{g}", "R = v₀² sin(2α) / g",
+                   rf"R = \frac{{{_sci(v)[0]}^2 \sin({_sci(2 * vals['ang'][0])[0]}^\circ)}}{{{tex(_G0)}}}", sp.N(R_, 15), r"\mathrm{m}", "m",
+                   [_q(sp.N(H, 15), r"\mathrm{m}", "m", caption=T("hauteur maximale")),
+                    _q(sp.N(tf, 15), r"\mathrm{s}", "s", caption=T("durée du vol")),
+                    note(T("Départ et arrivée à la même hauteur, sans frottement de l'air."))])
+        return True
+    # ---- refraction (Snell-Descartes)
+    if re.search(r"snell|descartes|r[eé]fraction|refraction|angle\s+r[eé]fract[eé]|refracted\s+angle", low) and "ang" in vals:
+        n1, n2 = _num_after(r"\bn\s*_?\s*1\b", low), _num_after(r"\bn\s*_?\s*2\b", low)
+        mats = [(m.group(1), _REFRACTION[m.group(1)]) for m in re.finditer(r"\b(vide|vacuum|air|eau|water|verre|glass|diamant|diamond|glace|ice)\b", low)]
+        if n1 is None and mats:
+            n1 = mats[0][1]
+        if n2 is None and len(mats) >= 2:
+            n2 = mats[1][1]
+        if n1 is None or n2 is None:
+            raise ParseError(T("Donnez les deux indices, par ex. « loi de Snell n1 = 1, n2 = 1,5, angle 30° »."))
+        i1 = vals["ang"][0]
+        s2 = n1 * sp.sin(i1 * sp.pi / 180) / n2
+        _interp_parts(res, T("réfraction"), [("n₁", _sci(n1)[1]), ("n₂", _sci(n2)[1]), ("i₁", f"{_sci(i1)[1]}°")])
+        res.add(T("Formule"), item(latex=r"n_1 \sin i_1 = n_2 \sin i_2", text="n1 sin i1 = n2 sin i2"))
+        if s2 > 1:
+            crit = sp.asin(n2 / n1) * 180 / sp.pi
+            res.add(T("Résultat"), [note(T("Réflexion totale : pas de rayon réfracté.")),
+                                    _q(sp.N(crit, 15), r"^\circ", "°", caption=T("angle critique"))], primary=True)
+            return True
+        i2 = sp.asin(s2) * 180 / sp.pi
+        res.add(T("Angle de réfraction"), _q(sp.N(i2, 15), r"^\circ", "°"), primary=True)
+        if n1 > n2:
+            res.add(T("Angle critique"), _q(sp.N(sp.asin(n2 / n1) * 180 / sp.pi, 15), r"^\circ", "°",
+                                           caption=T("au-delà, réflexion totale")))
+        return True
+    # ---- thin lens
+    if re.search(r"lentille|lens", low) and re.search(r"focale|focal", low) and len(vals.get("l", [])) >= 2:
+        mf = re.search(r"(?:focale|focal\s+length)\s*(?:de|of|=|:|f\s*=)?\s*(-?\d+(?:\.\d+)?)\s*(cm|mm|m)\b", low)
+        mo = re.search(r"(?:objet|object)\s*(?:situ[eé]\s+)?(?:à|a|at|placed\s+at|plac[eé]\s+à)?\s*(-?\d+(?:\.\d+)?)\s*(cm|mm|m)\b", low)
+        if not mf or not mo:
+            raise ParseError(T("Donnez la focale et la distance de l'objet, par ex. « lentille de focale 10 cm, objet à 30 cm »."))
+        conv = {"cm": sp.Rational(1, 100), "mm": sp.Rational(1, 1000), "m": 1}
+        unit = mo.group(2)
+        f, do = sp.Rational(mf.group(1)) * conv[mf.group(2)], sp.Rational(mo.group(1)) * conv[mo.group(2)]
+        res.interpretation(rf"\text{{{T('lentille mince')}}}\colon\; f = \text{{{mf.group(1)} {mf.group(2)}}},\; d_o = \text{{{mo.group(1)} {unit}}}",
+                           f"{T('lentille mince')} : f = {mf.group(1)} {mf.group(2)}, do = {mo.group(1)} {unit}")
+        res.add(T("Formule"), item(latex=r"\frac{1}{d_o} + \frac{1}{d_i} = \frac{1}{f},\qquad \gamma = -\frac{d_i}{d_o}",
+                                   text="1/do + 1/di = 1/f, γ = −di/do"))
+        if do == f:
+            res.add(T("Image"), note(T("L'objet est au foyer : l'image est à l'infini.")), primary=True)
+            return True
+        di = 1 / (1 / f - 1 / do)
+        g = -di / do
+        back = 1 / conv[unit]
+        kind = T("réelle, renversée") if di > 0 and g < 0 else T("virtuelle, droite") if di < 0 else T("réelle, droite")
+        res.add(T("Position de l'image"), _q(di * back, rf"\mathrm{{{unit}}}", unit, caption=T("après la lentille") if di > 0 else
+                                             T("du même côté que l'objet")), primary=True)
+        res.add(T("Grandissement"), [_q(g, "", ""), note(kind + pick(f", {abs(float(g)):.3g} fois la taille de l'objet.",
+                                                                       f", {abs(float(g)):.3g} times the size of the object."))])
+        return True
+    # ---- Archimedes' buoyancy
+    if re.search(r"archim[eè]de|pouss[eé]e\s+d'archim|buoyan(?:cy|t\s+force)|upthrust", low) and "V" in vals:
+        fluid = next((k for k in _FLUID_DENSITY if re.search(rf"\b{k}\b", low)), "eau" if pick("fr", "en") == "fr" else "water")
+        rho, V = _FLUID_DENSITY[fluid], vals["V"][0]
+        F = rho * V * _G0
+        _phys_interp(res, T("poussée d'Archimède"), raw, [("V", "V")], fluid)
+        _phys_pods(res, T("Poussée d'Archimède"), r"F_A = \rho_{fluide}\, V\, g", "Fa = ρ V g",
+                   rf"F_A = {tex(rho)} \times {_sci(V)[0]} \times {tex(_G0)}", F, r"\mathrm{N}", "N",
+                   [_q(rho * V, r"\mathrm{kg}", "kg", caption=T("masse de fluide déplacée")),
+                    note(T("ρ = %(r)s kg/m³ (%(f)s)", r=_sci(rho)[1], f=fluid))])
+        return True
+    # ---- ideal gas law, molar volume
+    if re.search(r"gaz\s+parfaits?|ideal\s+gas|\bpv\s*=\s*nrt|volume\s+molaire|molar\s+volume", low):
+        Rg = sp.Rational("8.314462618")
+        temps = _temperatures(q)
+        Tk = temps[0][0] if temps else None
+        p = vals["p"][0] if "p" in vals else None
+        V = vals["V"][0] if "V" in vals else None
+        n = vals["n"][0] if "n" in vals else None
+        if re.search(r"volume\s+molaire|molar\s+volume", low):
+            n = n or 1
+            p = p or 101325
+            Tk = Tk if Tk is not None else sp.Rational("273.15")
+            V = None
+        given = {k: v for k, v in (("p", p), ("V", V), ("n", n), ("T", Tk)) if v is not None}
+        if len(given) != 3:
+            raise ParseError(T("Donnez trois grandeurs parmi p (Pa, bar, atm), V (L, m³), n (mol) et T (K, °C)."))
+        shown = []
+        if p is not None:
+            shown.append(f"p = {_sci(p)[1]} Pa")
+        if V is not None:
+            shown.append(f"V = {_sci(V * 1000)[1]} L")
+        if n is not None:
+            shown.append(f"n = {_sci(n)[1]} mol")
+        if Tk is not None:
+            shown.append(f"T = {_sci(Tk)[1]} K")
+        sep = pick(" : ", ": ")
+        res.interpretation(rf"\text{{{T('gaz parfait')}{sep}{', '.join(shown)}}}", f"{T('gaz parfait')}{sep}{', '.join(shown)}")
+        res.add(T("Formule"), item(latex=r"p\,V = n\,R\,T,\quad R = 8{,}314\ \mathrm{J\,mol^{-1}\,K^{-1}}" if pick("fr", "en") == "fr"
+                                   else r"p\,V = n\,R\,T,\quad R = 8.314\ \mathrm{J\,mol^{-1}\,K^{-1}}", text="p V = n R T"))
+        if V is None:
+            V = n * Rg * Tk / p
+            res.add(T("Volume"), [_q(V * 1000, r"\mathrm{L}", "L"), _q(V, r"\mathrm{m^3}", "m³")], primary=True)
+            if n != 1:
+                res.add(T("Volume molaire"), _q(V * 1000 / n, r"\mathrm{L/mol}", "L/mol"))
+        elif p is None:
+            p = n * Rg * Tk / V
+            res.add(T("Pression"), [_q(p, r"\mathrm{Pa}", "Pa"), _q(p / 10**5, r"\mathrm{bar}", "bar"), _q(p / 101325, r"\mathrm{atm}", "atm")],
+                    primary=True)
+        elif n is None:
+            n = p * V / (Rg * Tk)
+            res.add(T("Quantité de matière"), _q(n, r"\mathrm{mol}", "mol"), primary=True)
+        else:
+            Tk = p * V / (n * Rg)
+            res.add(T("Température"), [_q(Tk, r"\mathrm{K}", "K"), _q(Tk - sp.Rational("273.15"), r"^\circ\mathrm{C}", "°C")], primary=True)
+        return True
+    # ---- heat: Q = m c ΔT
+    if re.search(r"chaleur|[eé]nergie\s+(?:n[eé]cessaire\s+)?pour\s+(?:chauffer|r[eé]chauffer|porter)|chauffer|\bheat\b|warm|"
+                 r"capacit[eé]\s+thermique", low) and "m" in vals:
+        temps = _temperatures(re.sub(r"(?<![\w.])(\d+(?:\.\d+)?)\s+(?=(?:à|a|to)\s+-?\d+(?:\.\d+)?\s*°)", r"\1 °C ", q))
+        mdt = re.search(r"(?:de|by|d'un\s+[eé]cart\s+de|of)\s+(\d+(?:\.\d+)?)\s*(?:°\s*C|K|degr[eé]s?|degrees?)\b", low)
+        if len(temps) >= 2:
+            dT = temps[1][0] - temps[0][0]
+        elif mdt and len(temps) <= 1:
+            dT = sp.Rational(mdt.group(1))
+        else:
+            raise ParseError(T("Donnez les températures de départ et d'arrivée, par ex. « de 20 °C à 100 °C »."))
+        subst = next((k for k in sorted(_SPECIFIC_HEAT, key=len, reverse=True) if re.search(rf"\b{k}\b", low)), None)
+        if subst is None:
+            raise ParseError(T("Précisez la substance (eau, fer, cuivre, aluminium…)."))
+        c, m = _SPECIFIC_HEAT[subst], vals["m"][0]
+        Q = m * c * dT
+        _phys_interp(res, T("chaleur"), raw, [("m", "m")], f"{subst}, ΔT = {_sci(dT)[1]} K")
+        _phys_pods(res, T("Énergie thermique"), r"Q = m\, c\, \Delta T", "Q = m c ΔT",
+                   rf"Q = {_sci(m)[0]} \times {c} \times {_sci(dT)[0]}", Q, r"\mathrm{J}", "J",
+                   [_q(Q / 1000, r"\mathrm{kJ}", "kJ"), _q(Q / 3600000, r"\mathrm{kWh}", "kWh"),
+                    _q(Q / 4184, r"\mathrm{kcal}", "kcal"), note(T("c = %(c)s J/(kg·K) (%(s)s)", c=c, s=subst))])
+        return True
+    # ---- radioactive decay
+    if re.search(r"demi[- ]vie|half[- ]life|radioacti|d[eé]croissance|decay|carbone\s*14|carbon\s*14", low):
+        iso = next((v for k, v in _HALF_LIVES.items() if re.search(rf"\b{k}\b", low.replace("-", " "))), None)
+        ts = vals.get("t", [])
+        if iso:
+            name, half = iso
+            t = ts[0] if ts else None
+        else:
+            mh = re.search(r"(?:demi[- ]vie|half[- ]life)\s*(?:de|of|=|:)?\s*(\d+(?:\.\d+)?)\s*(ans?|ann[eé]es?|years?|jours?|days?|h|heures?|hours?|s)\b", low)
+            if not mh or len(ts) < 2:
+                raise ParseError(T("Donnez l'isotope (carbone 14…) ou la demi-vie, et la durée écoulée."))
+            name, half = None, sp.Rational(mh.group(1)) * _PV_UNITS.get(mh.group(2), _PV_UNITS.get(mh.group(2) + "s", ("t", 1)))[1]
+            t = next((x for x in ts if x != half), ts[-1])
+        if t is None:
+            raise ParseError(T("Précisez la durée écoulée, par ex. « après 1000 ans »."))
+        frac = sp.Rational(1, 2) ** (t / half)
+        label = name or T("demi-vie donnée")
+        res.interpretation(rf"\text{{{T('décroissance radioactive')} ({label})}}", f"{T('décroissance radioactive')} ({label})")
+        res.add(T("Formule"), item(latex=r"\frac{N(t)}{N_0} = \left(\frac{1}{2}\right)^{t / T_{1/2}}", text="N/N0 = (1/2)^(t / T½)"))
+        res.add(T("Fraction restante"), [_q(sp.N(frac * 100, 15), r"\%", "%"),
+                                         _q(sp.N(frac, 15), "", "", caption=T("N(t)/N₀"))], primary=True)
+        res.add(T("Données"), [_duration_text(half, T("demi-vie")), _duration_text(t, T("durée écoulée")),
+                               _q(sp.N((1 - frac) * 100, 15), r"\%", "%", caption=T("fraction désintégrée"))])
+        return True
+    # ---- torque
+    if re.search(r"moment\s+(?:d'une\s+force|de\s+(?:la\s+)?force)|\btorque\b|couple\s+de\s+(?:la\s+)?force", low) and "F" in vals and "l" in vals:
+        F, d = vals["F"][0], vals["l"][0]
+        _phys_interp(res, T("moment d'une force"), raw, [("F", "F"), ("d", "l")])
+        _phys_pods(res, T("Moment"), r"M = F\, d", "M = F d", rf"M = {_sci(F)[0]} \times {_sci(d)[0]}", F * d, r"\mathrm{N\,m}", "N·m",
+                   [note(T("Force perpendiculaire au bras de levier."))])
+        return True
+    # ---- work of a force
+    if re.search(r"\btravail\b|\bwork\s+(?:done|of)\b|^work\b", low) and "F" in vals and "l" in vals:
+        F, d = vals["F"][0], vals["l"][0]
+        ang = vals["ang"][0] if "ang" in vals else 0
+        W = F * d * sp.cos(ang * sp.pi / 180)
+        _phys_interp(res, T("travail d'une force"), raw, [("F", "F"), ("d", "l")] + ([("θ", "ang")] if ang else []))
+        _phys_pods(res, T("Travail"), r"W = F\, d\, \cos\theta", "W = F d cos θ",
+                   rf"W = {_sci(F)[0]} \times {_sci(d)[0]}" + (rf" \times \cos {tex(ang)}^\circ" if ang else ""), sp.nsimplify(W) if ang else W,
+                   r"\mathrm{J}", "J", [] if ang else [note(T("Force parallèle au déplacement (θ = 0)."))])
+        return True
+    # ---- electric power, energy consumed, mechanical power
+    if re.search(r"[eé]nergie\s+(?:consomm[eé]e|[eé]lectrique\s+consomm[eé]e)|energy\s+(?:used|consumed)|consommation\s+d'[eé]nergie", low) \
+            and "P" in vals and "t" in vals:
+        P, t = vals["P"][0], vals["t"][0]
+        E = P * t
+        _phys_interp(res, T("énergie consommée"), raw, [("P", "P"), ("t", "t")])
+        _phys_pods(res, T("Énergie"), r"E = P\, t", "E = P t", rf"E = {_sci(P)[0]} \times {_sci(t)[0]}", E / 3600, r"\mathrm{Wh}", "Wh",
+                   [_q(E / 3600000, r"\mathrm{kWh}", "kWh"), _q(E, r"\mathrm{J}", "J")])
+        return True
+    if re.search(r"\bpuissance\b|\bpower\b", low):
+        if "U" in vals and "I" in vals:
+            U, I = vals["U"][0], vals["I"][0]
+            _phys_interp(res, T("puissance électrique"), raw, [("U", "U"), ("I", "I")])
+            _phys_pods(res, T("Puissance"), r"P = U\, I", "P = U I", rf"P = {_sci(U)[0]} \times {_sci(I)[0]}", U * I, r"\mathrm{W}", "W",
+                       [_q(U / I, r"\Omega", "Ω", caption=T("résistance équivalente U / I"))] if I else [])
+            return True
+        if "E" in vals and "t" in vals:
+            E, t = vals["E"][0], vals["t"][0]
+            if t == 0:
+                raise ParseError(T("La durée ne peut pas être nulle."))
+            _phys_interp(res, T("puissance"), raw, [("E", "E"), ("t", "t")])
+            _phys_pods(res, T("Puissance"), r"P = \frac{E}{t}", "P = E / t", rf"P = \frac{{{_sci(E)[0]}}}{{{_sci(t)[0]}}}", E / t,
+                       r"\mathrm{W}", "W")
+            return True
+        if "F" in vals and "v" in vals:
+            F, v = vals["F"][0], vals["v"][0]
+            _phys_interp(res, T("puissance"), raw, [("F", "F"), ("v", "v")])
+            _phys_pods(res, T("Puissance"), r"P = F\, v", "P = F v", rf"P = {_sci(F)[0]} \times {_sci(v)[0]}", F * v, r"\mathrm{W}", "W")
+            return True
+    # ---- pressure: force over area, or depth in a fluid
+    if re.search(r"\bpression\b|\bpressure\b", low):
+        if "F" in vals and "S" in vals:
+            F, S_ = vals["F"][0], vals["S"][0]
+            if S_ == 0:
+                raise ParseError(T("La surface ne peut pas être nulle."))
+            p = F / S_
+            _phys_interp(res, T("pression"), raw, [("F", "F"), ("S", "S")])
+            _phys_pods(res, T("Pression"), r"p = \frac{F}{S}", "p = F / S", rf"p = \frac{{{_sci(F)[0]}}}{{{_sci(S_)[0]}}}", p,
+                       r"\mathrm{Pa}", "Pa", [_q(p / 100, r"\mathrm{hPa}", "hPa"), _q(p / 10**5, r"\mathrm{bar}", "bar")])
+            return True
+        if re.search(r"profondeur|depth|sous\s+l'eau|under\s*water|deep", low) and "l" in vals:
+            fluid = next((k for k in _FLUID_DENSITY if re.search(rf"\b{k}\b", low)), "eau" if pick("fr", "en") == "fr" else "water")
+            rho, h = _FLUID_DENSITY[fluid], vals["l"][0]
+            p = rho * _G0 * h
+            _phys_interp(res, T("pression hydrostatique"), raw, [("h", "l")], fluid)
+            _phys_pods(res, T("Pression due au fluide"), r"p = \rho\, g\, h", "p = ρ g h", rf"p = {tex(rho)} \times {tex(_G0)} \times {_sci(h)[0]}",
+                       p, r"\mathrm{Pa}", "Pa", [_q(p / 10**5, r"\mathrm{bar}", "bar"),
+                                                 _q(p + 101325, r"\mathrm{Pa}", "Pa", caption=T("pression totale, avec l'atmosphère")),
+                                                 _q((p + 101325) / 101325, r"\mathrm{atm}", "atm", caption=T("pression totale"))])
+            return True
+    # ---- density
+    if re.search(r"masse\s+volumique|\bdensit[eé]\b|\bdensity\b", low) and "m" in vals and "V" in vals:
+        m, V = vals["m"][0], vals["V"][0]
+        if V == 0:
+            raise ParseError(T("Le volume ne peut pas être nul."))
+        rho = m / V
+        _phys_interp(res, T("masse volumique"), raw, [("m", "m"), ("V", "V")])
+        _phys_pods(res, T("Masse volumique"), r"\rho = \frac{m}{V}", "ρ = m / V", rf"\rho = \frac{{{_sci(m)[0]}}}{{{_sci(V)[0]}}}", rho,
+                   r"\mathrm{kg/m^3}", "kg/m³",
+                   [_q(rho / 1000, r"\mathrm{g/cm^3}", "g/cm³"),
+                    note(T("Plus dense que l'eau : coule dans l'eau.") if rho > 1000 else
+                         T("Moins dense que l'eau : flotte sur l'eau.") if rho < 1000 else T("Aussi dense que l'eau."))])
+        return True
+    # ---- acceleration from a change of speed
+    if re.search(r"acc[eé]l[eé]ration|accelerat", low) and "t" in vals:
+        mv = re.search(r"(?:de|from)\s+(\d+(?:\.\d+)?)\s*(km\s*/\s*h|m\s*/\s*s|mph)?\s*(?:à|a|to)\s+(\d+(?:\.\d+)?)\s*(km\s*/\s*h|m\s*/\s*s|mph)", low)
+        if mv:
+            u = re.sub(r"\s+", "", mv.group(4))
+            f = _PHYS_UNITS[u][1]
+            v1 = sp.Rational(mv.group(1)) * (_PHYS_UNITS[re.sub(r"\s+", "", mv.group(2))][1] if mv.group(2) else f)
+            v2 = sp.Rational(mv.group(3)) * f
+        elif "v" in vals:
+            v1, v2 = 0, vals["v"][0]
+        else:
+            return False
+        t = vals["t"][0]
+        if t == 0:
+            raise ParseError(T("La durée ne peut pas être nulle."))
+        a = (v2 - v1) / t
+        vshown = (f"{mv.group(1)} → {mv.group(3)} {re.sub(r'\s+', '', mv.group(4))}" if mv else raw["v"][0])
+        _interp_parts(res, T("accélération moyenne"), [("v", vshown), ("Δt", raw["t"][0])])
+        _phys_pods(res, T("Accélération moyenne"), r"a = \frac{\Delta v}{\Delta t}", "a = Δv / Δt",
+                   rf"a = \frac{{{_sci(v2 - v1)[0]}\ \mathrm{{m/s}}}}{{{_sci(t)[0]}\ \mathrm{{s}}}}", a, r"\mathrm{m/s^2}", "m/s²",
+                   [_q(a / _G0, "g", "g", caption=T("en multiples de g"))])
+        return True
+    return False
+
+
+# ================================================================== round 9: element card, pH, concentration
+
+_Z_SYMBOLS = list(chem.ATOMIC_WEIGHTS)          # in order of atomic number, H = 1 … No = 102
+_ELEMENT_BY_NAME = {k: re.sub(r"\d+$", "", v) for k, v in chem.ELEMENT_NAMES.items()}
+_ELEMENT_BY_NAME.update({"hydrogène": "H", "hydrogen": "H", "oxygène": "O", "oxygen": "O", "azote": "N", "nitrogen": "N",
+                         "chlore": "Cl", "chlorine": "Cl", "fluor": "F", "brome": "Br", "iode": "I", "néon": "Ne",
+                         "gallium": "Ga", "germanium": "Ge", "arsenic": "As", "sélénium": "Se", "selenium": "Se",
+                         "rubidium": "Rb", "yttrium": "Y", "zirconium": "Zr", "niobium": "Nb", "molybdène": "Mo",
+                         "molybdenum": "Mo", "palladium": "Pd", "cadmium": "Cd", "indium": "In", "antimoine": "Sb",
+                         "antimony": "Sb", "tellure": "Te", "tellurium": "Te", "francium": "Fr", "astate": "At",
+                         "astatine": "At", "osmium": "Os", "iridium": "Ir", "rhodium": "Rh", "ruthénium": "Ru",
+                         "ruthenium": "Ru", "scandium": "Sc", "vanadium": "V", "néodyme": "Nd", "neodymium": "Nd",
+                         "lanthane": "La", "lanthanum": "La", "cérium": "Ce", "cerium": "Ce", "europium": "Eu",
+                         "gadolinium": "Gd", "hafnium": "Hf", "tantale": "Ta", "tantalum": "Ta", "rhénium": "Re",
+                         "rhenium": "Re", "thallium": "Tl", "actinium": "Ac", "protactinium": "Pa", "neptunium": "Np",
+                         "américium": "Am", "americium": "Am", "curium": "Cm", "technétium": "Tc", "technetium": "Tc",
+                         "prométhium": "Pm", "promethium": "Pm"})
+_ELEMENT_LABEL = {}
+for _k, _v in _ELEMENT_BY_NAME.items():
+    _ELEMENT_LABEL.setdefault(_v, {})
+    _lang = "en" if _k in {"helium", "beryllium", "boron", "carbon", "fluorine", "neon", "magnesium", "aluminum",
+                           "silicon", "phosphorus", "sulfur", "sulphur", "titanium", "chromium", "manganese", "iron",
+                           "copper", "bromine", "silver", "tin", "iodine", "xenon", "cesium", "caesium", "barium",
+                           "tungsten", "platinum", "gold", "mercury", "lead", "hydrogen", "oxygen", "nitrogen",
+                           "chlorine", "selenium", "molybdenum", "antimony", "tellurium", "astatine", "ruthenium",
+                           "neodymium", "lanthanum", "cerium", "tantalum", "rhenium", "americium", "technetium",
+                           "promethium"} else "fr"
+    _ELEMENT_LABEL[_v].setdefault(_lang, _k)
+_MADELUNG = ["1s", "2s", "2p", "3s", "3p", "4s", "3d", "4p", "5s", "4d", "5p", "6s", "4f", "5d", "6p", "7s", "5f", "6d", "7p"]
+_CAPACITY = {"s": 2, "p": 6, "d": 10, "f": 14}
+_CONFIG_EXCEPTIONS = {
+    "Cr": {"4s": 1, "3d": 5}, "Cu": {"4s": 1, "3d": 10}, "Nb": {"5s": 1, "4d": 4}, "Mo": {"5s": 1, "4d": 5},
+    "Ru": {"5s": 1, "4d": 7}, "Rh": {"5s": 1, "4d": 8}, "Pd": {"5s": 0, "4d": 10}, "Ag": {"5s": 1, "4d": 10},
+    "Pt": {"6s": 1, "5d": 9}, "Au": {"6s": 1, "5d": 10}, "La": {"4f": 0, "5d": 1}, "Ce": {"4f": 1, "5d": 1},
+    "Gd": {"4f": 7, "5d": 1}, "Ac": {"5f": 0, "6d": 1}, "Th": {"5f": 0, "6d": 2}, "Pa": {"5f": 2, "6d": 1},
+    "U": {"5f": 3, "6d": 1}, "Np": {"5f": 4, "6d": 1}, "Cm": {"5f": 7, "6d": 1},
+}
+_NOBLE = [(2, "He"), (10, "Ne"), (18, "Ar"), (36, "Kr"), (54, "Xe"), (86, "Rn")]
+_SUP = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+
+def _configuration(z):
+    """Ground-state electron configuration as [(subshell, electrons)], in filling order, exceptions included."""
+    left, occ = z, []
+    for sub in _MADELUNG:
+        if left <= 0:
+            break
+        k = min(left, _CAPACITY[sub[-1]])
+        occ.append([sub, k])
+        left -= k
+    sym = _Z_SYMBOLS[z - 1]
+    for sub, k in _CONFIG_EXCEPTIONS.get(sym, {}).items():
+        for row in occ:
+            if row[0] == sub:
+                row[1] = k
+                break
+        else:
+            occ.append([sub, k])
+    occ.sort(key=lambda r: _MADELUNG.index(r[0]))
+    return [(s, k) for s, k in occ if k > 0]
+
+
+def _config_text(occ):
+    return " ".join(f"{s}{str(k).translate(_SUP)}" for s, k in occ), r"\,".join(rf"\mathrm{{{s}}}^{{{k}}}" for s, k in occ)
+
+
+def _element_symbol(text):
+    t = text.strip().rstrip("?").strip()
+    t = re.sub(r"^(?:l'\s*|le\s+|la\s+|du\s+|de\s+l'\s*|de\s+la\s+|de\s+|d'\s*|the\s+|of\s+(?:the\s+)?)", "", t, flags=re.I).strip()
+    t = re.sub(r"^(?:[eé]l[eé]ment|element)\s+", "", t, flags=re.I).strip()
+    if re.fullmatch(r"\d{1,3}", t) and 1 <= int(t) <= len(_Z_SYMBOLS):
+        return _Z_SYMBOLS[int(t) - 1]
+    if t in chem.ATOMIC_WEIGHTS:
+        return t
+    if t.capitalize() in chem.ATOMIC_WEIGHTS and len(t) <= 2 and t.lower() not in {"or", "as", "in", "no", "be", "he", "at"}:
+        return t.capitalize()
+    return _ELEMENT_BY_NAME.get(t.lower())
+
+
+def handle_element(q, res):
+    low = q.lower().replace("’", "'")
+    m = re.match(r"^(?:quel(?:le)?\s+est\s+|what\s+is\s+|donne(?:r)?\s+)?(?:le\s+|la\s+|l'\s*|the\s+)?(?P<ask>num[eé]ro\s+atomique|"
+                 r"configuration\s+[eé]lectronique|structure\s+[eé]lectronique|masse\s+atomique|nombre\s+d'[eé]lectrons|"
+                 r"atomic\s+number|electron(?:ic)?\s+configuration|atomic\s+(?:mass|weight)|number\s+of\s+electrons|"
+                 r"fiche|[eé]l[eé]ment|element)\s+(?:chimique\s+)?(?:de\s+l'\s*|du\s+|de\s+la\s+|de\s+|d'\s*|of\s+(?:the\s+)?|for\s+)?"
+                 r"(?:l'[eé]l[eé]ment\s+|the\s+element\s+)?(?P<e>[\w'éèêàç-]+)\s*\??$", low)
+    if not m:
+        return False
+    raw_e = q.strip().rstrip("?").strip().split()[-1].replace("’", "'").split("'")[-1]
+    sym = _element_symbol(raw_e) or _element_symbol(m.group("e"))
+    if not sym:
+        return False
+    z = _Z_SYMBOLS.index(sym) + 1
+    ask = m.group("ask")
+    labels = _ELEMENT_LABEL.get(sym, {})
+    name = labels.get(pick("fr", "en")) or labels.get("fr") or labels.get("en") or sym
+    occ = _configuration(z)
+    full_t, full_l = _config_text(occ)
+    core = next(((n, s) for n, s in reversed(_NOBLE) if n < z), None)
+    short_t = short_l = None
+    if core:
+        core_occ = _configuration(core[0])
+        rest = [r for r in occ if r not in core_occ]
+        if sum(k for _, k in occ) - sum(k for _, k in rest) == core[0]:
+            rt, rl = _config_text(rest)
+            short_t, short_l = f"[{core[1]}] {rt}", rf"[\mathrm{{{core[1]}}}]\," + rl
+    period = 1 + sum(1 for n, _ in _NOBLE if n < z)
+    last = occ[-1][0] if sym not in _CONFIG_EXCEPTIONS else max(occ, key=lambda r: _MADELUNG.index(r[0]))[0]
+    block = _configuration(z)[-1][0][-1] if sym not in _CONFIG_EXCEPTIONS else {"La": "f", "Ac": "f"}.get(sym, last[-1])
+    if 57 <= z <= 71:
+        group = T("lanthanide")
+        block = "f"
+    elif 89 <= z <= 103:
+        group = T("actinide")
+        block = "f"
+    elif z == 2:
+        group = "18"
+    else:
+        ns = sum(k for s, k in occ if s == f"{period}s")
+        if block == "s":
+            group = str(ns)
+        elif block == "p":
+            group = str(12 + sum(k for s, k in occ if s == f"{period}p"))
+        else:
+            group = str(ns + sum(k for s, k in occ if s == f"{period - 1}d"))
+    shells = {}
+    for s, k in occ:
+        shells[int(s[0])] = shells.get(int(s[0]), 0) + k
+    shells_t = " ".join(f"{'KLMNOPQ'[n - 1]}{str(k).translate(_SUP)}" for n, k in sorted(shells.items()))
+    w = chem.ATOMIC_WEIGHTS[sym]
+    res.interpretation(rf"\text{{{name}}}\ (\mathrm{{{sym}}})", f"{name} ({sym})")
+    z_item = item(latex=rf"Z = {z}", text=f"Z = {z}")
+    w_item = item(latex=rf"{w:g}\ \mathrm{{u}}", text=f"{w:g} u", caption=T("isotope le plus stable") if sym in chem.RADIOACTIVE else None)
+    conf = [item(latex=full_l, text=full_t)] + ([item(latex=short_l, text=short_t)] if short_t else [])
+    if sym in _CONFIG_EXCEPTIONS:
+        conf.append(note(T("Exception à la règle de Klechkowski.")))
+    if re.search(r"configuration|structure|electron", ask):
+        res.add(T("Configuration électronique"), conf, primary=True)
+        res.add(T("Numéro atomique"), z_item)
+    elif re.search(r"masse|mass|weight", ask):
+        res.add(T("Masse atomique"), w_item, primary=True)
+        res.add(T("Numéro atomique"), z_item)
+    else:
+        res.add(T("Numéro atomique"), [z_item, note(T("%(z)s protons et %(z)s électrons dans l'atome neutre.", z=z))], primary=True)
+        res.add(T("Configuration électronique"), conf)
+    res.add(T("Position dans le tableau périodique"),
+            [item(latex=rf"\text{{{T('période')} {period}, {T('groupe')} {group}, {T('bloc')} {block}}}",
+                  text=f"{T('période')} {period}, {T('groupe')} {group}, {T('bloc')} {block}"),
+             item(latex=rf"\text{{{shells_t}}}", text=shells_t, caption=T("électrons par couche"))])
+    if not re.search(r"masse|mass|weight", ask):
+        res.add(T("Masse atomique"), w_item)
+    return True
+
+
+_STRONG_ACIDS = {"HCl": 1, "HNO3": 1, "HBr": 1, "HI": 1, "HClO4": 1, "H2SO4": 2}
+_STRONG_BASES = {"NaOH": 1, "KOH": 1, "LiOH": 1, "Ca(OH)2": 2, "Ba(OH)2": 2}
+_WEAK = {"CH3COOH": ("acid", sp.Rational("4.76")), "HCOOH": ("acid", sp.Rational("3.75")), "HF": ("acid", sp.Rational("3.17")),
+         "NH3": ("base", sp.Rational("9.25")), "HCN": ("acid", sp.Rational("9.21")), "C6H5COOH": ("acid", sp.Rational("4.20"))}
+_EXTRA_SPECIES = {"acide fluorhydrique": "HF", "hydrofluoric acid": "HF", "acide formique": "HCOOH", "formic acid": "HCOOH",
+                  "acide méthanoïque": "HCOOH", "acide éthanoïque": "CH3COOH", "acide bromhydrique": "HBr",
+                  "acide iodhydrique": "HI", "acide perchlorique": "HClO4", "hydroxyde de calcium": "Ca(OH)2", "chaux": "Ca(OH)2",
+                  "acide benzoïque": "C6H5COOH", "benzoic acid": "C6H5COOH", "acide cyanhydrique": "HCN",
+                  "hydroxyde de lithium": "LiOH", "vinaigre": "CH3COOH", "vinegar": "CH3COOH"}
+_CONC = r"(?P<c>\d+(?:\.\d+)?(?:\s*(?:[eE]|[×x*]\s*10\^)\s*-?\d+)?)\s*(?P<cu>mol\s*/\s*l|mol\s*\.\s*l\s*\^?\s*-1|mol\s*l\s*\^?\s*-1|mmol\s*/\s*l|m(?![a-z]))"
+
+
+def _solute(text):
+    t = re.sub(r"^(?:une\s+solution\s+(?:aqueuse\s+)?|a\s+solution\s+of\s+|solution\s+)?(?:d'\s*|de\s+|du\s+|of\s+)?", "", text.strip(),
+               flags=re.I).strip()
+    t = re.sub(r"^(?:l'\s*|la\s+|le\s+|the\s+)", "", t, flags=re.I).strip()
+    f = _EXTRA_SPECIES.get(t.lower())
+    if f:
+        return f
+    s = _species(t)
+    return s[0] if s else None
+
+
+def handle_solutions(q, res):
+    low = q.lower().replace("’", "'")
+    # pH of an acid or base solution
+    m = re.match(r"^(?:quel\s+est\s+|calcule(?:r)?\s+|what\s+is\s+)?(?:le\s+|the\s+)?ph\s+(?:d'\s*une\s+solution\s+(?:aqueuse\s+)?|"
+                 r"de\s+|du\s+|d'\s*|of\s+(?:an?\s+)?(?:solution\s+of\s+)?)?(?P<s>.+?)\s*(?:à|a|at|de|of|,|:)?\s*" + _CONC + r"\s*\??$", low) \
+        or re.match(r"^(?:le\s+|the\s+)?ph\s+(?:d'\s*une\s+solution\s+|of\s+(?:an?\s+)?)?(?:à|at|de|of)?\s*" + _CONC +
+                    r"\s+(?:d'\s*|de\s+|du\s+|of\s+)?(?P<s>.+?)\s*\??$", low)
+    if m:
+        orig = q[m.start("s"):m.end("s")]
+        f = _solute(orig)
+        if not f:
+            return False
+        c = sp.Rational(re.sub(r"(?:[×x*]\s*10\^|[eE])\s*(-?\d+)$", r"e\1", m.group("c").replace(" ", "")))
+        if m.group("cu").startswith("mmol"):
+            c /= 1000
+        if c <= 0:
+            raise ParseError(T("La concentration doit être positive."))
+        Kw = sp.Rational(1, 10**14)
+        res.interpretation(rf"\mathrm{{pH}}\ ({chem.formula_latex(f)},\ c = {tex(c)}\ \mathrm{{mol/L}})",
+                           f"pH ({f}, c = {_sci(c)[1]} mol/L)")
+        if f in _STRONG_ACIDS or f in _STRONG_BASES:
+            acid = f in _STRONG_ACIDS
+            k = (_STRONG_ACIDS if acid else _STRONG_BASES)[f]
+            ck = c * k
+            x = ck / 2 + sp.sqrt(ck ** 2 / 4 + Kw)       # [H3O+] (acid) or [OH-] (base), water included
+            pH = -sp.log(x, 10) if acid else 14 + sp.log(x, 10)
+            exact = ck >= sp.Rational(1, 10**5)
+            pH_simple = -sp.log(ck, 10) if acid else 14 + sp.log(ck, 10)
+            if exact:
+                x = ck
+            formula = (r"\mathrm{pH} = -\log_{10} c" if acid else r"\mathrm{pH} = 14 + \log_{10} c") if k == 1 else \
+                (rf"\mathrm{{pH}} = -\log_{{10}} ({k}c)" if acid else rf"\mathrm{{pH}} = 14 + \log_{{10}} ({k}c)")
+            res.add(T("Formule"), item(latex=formula, text=formula.replace(r"\mathrm{pH}", "pH").replace(r"\log_{10}", "log₁₀")
+                                       .replace("{", "").replace("}", "")))
+            val = sp.nsimplify(pH_simple) if exact else pH
+            res.add(T("pH"), _q(sp.N(val, 15) if not val.is_Rational else val, "", ""), primary=True)
+            notes = [note(T("Acide fort : totalement dissocié dans l'eau.") if acid else T("Base forte : totalement dissociée dans l'eau."))]
+            if f == "H2SO4":
+                notes.append(note(T("Les deux acidités comptées comme fortes : approximation.")))
+            if not exact:
+                notes.append(note(T("Solution très diluée : l'autoprotolyse de l'eau est prise en compte.")))
+            res.add(T("Remarques"), notes)
+            conc = [x if acid else Kw / x, Kw / x if acid else x]
+            conc = [v if v.is_Rational else sp.N(v, 15) for v in conc]
+            res.add(T("Concentrations"), [_q(conc[0], r"\mathrm{mol/L}", "mol/L", caption="[H₃O⁺]"),
+                                          _q(conc[1], r"\mathrm{mol/L}", "mol/L", caption="[OH⁻]")])
+            return True
+        if f in _WEAK:
+            kind, pKa = _WEAK[f]
+            Ka = 10 ** (-pKa)
+            K = Ka if kind == "acid" else Kw / Ka
+            x = (-K + sp.sqrt(K ** 2 + 4 * K * c)) / 2
+            pH = -sp.log(x, 10) if kind == "acid" else 14 + sp.log(x, 10)
+            res.add(T("Formule"), item(latex=r"K_a = \frac{x^2}{c - x},\quad \mathrm{pH} = -\log_{10} x" if kind == "acid" else
+                                       r"K_b = \frac{x^2}{c - x},\quad \mathrm{pH} = 14 + \log_{10} x",
+                                       text="Ka = x²/(c − x), pH = −log₁₀ x" if kind == "acid" else "Kb = x²/(c − x), pH = 14 + log₁₀ x"))
+            res.add(T("pH"), _q(sp.N(pH, 15), "", ""), primary=True)
+            res.add(T("Remarques"), [note(T("Acide faible, pKa = %(p)s.", p=_sci(pKa)[1]) if kind == "acid" else
+                                          T("Base faible, pKa du couple = %(p)s.", p=_sci(pKa)[1])),
+                                     _q(sp.N(100 * x / c, 15), r"\%", "%", caption=T("taux de dissociation"))])
+            return True
+        raise ParseError(T("pH connu pour les acides et bases fortes (HCl, NaOH…) et quelques acides faibles (acide acétique…)."))
+    # concentration of a solution
+    m = re.match(r"^(?:la\s+|the\s+)?(?:concentration|molarit[eé]|molarity)(?:\s+(?P<kind>massique|molaire|mass|molar))?\s+"
+                 r"(?:de\s+|d'\s*|of\s+|when\s+dissolving\s+|en\s+dissolvant\s+)?(?P<g>\d+(?:\.\d+)?)\s*(?P<gu>mg|kg|g)\s+"
+                 r"(?:de\s+|d'\s*|of\s+)?(?P<s>.+?)\s+(?:dans|in|pour|for)\s+(?P<v>\d+(?:\.\d+)?)\s*(?P<vu>ml|cl|dl|l|m3|m³|litres?|liters?)"
+                 r"(?:\s+(?:d'eau|of\s+water|de\s+solution|of\s+solution))?\s*\??$", low) \
+        or re.match(r"^(?:dissoudre|dissolve|on\s+dissout)\s+(?P<g>\d+(?:\.\d+)?)\s*(?P<gu>mg|kg|g)\s+(?:de\s+|d'\s*|of\s+)?(?P<s>.+?)\s+"
+                    r"(?:dans|in)\s+(?P<v>\d+(?:\.\d+)?)\s*(?P<vu>ml|cl|dl|l|litres?|liters?)(?:\s+(?:d'eau|of\s+water))?\s*\??$", low)
+    if m:
+        orig = q[m.start("s"):m.end("s")]
+        f = _solute(orig)
+        if not f:
+            return False
+        g = sp.Rational(m.group("g")) * {"mg": sp.Rational(1, 1000), "kg": 1000}.get(m.group("gu"), 1)
+        V = sp.Rational(m.group("v")) * {"ml": sp.Rational(1, 1000), "cl": sp.Rational(1, 100), "dl": sp.Rational(1, 10),
+                                         "m3": 1000, "m³": 1000}.get(m.group("vu"), 1)
+        if V == 0:
+            raise ParseError(T("Le volume ne peut pas être nul."))
+        M = sp.Rational(str(round(chem.molar_mass(chem.parse_formula(f)), 3)))
+        cm, n = g / V, g / M
+        of, sep = pick("de", "of"), pick(" : ", ": ")
+        res.interpretation(rf"\text{{{T('solution')}}}\colon\; m = {_sci(g)[0]}\ \mathrm{{g}}\ \text{{{of}}}\ {chem.formula_latex(f)},\; "
+                           rf"V = {_sci(V)[0]}\ \mathrm{{L}}", f"{T('solution')}{sep}m = {_sci(g)[1]} g {of} {f}, V = {_sci(V)[1]} L")
+        res.add(T("Formule"), item(latex=r"C_m = \frac{m}{V},\quad c = \frac{n}{V} = \frac{m}{M\,V}", text="Cm = m / V, c = n / V = m / (M V)"))
+        massic = _q(cm, r"\mathrm{g/L}", "g/L")
+        molar = _q(n / V, r"\mathrm{mol/L}", "mol/L")
+        if m.groupdict().get("kind") in ("massique", "mass"):
+            res.add(T("Concentration massique"), massic, primary=True)
+            res.add(T("Concentration molaire"), molar)
+        else:
+            res.add(T("Concentration molaire"), molar, primary=True)
+            res.add(T("Concentration massique"), massic)
+        res.add(T("Données"), [_q(M, r"\mathrm{g/mol}", "g/mol", caption=T("masse molaire de %(f)s", f=f)),
+                               _q(n, r"\mathrm{mol}", "mol", caption=T("quantité de matière"))])
+        return True
+    return False
+
+
+# ================================================================== round 9: everyday phrasings, BMI, clock time, sharing
+
+_CLOCK = r"(\d{1,2})\s*(?:h|:|heures?)\s*(\d{2})?(?:\s*(?:min(?:utes?)?)?)?"
+_DUR = r"(?:(\d+)\s*(?:h|heures?|hours?|hrs?)\s*(?:(\d+)\s*(?:min(?:utes?)?)?)?|(\d+)\s*(?:min(?:utes?)?|minutes?))"
+_CLOCK_EN = r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?"
+
+
+def _dur_minutes(m, i):
+    h, mi, only = m.group(i), m.group(i + 1), m.group(i + 2)
+    if only:
+        return int(only)
+    return int(h or 0) * 60 + int(mi or 0)
+
+
+def handle_everyday_r9(q, res):
+    low = q.lower().replace("’", "'").strip()
+    # « prix après une remise de 20 % sur 45 € », « price after a 20% discount on $45 »
+    m = re.match(r"^(?:quel\s+est\s+|what\s+is\s+)?(?:le\s+|the\s+)?(?:nouveau\s+|new\s+|final\s+)?(?:prix|price|montant|amount)\s+(?:final\s+|sold[eé]\s+)?"
+                 r"(?:apr[eè]s|avec|after|with)\s+(?:une\s+|un\s+|a\s+|an\s+)?(.+)$", q, re.I)
+    if m and re.search(r"%|pour\s*cent|percent", m.group(1)):
+        if handle_percentages(m.group(1), res):
+            return True
+        if handle_everyday_extras(m.group(1), res):
+            return True
+    # « sales tax 8% on $250 », « TVA 20 % sur 100 € »
+    m = re.match(r"^(?:the\s+|la\s+)?(sales\s+tax|vat|tva|tax|taxe)\s+(?:of\s+|de\s+|à\s+|at\s+)?(-?\d+(?:[.,]\d+)?\s*%)\s+(on|sur|pour|for)\s+(.+)$", q, re.I)
+    if m:
+        return handle_everyday_extras(f"{m.group(2)} {m.group(1) if m.group(1).lower() != 'taxe' else 'tva'} on {m.group(4)}", res)
+    # « prix HT de 120 € TTC » (French standard rate when none is given)
+    m = re.match(r"^(?:le\s+)?prix\s+ht\s+(?:de|d'un\s+(?:article|produit)\s+(?:de|à))\s+(.+?)\s+ttc$", q, re.I)
+    if m and _amount(m.group(1)) is not None:
+        if handle_everyday_extras(f"prix HT de {m.group(1)} TTC à 20 %", res):
+            res.add(T("Remarque"), note(T("Taux de TVA non précisé : taux normal de 20 % (France).")))
+            return True
+    # rule of three in plain words: « 3 kg coûtent 7,5 €, combien coûtent 5 kg ? »
+    m = re.match(r"^(?:si\s+)?(\d+(?:\.\d+)?)\s*([^\d,;]*?)\s+(?:co[uû]tent|co[uû]te|valent|vaut|p[eè]sent|p[eè]se|font|fait|=)\s+"
+                 r"(\d+(?:\.\d+)?)\s*([^\d,;]*?)\s*[,;]\s*(?:alors\s+)?combien\s+(?:co[uû]tent|co[uû]te|valent|vaut|p[eè]sent|p[eè]se|font|fait|pour)\s+"
+                 r"(\d+(?:\.\d+)?)\s*([^\d,;?]*?)\s*$", q, re.I)
+    if m:
+        a, ua, b, ub, c, uc = (m.group(i) for i in range(1, 7))
+        return handle_everyday_extras(f"règle de trois {a} {ua} coûtent {b} {ub}, {c} {uc}".replace("  ", " "), res)
+    # BMI
+    m = re.match(r"^(?:l'\s*|the\s+|mon\s+|my\s+)?(?:imc|bmi|indice\s+de\s+masse\s+corporelle|body\s+mass\s+index)\s*(?:pour|de|for|of|with|avec|:)?\s*(.+)$",
+                 low)
+    if m:
+        rest = m.group(1)
+        mw = re.search(r"(\d+(?:\.\d+)?)\s*(kg|lbs?|livres|pounds)\b", rest)
+        mh = re.search(r"(\d+(?:\.\d+)?)\s*(m|cm)\b(?!\s*\d)", rest) or re.search(r"(\d)\s*m\s*(\d{2})\b", rest)
+        mft = re.search(r"(\d)\s*(?:ft|'|feet|foot)\s*(?:(\d{1,2})\s*(?:in|\"|inches?))?", rest)
+        if not mw or not (mh or mft):
+            raise ParseError(T("Donnez la masse et la taille, par ex. « IMC 70 kg 1,75 m »."))
+        w = sp.Rational(mw.group(1)) * (sp.Rational("0.45359237") if mw.group(2).startswith(("lb", "liv", "pou")) else 1)
+        if mft and not mh:
+            h = (int(mft.group(1)) * 12 + int(mft.group(2) or 0)) * sp.Rational("0.0254")
+            shown_h = mft.group(0).strip()
+        elif mh.re.pattern.startswith(r"(\d)\s*m"):
+            h = int(mh.group(1)) + sp.Rational(int(mh.group(2)), 100)
+            shown_h = mh.group(0)
+        else:
+            h = sp.Rational(mh.group(1)) / (100 if mh.group(2) == "cm" else 1)
+            shown_h = mh.group(0)
+        if h <= 0 or h > 3:
+            raise ParseError(T("Taille non plausible : donnez-la en mètres ou en centimètres."))
+        bmi = w / h ** 2
+        _interp_parts(res, T("indice de masse corporelle"), [(T("masse"), mw.group(0)), (T("taille"), shown_h)])
+        res.add(T("Formule"), item(latex=r"\mathrm{IMC} = \frac{m}{t^2}" if pick("fr", "en") == "fr" else r"\mathrm{BMI} = \frac{m}{h^2}",
+                                   text=pick("IMC = m / t²", "BMI = m / h²")))
+        lt, tt, _ = _sci(sp.Float(round(float(bmi), 1)), 4)
+        res.add(T("IMC"), item(latex=rf"{lt}\ \mathrm{{kg/m^2}}", text=f"{tt} kg/m²"), primary=True)
+        b = float(bmi)
+        cat = (T("maigreur") if b < 18.5 else T("corpulence normale") if b < 25 else T("surpoids") if b < 30 else
+               T("obésité modérée") if b < 35 else T("obésité sévère") if b < 40 else T("obésité morbide"))
+        lo, hi = sp.Rational(185, 10) * h ** 2, 25 * h ** 2
+        res.add(T("Catégorie (OMS)"), [note(cat),
+                                       item(latex=rf"{float(lo):.1f} - {float(hi):.1f}\ \mathrm{{kg}}", text=f"{float(lo):.1f} – {float(hi):.1f} kg",
+                                            caption=T("masses correspondant à un IMC de 18,5 à 25 pour cette taille"))])
+        res.add(T("Remarque"), note(T("Indicateur pour les adultes : il ne distingue pas la masse musculaire de la masse grasse.")))
+        return True
+    # clock time after a duration: « quelle heure sera-t-il 3 h 20 après 22 h 50 », « 22 h 50 + 3 h 20 heure »
+    m = (re.match(r"^(?:quelle\s+heure\s+(?:sera-t-il|sera\s+t\s*-?\s*il|il\s+sera|est-il)\s+)?(?:dans\s+)?" + _DUR +
+                  r"\s+(?:apr[eè]s|après)\s+" + _CLOCK + r"$", low)
+         or re.match(r"^(?:il\s+est\s+)?" + _CLOCK + r"\s*[,;]?\s*(?:quelle\s+heure\s+(?:sera-t-il|sera\s+t\s*-?\s*il|il\s+sera)\s+)?(?:dans|\+|plus)\s+" +
+                     _DUR + r"$", low))
+    if m and not re.search(r"il\s+est|quelle\s+heure|\bdans\b|apr[eè]s", low):
+        m = None          # « 3h20 + 2h55 » is a sum of durations
+    if m:
+        if low.startswith(("quelle", "dans")) or re.match(r"^\d+\s*(?:h|heures?|min)", low) and "après" in low or "apres" in low:
+            dur = _dur_minutes(m, 1)
+            start = int(m.group(4)) * 60 + int(m.group(5) or 0)
+        else:
+            start = int(m.group(1)) * 60 + int(m.group(2) or 0)
+            dur = _dur_minutes(m, 3)
+        return _clock_answer(res, start, dur, 1)
+    m = re.match(r"^(?:what\s+time\s+(?:will\s+it\s+be|is\s+it)\s+)?(?:in\s+)?" + _DUR + r"\s+(?:after|from)\s+" + _CLOCK_EN + r"$", low) \
+        or re.match(r"^(?:what\s+time\s+(?:will\s+it\s+be|is\s+it)\s+)?(?:in\s+)?" + _DUR + r"\s+(?:before)\s+" + _CLOCK_EN + r"$", low)
+    if m and (m.group(5) or m.group(6)):
+        hh = int(m.group(4)) % 12 + (12 if m.group(6) == "pm" else 0) if m.group(6) else int(m.group(4))
+        start = hh * 60 + int(m.group(5) or 0)
+        return _clock_answer(res, start, _dur_minutes(m, 1), -1 if " before " in low else 1)
+    m = re.match(r"^(?:quelle\s+heure\s+[eé]tait-il\s+)?(?:il\s+y\s+a\s+)?" + _DUR + r"\s+avant\s+" + _CLOCK + r"$", low)
+    if m:
+        return _clock_answer(res, int(m.group(4)) * 60 + int(m.group(5) or 0), _dur_minutes(m, 1), -1)
+    # proportional sharing: « partager 120 € en parts proportionnelles à 2, 3 et 5 »
+    m = (re.match(r"^(?:partager|r[eé]partir|diviser)\s+(.+?)\s+(?:en\s+parts\s+)?(?:proportionnel(?:le)?s?|proportionnellement)\s+(?:à|a|aux)\s+(.+)$", q, re.I)
+         or re.match(r"^(?:share|split|divide)\s+(.+?)\s+(?:in\s+the\s+)?(?:ratio|proportion(?:ally)?)\s+(?:of\s+|to\s+)?(.+)$", q, re.I)
+         or re.match(r"^(?:partager|r[eé]partir|share|split|divide)\s+(.+?)\s+(?:selon\s+(?:le\s+)?rapport|dans\s+le\s+rapport|in\s+the\s+ratio)\s+(.+)$", q, re.I))
+    if m:
+        total = _amount(m.group(1))
+        parts = [sp.Rational(v.replace(",", ".")) for v in re.findall(r"\d+(?:[.,]\d+)?", re.sub(r"(\d),\s(?=\d)", r"\1 ; ", m.group(2)))]
+        if total is None or len(parts) < 2:
+            return False
+        if any(p <= 0 for p in parts):
+            raise ParseError(T("Les parts doivent être positives."))
+        cur = re.search(r"€|\$|£|euros?|dollars?", m.group(1))
+        unit = cur.group(0) if cur else ""
+        S = sum(parts)
+        shown = f"{_money(total)} {unit}".rstrip()
+        res.interpretation(rf"\text{{{T('partage proportionnel')}}}\colon\; \text{{{shown}}},\ " + ":".join(tex(p) for p in parts),
+                           f"{T('partage proportionnel')}{pick(' : ', ': ')}{shown}, " + ":".join(_pct_num(p) for p in parts))
+        res.add(T("Parts"), [item(latex=rf"\frac{{{tex(p)}}}{{{tex(S)}}} \times {_money(total)} = {_money(total * p / S)}\ \text{{{unit}}}",
+                                  text=f"{_pct_num(p)}/{_pct_num(S)} × {_money(total)} = {_money(total * p / S)} {unit}".rstrip())
+                             for p in parts], primary=True)
+        res.add(T("Valeur d'une part"), item(latex=rf"\frac{{{_money(total)}}}{{{tex(S)}}} = {_money(total / S)}\ \text{{{unit}}}",
+                                             text=f"{_money(total)} / {_pct_num(S)} = {_money(total / S)} {unit}".rstrip()))
+        return True
+    # weighted mean « 12 coefficient 2 et 15 coefficient 3 »
+    m = re.match(r"^(?:la\s+)?(?:moyenne(?:\s+pond[eé]r[eé]e)?|weighted\s+(?:mean|average))\s+(?:de\s+|des\s+notes\s+|of\s+)?(.+)$", low)
+    if m and re.search(r"coef(?:ficient)?|poids|weight", m.group(1)):
+        pairs = re.findall(r"(\d+(?:\.\d+)?)\s*(?:\(\s*)?(?:coef(?:ficient)?s?\.?|poids|weights?|avec\s+un\s+poids\s+de|with\s+weight)\s*(?:de\s+|of\s+)?(\d+(?:\.\d+)?)\s*\)?",
+                           m.group(1))
+        if len(pairs) >= 2:
+            return handle_integer_functions("moyenne pondérée de " + ", ".join(a for a, _ in pairs) + " avec coefficients "
+                                            + ", ".join(b for _, b in pairs), res)
+    return False
+
+
+def _clock_answer(res, start, dur, sign):
+    if start >= 24 * 60:
+        raise ParseError(T("Heure non valide."))
+    end = start + sign * dur
+    days, minute = divmod(end, 24 * 60)
+
+    def hm(t):
+        return pick(f"{t // 60} h {t % 60:02d}", f"{t // 60}:{t % 60:02d}")
+
+    def dur_t(t):
+        return pick(f"{t // 60} h {t % 60:02d}", f"{t // 60} h {t % 60:02d} min") if t >= 60 else f"{t} min"
+
+    op = "+" if sign > 0 else "−"
+    res.interpretation(rf"\text{{{hm(start)} {op} {dur_t(dur)}}}", f"{hm(start)} {op} {dur_t(dur)}")
+    shift = "" if days == 0 else (T("le lendemain") if days == 1 else T("la veille") if days == -1 else
+                                  T("%(n)s jours plus tard", n=days) if days > 0 else T("%(n)s jours plus tôt", n=-days))
+    res.add(T("Heure"), item(latex=rf"\text{{{hm(minute)}}}" + (rf"\ \text{{({shift})}}" if shift else ""),
+                             text=hm(minute) + (f" ({shift})" if shift else "")), primary=True)
+    if pick("fr", "en") == "en":
+        h12 = minute // 60 % 12 or 12
+        res.add(T("Format 12 heures"), item(latex=rf"\text{{{h12}:{minute % 60:02d} {'AM' if minute < 720 else 'PM'}}}",
+                                            text=f"{h12}:{minute % 60:02d} {'AM' if minute < 720 else 'PM'}"))
+    tot = f"{'−' if end < 0 else ''}{abs(end) // 60} h {abs(end) % 60:02d}"
+    calc = f"{hm(start)} {op} {dur_t(dur)} = {tot}" + (f" → {hm(minute)}" if days else "")
+    res.add(T("Calcul"), item(latex=rf"\text{{{calc}}}", text=calc))
+    return True
+
+
+# ================================================================== round 9: phrasings routed to existing tools, small additions
+
+_FR_UNITS = {"zéro": 0, "zero": 0, "un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7, "huit": 8,
+             "neuf": 9, "dix": 10, "onze": 11, "douze": 12, "treize": 13, "quatorze": 14, "quinze": 15, "seize": 16, "vingt": 20,
+             "vingts": 20, "trente": 30, "quarante": 40, "cinquante": 50, "soixante": 60}
+_EN_UNITS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+             "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
+             "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70,
+             "eighty": 80, "ninety": 90}
+_SCALES = {"cent": 100, "cents": 100, "hundred": 100, "mille": 1000, "thousand": 1000, "million": 10**6, "millions": 10**6,
+           "milliard": 10**9, "milliards": 10**9, "billion": 10**9}
+_NUMBER_WORD = r"(?:" + "|".join(sorted({*_FR_UNITS, *_EN_UNITS, *_SCALES, "et", "and"}, key=len, reverse=True)) + r")"
+_OPS = [(r"multipli[eé]e?s?\s+par|multiplied\s+by|fois|times", "*"), (r"divis[eé]e?s?\s+par|divided\s+by", "/"),
+        (r"plus", "+"), (r"moins|minus", "-"), (r"au\s+carr[eé]|squared", "^2"), (r"au\s+cube|cubed", "^3")]
+
+
+def _words_to_int(words):
+    """« cent vingt-trois » -> 123, « quatre-vingt-dix-sept » -> 97, « two thousand twenty six » -> 2026 (None if not a number)."""
+    toks = [t for t in re.split(r"[\s-]+", words.lower().strip()) if t]
+    if not toks or all(t in ("et", "and") for t in toks):
+        return None
+    total = current = 0
+    prev = None
+    for t in toks:
+        if t in ("et", "and"):
+            prev = t
+            continue
+        if t in ("vingt", "vingts") and prev == "quatre":
+            current += 76
+        elif t in _FR_UNITS or t in _EN_UNITS:
+            current += _FR_UNITS.get(t, _EN_UNITS.get(t))
+        elif t in ("cent", "cents", "hundred"):
+            current = (current or 1) * 100
+        elif t in _SCALES:
+            total += (current or 1) * _SCALES[t]
+            current = 0
+        else:
+            return None
+        prev = t
+    return total + current
+
+
+def _words_expression(q):
+    """« cent vingt-trois plus quarante-cinq » -> '123 + 45', or None when the query is not only number words and operators."""
+    low = re.sub(r"^(?:combien\s+(?:font|fait)|calcule[rz]?|how\s+much\s+is|what\s+is|what's)\s+", "", q.lower().strip())
+    low = re.sub(r"\s*(?:=\s*)?\??$", "", low)
+    ops = "|".join(f"(?:{p})" for p, _ in _OPS)
+    parts = re.split(rf"\s+({ops})(?=\s|$)", low)
+    out, words_seen = [], False
+    for i, part in enumerate(parts):
+        part = part.strip()
+        if not part:
+            continue
+        if i % 2 == 1:
+            out.append(next(sym for p, sym in _OPS if re.fullmatch(p, part)))
+            continue
+        if re.fullmatch(r"-?\d+(?:\.\d+)?", part):
+            out.append(part)
+            continue
+        if not re.fullmatch(rf"{_NUMBER_WORD}(?:[\s-]+{_NUMBER_WORD})*", part):
+            return None
+        v = _words_to_int(part)
+        if v is None:
+            return None
+        out.append(str(v))
+        words_seen = True
+    if not words_seen or not out:
+        return None
+    return " ".join(out).replace(" ^", "^")
+
+
+def _dispatch(q2, res, skip, fall_through=False):
+    """Answer the rewritten query q2 with the other handlers. With fall_through, a failure leaves res as it was and
+    returns False, so that the original query goes on to the handlers after ``skip``."""
+    n, volatile = len(res.pods), res.volatile
+    try:
+        for handler in HANDLERS:
+            if handler is skip:
+                continue
+            if handler(q2, res):
+                return True
+    except ParseError:
+        if not fall_through:
+            raise
+    del res.pods[n:]
+    res.volatile = volatile
+    return False
+
+
+_INVERSE_UNKNOWN = [("a", r"c[oô]t[eé]|side(?:\s+length)?|ar[eê]te|edge"), ("r", r"rayon|radius"), ("d", r"diam[eè]tre|diameter"),
+                    ("h", r"hauteur|height")]
+_INVERSE_KNOWN = [("area", r"aire|surface|superficie|area|surface\s+area"), ("perimeter", r"p[eé]rim[eè]tre|circonf[eé]rence|perimeter|circumference"),
+                  ("volume", r"volume"), ("diagonal", r"diagonale|diagonal")]
+_CARD_RANKS = {r"as|aces?": ("as", "aces", 4, 4), r"rois?|kings?": ("rois", "kings", 4, 4), r"dames?|reines?|queens?": ("dames", "queens", 4, 4),
+               r"valets?|jacks?": ("valets", "jacks", 4, 4), r"c(?:œ|oe)urs?|hearts?": ("cœurs", "hearts", 13, 8),
+               r"piques?|spades?": ("piques", "spades", 13, 8), r"carreaux?|diamonds?": ("carreaux", "diamonds", 13, 8),
+               r"tr[eè]fles?|clubs?": ("trèfles", "clubs", 13, 8), r"figures?|face\s+cards?|t[eê]tes?": ("figures", "face cards", 12, 12),
+               r"cartes?\s+rouges?|red\s+cards?|rouges?|reds?": ("cartes rouges", "red cards", 26, 16),
+               r"cartes?\s+noires?|black\s+cards?|noires?|blacks?": ("cartes noires", "black cards", 26, 16)}
+
+
+_EMPTY_COMMANDS = {
+    r"d[eé]riv[eé]e|d[eé]river|derivative|differentiate": ("dérivée de x^2 sin(x)", "derivative of x^2 sin(x)"),
+    r"int[eé]grale|int[eé]grer|integral|integrate|primitive|antiderivative": ("intégrale de x e^x", "integral of x e^x"),
+    r"limite|limit": ("limite de sin(x)/x en 0", "limit of sin(x)/x as x -> 0"),
+    r"r[eé]soudre|solve": ("résoudre x^2 - 5x + 6 = 0", "solve x^2 - 5x + 6 = 0"),
+    r"factoriser|factor(?:ise|ize)?": ("factoriser x^2 - 4", "factor x^2 - 4"),
+    r"d[eé]velopper|expand": ("développer (x + 1)^3", "expand (x + 1)^3"),
+    r"simplifier|simplify": ("simplifier (x^2 - 1)/(x - 1)", "simplify (x^2 - 1)/(x - 1)"),
+    r"tracer|plot|graph": ("tracer sin(x)", "plot sin(x)"),
+}
+
+
+def handle_r9_misc(q, res):
+    low = q.lower().replace("’", "'").strip()
+    for pat, (fr, en) in _EMPTY_COMMANDS.items():
+        m = re.fullmatch(rf"(?:la\s+|le\s+|l'\s*|the\s+)?({pat})(?:\s+(?:de|du|des|d'|of|for))?\s*:?", low)
+        if m:
+            raise ParseError(T("Il manque l'expression après « %(c)s » : par exemple « %(e)s ».", c=m.group(1), e=pick(fr, en)))
+    # « le triangle 5, 12, 13 est-il rectangle », « is a 5, 12, 13 triangle right-angled »
+    m = (re.match(r"^(?:le\s+)?triangle\s+(?:de\s+c[oô]t[eé]s\s+|dont\s+les\s+c[oô]t[eé]s\s+(?:sont|mesurent)\s+)?" + _NUMS3 +
+                  r"\s+(?:est[- ]il|est)\s+(?:un\s+triangle\s+)?rectangle$", low)
+         or re.match(r"^(?:is\s+)?(?:a\s+|the\s+)?(?:triangle\s+(?:with\s+sides\s+)?)?" + _NUMS3 + r"(?:\s+triangle)?\s+(?:is\s+)?(?:a\s+)?"
+                     r"right(?:[- ]angled)?(?:\s+triangle)?$", low)
+         or re.match(r"^(?:is\s+)?(?:a\s+|the\s+)?triangle\s+(?:with\s+sides\s+)?" + _NUMS3 + r"\s+(?:a\s+)?right(?:[- ]angled)?(?:\s+triangle)?$", low))
+    if m:
+        a, b, c = sorted(sp.Rational(m.group(k)) for k in (1, 2, 3))
+        if a + b <= c:
+            raise ParseError(T("Ces longueurs ne forment pas un triangle (inégalité triangulaire)."))
+        res.interpretation(rf"\text{{{T('triangle de côtés')}}}\ {tex(a)},\ {tex(b)},\ {tex(c)}", f"{T('triangle de côtés')} {a}, {b}, {c}")
+        lhs, rhs = a ** 2 + b ** 2, c ** 2
+        rel = "=" if lhs == rhs else r"\neq"
+        res.add(T("Réponse"), note(T("Oui : le triangle est rectangle (réciproque du théorème de Pythagore).") if lhs == rhs else
+                                   T("Non : le triangle n'est pas rectangle.")), primary=True)
+        res.add(T("Vérification"), item(latex=rf"{tex(a)}^2 + {tex(b)}^2 = {tex(lhs)}\ {rel}\ {tex(rhs)} = {tex(c)}^2",
+                                        text=f"{a}² + {b}² = {lhs} {'=' if lhs == rhs else '≠'} {rhs} = {c}²"))
+        if lhs != rhs:
+            res.add(T("Nature"), note(T("Acutangle : tous les angles sont aigus.") if lhs > rhs else T("Obtusangle : un angle est obtus.")))
+        return True
+    # inverse problems: « côté d'un carré d'aire 50 », « radius of a circle with area 10 »
+    for unk, upat in _INVERSE_UNKNOWN:
+        m = re.match(rf"^(?:quel(?:le)?\s+est\s+|what\s+is\s+|find\s+)?(?:le\s+|la\s+|l'\s*|the\s+)?(?:{upat})\s+(?:d'\s*|de\s+|du\s+|of\s+)"
+                     rf"(?:une?\s+|la\s+|le\s+|l'\s*|an?\s+|the\s+)?(?P<shape>.+?)\s+(?:d'\s*|de\s+|dont\s+l'\s*|dont\s+la\s+|dont\s+le\s+|with\s+(?:an?\s+)?|"
+                     rf"of\s+|having\s+(?:an?\s+)?)(?P<known>{'|'.join(p for _, p in _INVERSE_KNOWN)})\s*(?:est\s+|is\s+|de\s+|of\s+|=|:)?\s*"
+                     rf"(?:[eé]gale?\s+[aà]\s+)?(?P<v>{_NUM_RE})\s*(?P<unit>[a-zµ]+[²³23]?)?$", low)
+        if not m:
+            continue
+        shape = next((s_ for s_ in _SHAPE_ORDER if re.fullmatch(rf"(?:{_SHAPES[s_][0]})", m.group("shape").strip())), None)
+        known = next(k for k, p in _INVERSE_KNOWN if re.fullmatch(p, m.group("known")))
+        if not shape:
+            return False
+        _, names, formulas = _SHAPES[shape]
+        target = "r" if unk == "d" else unk
+        if known not in formulas or names != [target]:
+            return False
+        value = parse_math(m.group("v").replace(",", "."))
+        sym = _SYMBOL_OF[target]
+        sols = [s_ for s_ in sp.solve(sp.Eq(formulas[known], value), sym) if s_.is_positive]
+        if not sols:
+            raise ParseError(T("Aucune dimension positive ne correspond."))
+        sol = sp.nsimplify(sols[0]) * (2 if unk == "d" else 1)
+        unit = m.group("unit") or ""
+        lu = re.sub(r"[²³23]$", "", unit)
+        label = {"a": T("Côté"), "r": T("Rayon"), "d": T("Diamètre"), "h": T("Hauteur")}[unk]
+        qlabel, qsym = _QUANTITY_LABELS[known]
+        res.interpretation(rf"\text{{{label} ({m.group('shape').strip()}, {qlabel().lower()} = {m.group('v')}{(' ' + unit) if unit else ''})}}",
+                           f"{label} ({m.group('shape').strip()}, {qlabel().lower()} = {m.group('v')}{(' ' + unit) if unit else ''})")
+        res.add(T("Formule"), item(latex=f"{qsym} = {tex(formulas[known])}", text=f"{qsym} = {txt(formulas[known])}"))
+        approx = "" if sol.is_Rational else f" ≈ {_sci(sp.N(sol, 15))[1]}"
+        res.add(label, item(latex=rf"{'d' if unk == 'd' else tex(sym)} = {tex(sol)}" + (rf" \approx {_sci(sp.N(sol, 15))[0]}" if approx else "")
+                            + (rf"\ \text{{{lu}}}" if lu else ""),
+                            text=f"{'d' if unk == 'd' else sym} = {txt(sol)}{approx}" + (f" {lu}" if lu else "")), primary=True)
+        return True
+    # pyramid, cone, prism or cylinder from the area of the base: « volume d'une pyramide de base 9 m² et hauteur 4 m »
+    m = re.match(r"^(?:le\s+|the\s+)?volume\s+(?:d'\s*une?\s+|du\s+|de\s+la\s+|of\s+an?\s+)?(?P<s>pyramide|c[oô]ne|prisme|cylindre|pyramid|cone|prism|cylinder)"
+                 r"\s+(?:de\s+|d'\s*|with\s+(?:a\s+)?|dont\s+la\s+)?(?:base|aire\s+de\s+(?:la\s+)?base|base\s+area|surface\s+de\s+base)\s*(?:de\s+|of\s+|=|:)?\s*"
+                 rf"(?P<B>{_NUM_RE})\s*(?P<bu>[a-z]+(?:²|\^2|2))?\s*(?:,|et|and)?\s*(?:de\s+|d'\s*|a\s+|an\s+)?(?:hauteur|height)\s*(?:de\s+|of\s+|=|:)?\s*"
+                 rf"(?P<h>{_NUM_RE})\s*(?P<hu>[a-z]+)?$", low)
+    if m:
+        B, h = parse_math(m.group("B").replace(",", ".")), parse_math(m.group("h").replace(",", "."))
+        third = m.group("s").startswith(("pyram", "c"))
+        V = B * h / 3 if third else B * h
+        unit = m.group("hu") or ""
+        res.interpretation(rf"\text{{{T('Volume')} ({m.group('s')}, {T('base')} {m.group('B')}{' ' + m.group('bu') if m.group('bu') else ''}, "
+                           rf"{T('hauteur')} {m.group('h')}{' ' + unit if unit else ''})}}",
+                           f"{T('Volume')} ({m.group('s')}, {T('base')} {m.group('B')}{' ' + m.group('bu') if m.group('bu') else ''}, "
+                           f"{T('hauteur')} {m.group('h')}{' ' + unit if unit else ''})")
+        res.add(T("Formule"), item(latex=r"V = \frac{\mathcal{B}\, h}{3}" if third else r"V = \mathcal{B}\, h",
+                                   text="V = B h / 3" if third else "V = B h"))
+        res.add(T("Volume"), item(latex=rf"V = {tex(V)}" + (rf"\ \mathrm{{{unit}^3}}" if unit else ""),
+                                  text=f"V = {txt(V)}" + (f" {unit}³" if unit else "")), primary=True)
+        return True
+    # range of a function on an interval: « image de [0, 2] par x^2 - 1 », « range of x^2 - 1 on [0, 2] »
+    m = (re.match(r"^(?:l'\s*)?(?:ensemble\s+)?image\s+de\s+(?P<I>[\[\]][^\]\[]+[\[\]])\s+par\s+(?:la\s+fonction\s+)?(?:f\s*:\s*x\s*(?:->|↦|→)\s*)?(?P<f>.+)$", low)
+         or re.match(r"^(?:l'\s*)?(?:ensemble\s+)?image\s+de\s+(?:la\s+fonction\s+)?(?P<f>.+?)\s+sur\s+(?P<I>[\[\]][^\]\[]+[\[\]])$", low)
+         or re.match(r"^(?:the\s+)?range\s+of\s+(?:the\s+function\s+)?(?P<f>.+?)\s+(?:on|over|for\s+x\s+in)\s+(?P<I>[\[\]][^\]\[]+[\[\]])$", low))
+    if m:
+        mi = re.fullmatch(r"([\[\]])\s*([^,;]+?)\s*[,;]\s*([^,;]+?)\s*([\[\]])", m.group("I").strip())
+        if not mi:
+            return False
+        a, b = parse_math(mi.group(2)), parse_math(mi.group(3))
+        text = _function_text(m.group("f"))
+        f = parse_math(text)
+        if not isinstance(f, sp.Expr) or len(f.free_symbols) != 1:
+            raise ParseError(T("Une fonction d'une variable est attendue."))
+        x = next(iter(f.free_symbols))
+        I = sp.Interval(a, b, left_open=mi.group(1) == "]", right_open=mi.group(4) == "[")
+        res.interpretation(rf"f({tex(x)}) = {tex(parse_display(text))},\quad {tex(x)} \in {sp.latex(I)}",
+                           f"f({x}) = {text}, {x} ∈ {_set_text(I)}")
+        res.pod(T("Image"), lambda: _set_items(sp.calculus.util.function_range(f, x, I), Symbol("y")), budget=8, primary=True)
+        res.pod(T("Tracé"), lambda: plotting.line_plot(x, [(tex(parse_display(text)), f)], xrange=(float(a), float(b))), budget=4)
+        return True
+    # sign of a function: « where is x^3 - x positive », « quand x^2 - 4 est-elle négative »
+    m = (re.match(r"^(?:where|when|for\s+which\s+x)\s+is\s+(?P<f>.+?)\s+(?P<s>positive|negative|non-?negative|non-?positive|zero)$", low)
+         or re.match(r"^(?:o[uù]|quand|pour\s+quel(?:le)?s\s+valeurs\s+de\s+x)\s+(?:la\s+fonction\s+)?(?P<f>.+?)\s+est[- ](?:il|elle)\s+"
+                     r"(?:strictement\s+)?(?P<s>positi(?:f|ve)|n[eé]gati(?:f|ve)|nulle?)$", low))
+    if m:
+        s_ = m.group("s")
+        rel = (">" if s_.startswith("posit") else "<" if s_.startswith(("negat", "négat", "negat")) else ">=" if s_.startswith("non-neg") or
+               s_.startswith("nonneg") else "<=" if s_.startswith(("non-pos", "nonpos")) else "=")
+        if s_.startswith("n") and s_[1:3] in ("ég", "eg"):
+            rel = "<"
+        return _dispatch(f"{_function_text(m.group('f'))} {rel} 0", res, handle_r9_misc)
+    # numbers in words: « cent vingt-trois plus quarante-cinq »
+    expr = _words_expression(q)
+    if expr:
+        return _dispatch(expr, res, handle_r9_misc)
+    m = re.match(r"^(?P<w>.+?)\s+(?:en\s+chiffres|in\s+(?:digits|figures|numbers))$", low)
+    if m and re.fullmatch(rf"{_NUMBER_WORD}(?:[\s-]+{_NUMBER_WORD})*", m.group("w")):
+        v = _words_to_int(m.group("w"))
+        if v is not None:
+            res.interpretation(rf"\text{{{m.group('w')}}}", m.group("w"))
+            res.add(T("En chiffres"), item(sp.Integer(v)), primary=True)
+            return True
+    # cards: « tirer 2 as dans un jeu de 52 cartes », « probability of drawing 2 aces »
+    m = re.match(r"^(?:(?:la\s+)?probabilit[eé]\s+de\s+|(?:the\s+)?probability\s+of\s+)?(?:tirer|piocher|obtenir|avoir|drawing|getting|draw)\s+"
+                 r"(?P<k>\d+|deux|trois|quatre|un|une|two|three|four|one|an?)\s+(?P<what>[a-zœéèêû ]+?)"
+                 r"(?:\s+(?:en\s+(?:tirant|piochant)|(?:when\s+)?drawing|in|parmi|sur|out\s+of|from)\s+(?P<n>\d+|deux|trois|quatre|cinq|two|three|four|five)\s+cartes?|"
+                 r"\s+(?:in|from|out\s+of)\s+(?P<n2>\d+)\s+(?:cards?|draws?))?"
+                 r"(?:\s+(?:dans|d'|from|in|with)\s*(?:un|une|le|a|the)?\s*(?:jeu|paquet|deck)\s+(?:de\s+|of\s+)?(?P<N>52|32|54)\s*(?:cartes|cards)?|"
+                 r"\s+(?:from|in)\s+(?:a\s+)?(?P<N2>52|32)[- ]card\s+deck|\s+(?:from|in|dans)\s+(?:a|un)\s+(?:deck|jeu)(?:\s+of\s+cards)?)?$", low)
+    if m:
+        words = {"un": 1, "une": 1, "one": 1, "a": 1, "an": 1, "deux": 2, "two": 2, "trois": 3, "three": 3, "quatre": 4, "four": 4, "cinq": 5, "five": 5}
+        k = int(m.group("k")) if m.group("k").isdigit() else words[m.group("k")]
+        nraw = m.group("n") or m.group("n2")
+        n = (int(nraw) if nraw.isdigit() else words[nraw]) if nraw else k
+        N = int(m.group("N") or m.group("N2") or 52)
+        what = m.group("what").strip()
+        found = next((v for p, v in _CARD_RANKS.items() if re.fullmatch(rf"(?:{p})", what)), None)
+        if not found:
+            return False
+        fr, en, K52, K32 = found
+        if k == 1 and n == 1 and not (m.group("N") or m.group("N2")):
+            return False          # a single card: the card handler further down
+        K = K52 if N in (52, 54) else K32
+        if k > n or n > N or k > K:
+            raise ParseError(T("Tirage impossible avec ce jeu."))
+        P = sp.binomial(K, k) * sp.binomial(N - K, n - k) / sp.binomial(N, n)
+        plural = pick(fr, en)
+        label = plural if k != 1 else " ".join(w if w == "as" else "ace" if w == "aces" else re.sub(r"(?<=[a-zœèé])[sx]$", "", w)
+                                                for w in plural.split())
+        cards = T("%(n)s carte parmi %(N)s", n=n, N=N) if n == 1 else T("%(n)s cartes parmi %(N)s", n=n, N=N)
+        res.interpretation(rf"\text{{{T('tirage sans remise')}{pick(' : ', ': ')}{k} {label}, {cards}}}",
+                           f"{T('tirage sans remise')}{pick(' : ', ': ')}{k} {label}, {cards}")
+        res.add(T("Probabilité"), [item(latex=rf"P = \frac{{\binom{{{K}}}{{{k}}} \binom{{{N - K}}}{{{n - k}}}}}{{\binom{{{N}}}{{{n}}}}} = {tex(P)}"
+                                           + (rf" \approx {_sci(sp.N(P, 15))[0]}" if P not in (0, 1) else ""),
+                                           text=f"P = C({K},{k}) C({N - K},{n - k}) / C({N},{n}) = {txt(P)}"
+                                           + (f" ≈ {_sci(sp.N(P, 15))[1]}" if P not in (0, 1) else "")),
+                                      item(latex=rf"{_sci(sp.N(100 * P, 15))[0]}\,\%", text=f"{_sci(sp.N(100 * P, 15))[1]} %")], primary=True)
+        res.add(T("Loi hypergéométrique"), note(T("%(K)s %(w)s dans un jeu de %(N)s cartes ; probabilité d'en obtenir exactement %(k)s "
+                                                    "en tirant %(n)s cartes sans remise.", K=K, w=plural, N=N, n=n, k=k)))
+        if n > k or k > 1:
+            atl = 1 - sp.binomial(N - K, n) / sp.binomial(N, n)
+            res.add(T("Au moins un"), item(latex=rf"1 - \frac{{\binom{{{N - K}}}{{{n}}}}}{{\binom{{{N}}}{{{n}}}}} = {tex(atl)} \approx {_sci(sp.N(atl, 15))[0]}",
+                                           text=f"{txt(atl)} ≈ {_sci(sp.N(atl, 15))[1]}"))
+        return True
+    # lists ending with « et » / « and »: « moyenne de 12, 15, 9 et 20 »
+    m = re.match(r"^(?P<head>.+?\b(?:de|des|du|of)\s+)(?P<list>-?\d+(?:\.\d+)?(?:\s*[,;]\s*-?\d+(?:\.\d+)?)+)\s+(?:et|and)\s+(?P<last>-?\d+(?:\.\d+)?)$", q, re.I)
+    if m:
+        return _dispatch(f"{m.group('head')}{m.group('list')}, {m.group('last')}", res, handle_r9_misc, fall_through=True)
+    return False
+
+
+def handle_number_property(q, res):
+    """« 15 est-il un nombre triangulaire ? », « is 28 a perfect number »: late, after the richer number tools."""
+    low = q.lower().replace("’", "'").strip()
+    m = (re.match(r"^(?P<n>\d+)\s+est[- ]il\s+(?:un\s+)?(?:nombre\s+)?(?P<k>triangulaire|carr[eé](?:\s+parfait)?|cube(?:\s+parfait)?|parfait|"
+                  r"de\s+fibonacci|pair|impair|premier|pentagonal|hexagonal)$", low)
+         or re.match(r"^is\s+(?P<n>\d+)\s+(?:a\s+|an\s+)?(?P<k>triangular|(?:perfect\s+)?square|(?:perfect\s+)?cube|perfect|fibonacci|even|odd|"
+                     r"prime|pentagonal|hexagonal)(?:\s+number)?$", low))
+    if m:
+        n, k = int(m.group("n")), m.group("k")
+        if n > 10**15:
+            return False
+        def tri(n_):
+            t = (math.isqrt(8 * n_ + 1) - 1) // 2
+            return t if t * (t + 1) // 2 == n_ else None
+        if re.match(r"triang", k):
+            t = tri(n)
+            ok, why = t is not None, (f"{n} = T{t} = 1 + 2 + … + {t} = {t}×{t + 1}/2" if t else
+                                      T("8n + 1 = %(v)s n'est pas un carré parfait.", v=8 * n + 1))
+            name = T("nombre triangulaire")
+        elif re.match(r"(?:perfect\s+)?square|carr", k):
+            r_ = math.isqrt(n)
+            ok, why, name = r_ * r_ == n, f"{n} = {r_}²" if r_ * r_ == n else f"{r_}² = {r_ * r_} < {n} < {(r_ + 1) ** 2} = {r_ + 1}²", T("carré parfait")
+        elif re.match(r"(?:perfect\s+)?cube|cube", k):
+            r_ = round(n ** (1 / 3))
+            r_ = next((c for c in (r_ - 1, r_, r_ + 1) if c >= 0 and c ** 3 == n), None)
+            ok, why, name = r_ is not None, f"{n} = {r_}³" if r_ is not None else T("%(n)s n'est la puissance troisième d'aucun entier.", n=n), T("cube parfait")
+        elif re.match(r"parfait|perfect", k):
+            sd = sum(sp.divisors(n)) - n if n > 0 else 0
+            ok, why, name = sd == n, T("somme des diviseurs propres : %(s)s", s=sd), T("nombre parfait")
+        elif re.match(r"(?:de\s+)?fibonacci", k):
+            ok = any(math.isqrt(5 * n * n + e) ** 2 == 5 * n * n + e for e in (4, -4) if 5 * n * n + e >= 0)
+            why, name = T("5n² + 4 ou 5n² − 4 est un carré parfait.") if ok else T("Ni 5n² + 4 ni 5n² − 4 n'est un carré parfait."), T("nombre de Fibonacci")
+        elif re.match(r"pentag", k):
+            t = (1 + math.isqrt(1 + 24 * n)) // 6
+            ok = math.isqrt(1 + 24 * n) ** 2 == 1 + 24 * n and (1 + math.isqrt(1 + 24 * n)) % 6 == 0
+            why, name = (f"{n} = P{t} = {t}(3×{t} − 1)/2" if ok else T("Pas de la forme k(3k − 1)/2.")), T("nombre pentagonal")
+        elif re.match(r"hexag", k):
+            t = (1 + math.isqrt(1 + 8 * n)) // 4
+            ok = math.isqrt(1 + 8 * n) ** 2 == 1 + 8 * n and (1 + math.isqrt(1 + 8 * n)) % 4 == 0
+            why, name = (f"{n} = H{t} = {t}(2×{t} − 1)" if ok else T("Pas de la forme k(2k − 1).")), T("nombre hexagonal")
+        elif re.match(r"pair|even", k) and not k.startswith("im"):
+            ok, why, name = n % 2 == 0, f"{n} = 2 × {n // 2}" + ("" if n % 2 == 0 else " + 1"), T("nombre pair")
+        elif re.match(r"impair|odd", k):
+            ok, why, name = n % 2 == 1, f"{n} = 2 × {n // 2}" + (" + 1" if n % 2 else ""), T("nombre impair")
+        else:
+            ok = sp.isprime(n)
+            why = T("aucun diviseur autre que 1 et lui-même") if ok else " × ".join(f"{p}^{e}" if e > 1 else str(p) for p, e in sp.factorint(n).items()) if n > 1 else T("1 n'est pas premier par convention.")
+            name = T("nombre premier")
+        res.interpretation(rf"\text{{{n} : {name} ?}}", f"{n} : {name} ?")
+        res.add(T("Réponse"), note(T("Oui, %(n)s est un %(k)s.", n=n, k=name) if ok else T("Non, %(n)s n'est pas un %(k)s.", n=n, k=name)),
+                primary=True)
+        res.add(T("Justification"), note(why))
         return True
     return False
 
@@ -9821,9 +11259,9 @@ def handle_stats_extras(q, res):
     suits = {"coeur": "h", "cœur": "h", "heart": "h", "hearts": "h", "pique": "s", "spade": "s", "spades": "s",
              "carreau": "d", "diamond": "d", "diamonds": "d", "trefle": "c", "trèfle": "c", "club": "c", "clubs": "c"}
     m = re.search(r"(?:probabilit[eé]|probability|chances?)\s+(?:de\s+tirer|d'obtenir|de\s+piocher|of\s+(?:drawing|getting|picking)|"
-                  r"to\s+draw)\s+(?:un|une|le|la|an?|the)\s+(as|aces?|roi|kings?|dame|reine|queens?|valet|jacks?|c[oœ]ur|hearts?|pique|"
+                  r"to\s+draw)\s+(?:un|une|le|la|an?|the)\s+(as|aces?|roi|kings?|dame|reine|queens?|valet|jacks?|c(?:oe|œ|o)ur|hearts?|pique|"
                   r"spades?|carreau|diamonds?|tr[eè]fle|clubs?|figure|face\s+card|carte\s+rouge|red\s+card|carte\s+noire|black\s+card)"
-                  r"(?:\s+(?:de|of)\s+(c[oœ]ur|hearts?|pique|spades?|carreau|diamonds?|tr[eè]fle|clubs?))?"
+                  r"(?:\s+(?:de|of)\s+(c(?:oe|œ|o)ur|hearts?|pique|spades?|carreau|diamonds?|tr[eè]fle|clubs?))?"
                   r"(?:.*?(52|32|54)\s+(?:cartes|cards))?", low)
     if m:
         deck = int(m.group(3) or 52)
@@ -13569,11 +15007,16 @@ HANDLERS = [
     handle_number_theory_extras,
     handle_counting_extras,
     handle_statistics_more,
+    handle_everyday_r9,
+    handle_r9_misc,
     handle_everyday_more,
     handle_everyday_extras,
     handle_probability_extras,
     handle_math_constant,
     handle_physics,
+    handle_physics_more,
+    handle_element,
+    handle_solutions,
     handle_constant,
     handle_chemistry,
     handle_roman_input,
@@ -13672,6 +15115,7 @@ HANDLERS = [
     handle_transform,
     handle_solve,
     handle_units,
+    handle_number_property,
     handle_place_card,
     handle_generic,
 ]

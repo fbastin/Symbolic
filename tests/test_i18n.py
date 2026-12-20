@@ -207,6 +207,26 @@ QUERIES = [
     "world population", "distance from London to Sydney step by step", "largest cities in Japan", "most populous countries",
     "10 richest countries", "where is Timbuktu?", "GDP per capita of Germany", "GDP of Japan in 2020",
     "fertility rate in Niger", "CO2 emissions per capita of China", "urbanization rate in Japan", "Japan", "city of Osaka",
+    # round 9: physics and chemistry formulas, everyday phrasings, geometry and numbers in words, dates, continents
+    "gravitational force between the Earth and the Moon", "escape velocity of the Moon", "work done by a force of 10 N over 3 m",
+    "power of 1000 J in 10 s", "pressure of 50 N on 2 m²", "density of 200 g in 50 cm³", "acceleration from 0 to 100 km/h in 8 s",
+    "resistors 4 ohms and 6 ohms in parallel", "range of a projectile launched at 30 m/s at 30 degrees",
+    "Snell's law n1 = 1, n2 = 1.5, angle 30°", "Snell's law n1 = 1.5, n2 = 1, angle 60°",
+    "lens of focal length 10 cm, object at 30 cm", "orbital period of a satellite at 400 km altitude",
+    "Coulomb force between 1 µC and -2 µC at 10 cm", "what fraction of carbon 14 remains after 1000 years",
+    "buoyant force on 2 L in water", "electric power at 230 V and 2 A", "energy used by a 2 kW heater for 3 hours",
+    "wavelength of a 2 eV photon", "frequency of 600 nm light", "ideal gas 2 mol at 300 K and 1 atm",
+    "heat needed to warm 2 kg of water from 20 °C to 80 °C", "torque of a force of 20 N at 0.5 m", "time to fall 20 m",
+    "pressure at a depth of 10 m in water", "pH of 0.01 M HCl", "pH of 0.1 M acetic acid", "pH of 1e-8 M HCl",
+    "concentration of 10 g of glucose in 500 mL", "electron configuration of gold", "atomic number of uranium",
+    "price after a 20% discount on $45", "sales tax 8% on $250", "BMI for 70 kg and 1.75 m",
+    "what time will it be 3 hours 20 minutes after 10:50 pm", "share 100 in the ratio 1:3",
+    "is a 5, 12, 13 triangle right-angled", "is a 4, 5, 6 triangle right-angled", "radius of a circle with area 10",
+    "range of x^2 - 1 on [0, 2]", "where is x^3 - x positive", "two thousand twenty six minus nineteen",
+    "is 21 a triangular number", "is 30 a triangular number", "probability of drawing 2 aces",
+    "probability of drawing 1 heart in 5 cards", "mean of 1, 2 and 3", "1 ton in pounds", "2 cups in mL",
+    "100 days after December 20 2026", "most populous countries in Africa", "richest countries in the Americas",
+    "compare the population of France and Germany", "area of Brazil", "derivative of", "highest mountain in the world",
 ]
 
 
