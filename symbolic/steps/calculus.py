@@ -324,6 +324,11 @@ def _limit_rec(f, x, a, direction, depth) -> list[Step]:
     if depth > 4:
         raise NoSteps()
     L = rf"\lim_{{{tex(x)} \to {tex(a)}{'^' + direction if direction else ''}}}"
+    if f.is_Pow and f.exp.has(x) and f.base.has(x) and depth == 0:
+        d = direction or "+"
+        lu, lv = sp.limit(f.base, x, a, d), sp.limit(f.exp, x, a, d)
+        if (lu == 1 and lv.is_infinite) or (lu == 0 and lv == 0) or (lu.is_infinite and lv == 0):
+            return _variable_power(f, x, a, direction, L)
     if a.is_finite:
         try:
             val = sp.simplify(f.subs(x, a))
@@ -333,6 +338,8 @@ def _limit_rec(f, x, a, direction, depth) -> list[Step]:
             return [Step(T(r"La fonction est continue en \(%(x)s = %(a)s\) : on remplace directement.",
                            x=tex(x), a=tex(a)),
                          rf"{L} {pm(f)} = {tex(val)}")]
+    if f.is_Pow and f.exp.has(x) and f.base.has(x) and depth == 0:
+        return _variable_power(f, x, a, direction, L)
     num, den = sp.fraction(sp.together(f))
     if den == 1 or not den.has(x):
         if a.is_infinite and f.is_polynomial(x):
@@ -384,7 +391,50 @@ def _limit_rec(f, x, a, direction, depth) -> list[Step]:
     raise NoSteps()
 
 
+def _variable_power(f, x, a, direction, L) -> list[Step]:
+    """u^v with x in both: u^v = e^(v ln u), forms 1^∞, 0^0, ∞^0 through L'Hôpital on ln(u) / (1/v)."""
+    u, v = f.base, f.exp
+    d = direction or "+"
+    lu, lv = sp.limit(u, x, a, d), sp.limit(v, x, a, d)
+    g = v * sp.log(u)
+    Lg = sp.limit(g, x, a, d)
+    if not (_finite(Lg) or Lg in (sp.oo, -sp.oo)):
+        raise NoSteps()
+    steps = [Step(T("L'exposant dépend de %(x)s : on écrit %(f)s.", x=m(x),
+                    f=m(sp.Eq(f, sp.exp(sp.UnevaluatedExpr(g)), evaluate=False))))]
+    if lu == 1 and lv.is_infinite:
+        form = r"1^\infty"
+    elif lu == 0 and lv == 0:
+        form = r"0^0"
+    elif lu.is_infinite and lv == 0:
+        form = r"\infty^0"
+    else:
+        form = None
+    if form:
+        num, den = sp.log(u), 1 / v
+        dn, dd = sp.diff(num, x), sp.diff(den, x)
+        ratio = sp.simplify(dn / dd)
+        Lr = sp.limit(ratio, x, a, d)
+        if sp.simplify(Lr - Lg) != 0:
+            raise NoSteps()
+        steps.append(Step(T(r"Forme indéterminée \(%(form)s\) : on étudie l'exposant %(g)s, mis sous la forme d'un quotient :",
+                            form=form, g=m(g)),
+                          rf"{L} {pm(g)}" + ("" if tex(g) == rf"\frac{{{tex(num)}}}{{{tex(den)}}}" else
+                                             rf" = {L} \frac{{{tex(num)}}}{{{tex(den)}}}")))
+        steps.append(Step(T(r"Règle de L'Hôpital, \(\lim \frac{u}{v} = \lim \frac{u'}{v'}\) :"),
+                          rf"{L} \frac{{{tex(dn)}}}{{{tex(dd)}}} = {L} {pm(ratio)} = {tex(Lr)}"))
+    else:
+        steps.append(Step(T("Limite de l'exposant :"), rf"{L} {pm(g)} = {tex(Lg)}"))
+    res = sp.exp(Lg) if _finite(Lg) else (sp.oo if Lg == sp.oo else sp.S.Zero)
+    shown = rf"{L} {pm(f)} = e^{{{tex(Lg)}}}" if _finite(Lg) else rf"{L} {pm(f)}"
+    if not isinstance(res, sp.exp) or not _finite(Lg):
+        shown += f" = {tex(res)}"
+    steps.append(Step(T("Par continuité de l'exponentielle :"), shown))
+    return steps
+
+
 def limit_steps(f, x, a, direction=None, result=None) -> list[Step]:
+    a = sp.sympify(a)
     steps = _limit_rec(f, x, a, direction, 0)
     if result is not None:
         L = rf"\lim_{{{tex(x)} \to {tex(a)}{'^' + direction if direction else ''}}}"

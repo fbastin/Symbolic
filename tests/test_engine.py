@@ -949,6 +949,104 @@ class SixthRoundTests(unittest.TestCase):
         self.assertIn("3", texts(answer_pods("fourth root of 81", "en")["Result"]))
 
 
+class SeventhRoundTests(unittest.TestCase):
+    def test_new_steps(self):
+        for q, title, needle in (
+                ("décomposer en éléments simples 1/(x^2 - 1)", "Décomposition en éléments simples", "couverture"),
+                ("division euclidienne de x^3 + 2x + 1 par x - 1", "Résultat", "on soustrait"),
+                ("mettre x^2 + 6x + 5 sous forme canonique", "Forme canonique", "sommet"),
+                ("valeurs propres de [[2,1],[1,2]]", "Valeurs propres", "Sous-espace propre"),
+                ("rang de [[1,2,3],[4,5,6],[7,8,9]]", "Rang", "nombre de lignes non nulles"),
+                ("noyau de [[1,2],[2,4]]", "Noyau", "Variables libres"),
+                ("inverse de 7 modulo 26", "Résultat", "Bézout"),
+                ("résoudre 3x ≡ 4 mod 7", "Solutions", "inverse"),
+                ("convertir 156 en binaire", "Résultat", "restes"),
+                ("1/3 + 1/4", "Résultat", "Dénominateur commun"),
+                ("y' + y = x y^2", "Solution générale", "Bernoulli"),
+                ("dérivée implicite de x^2 + y^2 = 1", "Dérivée", "On isole"),
+                ("tangente à x^3 en x = 1", "Résultat", "Pente de la tangente"),
+                ("u(n+2) = u(n+1) + 2u(n), u(0) = 0, u(1) = 1", "Solution", "caractéristique"),
+                ("transformée de Laplace de t e^(2t)", "Résultat", "décalage en fréquence"),
+                ("simplifier (x^2 - 1)/(x - 1)", "Forme simplifiée", "Valeurs interdites"),
+                ("aire entre x^2 et x", "Aire", "écart"),
+                ("résoudre 2^(x+1) = 3^x", "Solutions", "logarithme"),
+                ("limite de x^x en 0", "Limite", "Hôpital")):
+            with self.subTest(q=q):
+                self.assertIn(needle, steps_text(q, title)[1])
+        self.assertEqual(texts(pods("extremums de x^3 - 3x")[0]["pods"][1]), "x = -1, f = 2 | x = 1, f = -2")
+
+    def test_number_theory(self):
+        self.assertEqual(texts(pods("symbole de Legendre (3/7)")[1]["Résultat"]), "(3/7) = -1")
+        self.assertEqual(texts(pods("racine primitive modulo 7")[1]["Plus petite racine primitive"]), "3")
+        self.assertEqual(texts(pods("équation de Pell x^2 - 2y^2 = 1")[1]["Solution fondamentale"]), "(3, 2)")
+        self.assertEqual(texts(pods("nombre de partitions de 10")[1]["Nombre de partitions"]), "42")
+        self.assertEqual(texts(pods("nombre de Bell 5")[1]["Résultat"]), "B_5 = 52")
+        self.assertEqual(texts(pods("nombre de dérangements de 5")[1]["Résultat"]), "!5 = 44")
+        self.assertEqual(texts(pods("nombre de nombres premiers inférieurs à 1000")[1]["Résultat"]), "π(1000) = 168")
+        self.assertEqual(texts(pods("nombre de zéros à la fin de 100!")[1]["Résultat"]), "24")
+        self.assertIn("100 = 3 + 97", texts(pods("décomposer 100 en somme de deux nombres premiers")[1]["Sommes de deux nombres premiers"]))
+        self.assertIn("65 = 1² + 8²", texts(pods("écrire 65 comme somme de deux carrés")[1]["Écritures"]))
+        self.assertEqual(texts(pods("somme des chiffres de 2^100")[1]["Somme des chiffres"]), "115")   # no 10^12 cap
+        self.assertEqual(texts(pods("pgcd de 3 nombres 12, 18 et 30")[1]["Résultat"]), "6")
+        self.assertEqual(texts(pods("permutation (1 2 3)(2 3)")[1]["Décomposition en cycles disjoints"]), "(1 2)")
+        self.assertEqual(pods("graphe complet à 5 sommets")[1]["Dessin"]["plot"]["type"], "curve")
+
+    def test_algebra_and_matrices(self):
+        self.assertEqual(texts(pods("résultant de x^2 - 1 et x - 2")[1]["Résultat"]), "3")
+        self.assertEqual(texts(pods("polynôme minimal de sqrt(2) + sqrt(3)")[1]["Polynôme minimal"]), "x^4 - 10*x^2 + 1")
+        self.assertIn("x + y^2", texts(pods("base de groebner de x^2 + y, x y - 1")[1]["Base de Gröbner (ordre lexicographique)"]))
+        self.assertEqual(texts(pods("nombre de solutions de x^3 - 3x + 1 = 0")[1]["Nombre de solutions réelles"]), "3")
+        self.assertEqual(texts(pods("signature de la forme quadratique x^2 - y^2 + 2 x z")[1]["Signature"]), "(1, 2)")
+        self.assertIn("sqrt(221)/2 + 15/2", texts(pods("conditionnement de [[1,2],[3,4]]")[1]["Conditionnement"]))
+        self.assertEqual(texts(pods("décomposition de Cholesky de [[4,2],[2,3]]")[1]["Décomposition de Cholesky"]),
+                         "[[2, 0], [1, sqrt(2)]]")
+        out = pods("trace de A^2 avec A = [[1,2],[3,4]]")[0]
+        self.assertEqual((out["pods"][1]["title"], texts(out["pods"][1])), ("Trace", "29"))
+        self.assertIn("3*x/2 + 1/3", texts(pods("équation de la droite de régression des points (1,2), (2,3), (3,5)")[1]["Droite de régression"]))
+        self.assertIn("5*sqrt(3)/3", texts(pods("distance du point (1,2,3) au plan x + y + z = 1")[1]["Distance"]))
+
+    def test_analysis_and_numerics(self):
+        self.assertEqual(texts(pods("courbure de y = x^2 en 0")[1]["Courbure"]), "κ = 2")
+        self.assertEqual(texts(pods("résidu de 1/(z^2 + 1) en i")[1]["Résidu"]), "-I/2")
+        self.assertEqual(texts(pods("transformée en Z de n")[1]["Résultat"]), "z/(z - 1)^2")
+        self.assertEqual(texts(pods("produit de convolution de e^t et sin(t)")[1]["Résultat"]), "exp(t)/2 - sin(t)/2 - cos(t)/2")
+        self.assertIn("0.739085133215", texts(pods("point fixe de cos(x)")[1]["Point fixe"]))
+        self.assertIn("2.59374246", texts(pods("méthode d'Euler y' = y, y(0) = 1, h = 0.1 jusqu'à 1")[1]["Valeur approchée"]))
+        self.assertIn("1.25992104989", texts(pods("dichotomie x^3 - 2 sur [1, 2]")[1]["Racine approchée"]))
+        self.assertIn("pi", texts(pods("intégrale de e^(-x^2 - y^2) sur R^2")[1]["Résultat"]))
+        self.assertEqual(texts(pods("intégrale triple de x y z sur [0,1]^3")[1]["Résultat"]), "I = 1/8")
+        self.assertEqual(texts(pods("plan tangent à z = x^2 + y^2 en (1, 1)")[1]["Plan tangent"]), "z = 2*x + 2*y - 2")
+        self.assertEqual(texts(pods("dérivée directionnelle de x^2 y en (1, 2) selon (3, 4)")[1]["Dérivée directionnelle"]), "D_u f = 16/5")
+        self.assertIn("(5, 5)", texts(pods("maximum de x y sous x + y = 10")[1]["Points candidats"]))
+        self.assertIn("exp(-exp(-1))", texts(pods("minimum de x^x pour x > 0")[1]["Minimum global"]))
+        self.assertIn("côté 2", texts(pods("boîte de volume maximal découpée dans un carré de 12")[1]["Résultat"]))
+        self.assertEqual(texts(pods("jacobien de (r cos(t), r sin(t))")[1]["Déterminant jacobien"]), "r")
+
+    def test_statistics(self):
+        p = pods("loi normale de moyenne 100 et d'écart-type 15, P(X > 130)")[1]          # was N(0, 1)
+        self.assertIn("0.02275", texts(p["Probabilité"]))
+        self.assertIn("3/10", texts(pods("loi uniforme sur [0, 10], P(2 < X < 5)")[1]["Probabilité"]))
+        self.assertIn("exp(-2)", texts(answer_pods("exponential distribution rate 2, P(X > 1)", "en")["Probability"]))
+        self.assertEqual(texts(pods("test du khi-deux observés 10, 20, 30 attendus 20, 20, 20")[1]["Statistique du khi-deux"]), "χ² = 10")
+        self.assertIn("1.41421", texts(pods("test t de 5.1, 4.9, 5.3, 5.0, 5.2 contre 5")[1]["Statistique t"]))
+        self.assertIn("(5/6, 1/6)", texts(pods("distribution stationnaire de [[0.9, 0.1], [0.5, 0.5]]")[1]["Distribution stationnaire"]))
+        self.assertIn("[0.2102, 0.3898]", texts(pods("intervalle de fluctuation à 95 % pour p = 0.3 et n = 100")[1]["Intervalle de fluctuation"]))
+        self.assertIn("0.975002", texts(pods("P(Z < 1.96)")[1]["Probabilité"]))
+        self.assertIn("6/4165", texts(pods("probabilité d'un full au poker")[1]["Probabilité"]))
+        self.assertEqual(texts(pods("fonction génératrice de la loi binomiale")[1]["Fonction génératrice"]), "G(s) = (p*s - p + 1)^n")
+        self.assertEqual(texts(pods("moyenne harmonique de 1, 2, 4")[1]["Moyenne harmonique"]), "12/7")
+
+    def test_linear_programming_and_everyday(self):
+        p = pods("maximiser 3x + 2y sous x + y <= 4, x + 3y <= 6, x >= 0, y >= 0")[1]
+        self.assertTrue(texts(p["Optimum"]).startswith("max = 12"))
+        self.assertEqual(p["Domaine réalisable"]["plot"]["type"], "curve")
+        self.assertIn("pas borné", texts(pods("maximiser x + y sous x >= 0, y >= 0")[1]["Résultat"]))
+        self.assertEqual(texts(pods("10 % de 10 % de 1000")[1]["Résultat"]), "10")
+        self.assertIn("km/h", texts(pods("vitesse de la lumière en km/h")[1]["Résultat"]))
+        self.assertEqual(texts(answer_pods("how many minutes in a day", "en")["Result"]), "1440 min")
+        self.assertIn("{a, b, c}", texts(answer_pods("subsets of {a, b, c}", "en")["Power set"]))
+
+
 def answer_pods(query, lang):
     return {p["title"]: p for p in answer(query, lang)["pods"]}
 

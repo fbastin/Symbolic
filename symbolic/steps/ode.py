@@ -251,6 +251,55 @@ def _separable_ics(branches, const, ics, x, fn):
     return []
 
 
+# ================================================================== Bernoulli
+
+def _bernoulli(G, ys, x, fn):
+    """y' = a(x) y + b(x) y^n (n ≠ 0, 1): z = y^(1-n) turns it into a linear equation."""
+    sol = sp.solve(G, ys[1])
+    if len(sol) != 1:
+        raise NoSteps()
+    h = sp.expand(sol[0])
+    y = ys[0]
+    groups = {}
+    for t in sp.Add.make_args(h):
+        c, k = t.as_coeff_exponent(y)
+        rest = sp.simplify(t / y**k)
+        if rest.has(y):
+            raise NoSteps()
+        groups[k] = groups.get(k, 0) + rest
+    powers = set(groups)
+    if not powers <= {1} | powers or len(powers) != 2 or 1 not in powers:
+        raise NoSteps()
+    n = next(k for k in powers if k != 1)
+    if not n.is_Rational or n in (0, 1):
+        raise NoSteps()
+    a, b = sp.simplify(groups[1]), sp.simplify(groups[n])
+    Y = sp.Symbol(fn)
+    steps = [Step(T("Équation de Bernoulli %(f)s avec %(n)s :", f=rf"\({fn}' = a({tex(x)})\,{fn} + b({tex(x)})\,{fn}^n\)",
+                    n=m(sp.Eq(sp.Symbol("n"), n))),
+                  rf"{fn}' = {tex(a * Y + b * Y**n)}")]
+    k = 1 - n
+    z = sp.Symbol("z")
+    steps.append(Step(T("On pose %(z)s, donc %(dz)s. En divisant l'équation par %(yn)s :",
+                        z=m(sp.Eq(z, Y**k)), dz=m(sp.Eq(sp.Symbol("z'"), k * Y**(-n) * sp.Symbol(fn + "'"))),
+                        yn=m(Y**n)),
+                      rf"z' = {tex(sp.expand(k * a) * z + sp.expand(k * b))}"))
+    zs = sp.symbols("_z0:2")
+    Gz = sp.expand(zs[1] - k * a * zs[0] - k * b)
+    lin = _linear(Gz, zs)
+    if not lin:
+        raise NoSteps()
+    sub, zgen, consts = _first_linear(Gz, zs, *lin, x, "z")
+    steps.append(Step(T("Équation linéaire du premier ordre en %(z)s :", z=m(z)), sub=sub, latex=rf"z = {tex(zgen)}"))
+    general = sp.simplify(zgen ** (1 / k))
+    back = T("On revient à %(y)s (la fonction nulle est aussi solution) :", y=m(Y)) if n > 0 else T("On revient à %(y)s :", y=m(Y))
+    steps.append(Step(back,
+                      rf"{fn} = z^{{{tex(1 / k)}}} = {tex(general)}"))
+    if not _check(G, ys, x, general):
+        raise NoSteps()
+    return steps, general, consts
+
+
 # ================================================================== constant coefficients
 
 def _homogeneous_cc(coeffs, x, fn):
@@ -459,7 +508,12 @@ def ode_steps(eq, Y, x, ics=None) -> list[Step]:
     if order == 1 and lin:
         steps, general, consts = _first_linear(G, ys, *lin, x, fn)
     elif order == 1:
-        steps, branches, consts = _separable(G, ys, x, fn)
+        try:
+            steps, branches, consts = _separable(G, ys, x, fn)
+        except NoSteps:
+            steps, general, consts = _bernoulli(G, ys, x, fn)
+            more, _ = _initial(general, consts, ics, Y, x, fn)
+            return steps + more
         if branches:
             steps += _separable_ics(branches, consts[0], ics, x, fn)
         return steps

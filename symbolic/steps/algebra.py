@@ -377,6 +377,45 @@ def _log_equation(lhs, rhs, x):
     return steps
 
 
+def _take_logs(lhs, rhs, x):
+    """a^f(x) = b^g(x) with different numeric bases a, b > 0: take ln of both sides, the equation becomes linear."""
+    def parts(e):
+        c, rest = e.as_independent(x, as_Add=False)
+        if isinstance(rest, sp.exp):
+            return c, sp.E, rest.args[0]
+        if rest.is_Pow and rest.base.is_number and rest.base.is_positive and rest.exp.has(x):
+            return c, rest.base, rest.exp
+        return None
+    pl, pr = parts(sp.sympify(lhs)), parts(sp.sympify(rhs))
+    if not pl or not pr or pl[1] == pr[1] or not (pl[0].is_positive and pr[0].is_positive):
+        return None
+    (cl, a, f), (cr, b, g) = pl, pr
+    if not (f.is_polynomial(x) and g.is_polynomial(x) and sp.degree(f, x) <= 1 and sp.degree(g, x) <= 1):
+        return None
+    def ln(v):
+        return sp.S.One if v == sp.E else sp.log(v)
+    L = (sp.log(cl) if cl != 1 else 0) + f * ln(a)
+    R = (sp.log(cr) if cr != 1 else 0) + g * ln(b)
+    steps = [Step(T("Les deux membres sont strictement positifs : on prend le logarithme népérien de chaque membre "
+                    "(%(r)s) :", r=r"\(\ln(a^u) = u \ln a\)"),
+                  rf"{tex(L)} = {tex(R)}")]
+    E = sp.expand(L - R)
+    A = E.coeff(x, 1)
+    B = sp.expand(E - A * x)
+    if A == 0 or B.has(x):
+        return None
+    if A.is_number and sp.N(A) < 0:
+        A, B = -A, -B
+    steps.append(Step(T("On regroupe les termes en %(x)s : l'équation est du premier degré.", x=m(x)),
+                      rf"x\,{paren(sp.collect(A, sp.log(a) if a != sp.E else x))} = {tex(-B)}"))
+    sol = sp.Mul(-B, sp.Pow(A, -1), evaluate=False) if (-B).is_Atom or isinstance(-B, sp.log) else sp.simplify(-B / A)
+    steps.append(Step(T("On divise :"), rf"{tex(x)} = {tex(sol)} \approx {sp.N(sol, 6)}"))
+    if sp.N(sp.sympify(lhs).subs(x, sol) - sp.sympify(rhs).subs(x, sol), 15) > 1e-9 * (1 + abs(sp.N(sp.sympify(lhs).subs(x, sol)))):
+        raise NoSteps()
+    steps.append(Step(T("Solution(s) : %(s)s", s=_sols_text(x, [sol]))))
+    return steps
+
+
 def equation_steps(lhs, rhs, x) -> list[Step]:
     lhs, rhs = sp.sympify(lhs), sp.sympify(rhs)
     steps: list[Step] = []
@@ -447,7 +486,7 @@ def equation_steps(lhs, rhs, x) -> list[Step]:
             steps.append(Step(T("Solution(s) : %(s)s", s=_sols_text(x, good))))
             return steps
     # 3) exponentials of the same base, logarithms
-    for special in (_exp_substitution, _log_equation):
+    for special in (_take_logs, _exp_substitution, _log_equation):
         out = special(lhs, rhs, x)
         if out:
             return out
