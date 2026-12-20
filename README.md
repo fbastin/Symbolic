@@ -1,0 +1,184 @@
+# Symbolic
+
+Un petit moteur de calcul « à la WolframAlpha », local : on tape une requête en
+français ou en anglais, il l'interprète et renvoie une série de panneaux de
+résultats (interprétation, résultat exact, approximation décimale, formes
+alternatives, tracé, racines, dérivée, primitive…).
+
+Le calcul repose sur [SymPy](https://www.sympy.org) ; l'interface est une page
+web sans framework (rendu des formules avec KaTeX, tracés en SVG/canvas).
+
+L'interface existe en français et en anglais : bouton **FR / EN** en haut à
+droite, ou `?lang=fr` / `?lang=en` dans l'adresse. Le choix est retenu par le
+navigateur ; à défaut, la langue suit le site hôte, puis celle du navigateur.
+Les résultats (titres, messages, solutions étape par étape) suivent la langue
+de l'interface ; la requête, elle, peut toujours être écrite dans l'une ou
+l'autre langue.
+
+## Lancer
+
+```bash
+pip install -r requirements.txt      # sympy, numpy, mpmath
+python3 -m symbolic --open           # http://127.0.0.1:8000/
+```
+
+Options : `--port 8080`, `--host 0.0.0.0` (déconseillé, voir *Sécurité*),
+`--workers 2` (calculs simultanés, défaut : nombre de cœurs ; au-delà, une
+requête attend 10 s puis reçoit « serveur occupé »), `--sandbox auto|required|off`
+(confinement des calculs, voir *Sécurité*).
+
+En ligne : <https://www.slashbin.net/symbolic/> (voir *Publication sur slashbin.net*).
+
+Tests : `python3 -m unittest -v`
+
+## Ce qu'il sait faire
+
+| Domaine | Exemples |
+|---|---|
+| Expression quelconque | `x^3 - 3x`, `x^2 sin x`, `sin(x) cos(y)` → racines, tracé, domaine, image, parité, dérivée, primitive, extremums, série, limites |
+| Dérivées | `dérivée de x^2 sin x`, `d/dx ln x`, `second derivative of x^4`, `dérivée de x^3 en x = 2` |
+| Intégrales | `intégrale de 0 à pi de sin(x)^2 dx`, `integrate e^(-x^2) from -oo to oo`, `primitive de 1/(1+x^2)` |
+| Limites | `limite de (1+1/n)^n quand n tend vers oo`, `lim x->0 sin(x)/x`, `limit 1/x as x -> 0+` |
+| Sommes, produits | `somme de 1/n^2 pour n de 1 à oo`, `sum k^2, k=1..n`, `produit de (1+1/k) pour k de 1 à n` |
+| Séries | `développement limité de tan x à l'ordre 7`, `taylor series of e^x at 1 to order 4` |
+| Équations | `résoudre x^3 - 6x^2 + 11x - 6 = 0`, `sin(x) = 1/2` (solution générale x = 2πn + π/6…), `cos(x) = x`, `x + 2y = 5, 3x - y = 1`, `x^2 - 3x < 4`, `résoudre sin x = 0 sur [0, 2pi]` (solutions exactes ou numériques dans un intervalle) |
+| Plusieurs variables | `gradient de x^2 y au point (1, 2)`, `hessienne de …`, `jacobienne de (r cos t, r sin t)`, `divergence`, `rotationnel`, `laplacien`, `points critiques de x^3 - 3x + y^2` (nature par la hessienne), `dérivée implicite de x^2 + y^2 = 25`, `intégrale double de x y dx dy, x de 0 à 1, y de 0 à 2`, `limite de x y/(x^2+y^2) quand (x,y) -> (0,0)` (chemins, coordonnées polaires), `développement de sin(x) cos(y) en série à deux variables` |
+| Séries de Fourier | `série de Fourier de x sur [-pi, pi]`, `fourier series of abs(x) with 7 terms` → coefficients, série, sommes partielles tracées |
+| Calcul numérique | ajoutez « numériquement » : `intégrale de 1/x de 1 à 2 numériquement`, `y'' + sin(y) = 0, y(0) = 1, y'(0) = 0 numérique de 0 à 10` (intégration LSODA, explosion détectée) |
+| Étude de fonction | `tangente à ln(x) en x = 1`, `points d'inflexion de x^3 - 3x`, `asymptotes de (x^2+1)/(x-1)`, `domaine de sqrt(4 - x^2)`, `image de x^2 + 1`, `longueur d'arc de x^2 de 0 à 1`, `réciproque de (x+1)/(x-2)` |
+| Courbes | `tracer sin(x), cos(x) de -pi à pi`, `x^2 + y^2 = 4` (tracé implicite), `courbe paramétrée (cos t, sin 2t)`, `courbe polaire r = 1 + cos(theta)`, `tracer r = θ pour θ de 0 à 4pi` |
+| Surfaces 3D | `tracer x^2 - y^2 en 3D`, `plot3d sin(x) cos(y)` (surface ombrée, rotation à la souris ou au clavier) ; toute expression en x et y montre aussi sa surface |
+| Logique | `table de vérité de p et (q ou non r)`, `(p => q) <=> (non q => non p)` (tautologie ?), `simplifier (a and b) or (a and not b)`, `forme normale conjonctive de …` |
+| Ensembles | `{1, 2, 3} ∪ {3, 4}`, `[0, 2] ∩ [1, 3]`, `]0, 1] ∪ [2, +inf[`, `ℝ \ {0}`, `{1, 2} ⊂ {1, 2, 3}`, `2 ∈ [0, 1]`, `ensemble des parties de {a, b, c}` |
+| Algèbre | `factoriser x^4 - 1`, `développer (x+1)^5`, `éléments simples (x+1)/(x^3-x)`, `simplifier ...`, `division de x^3 - 2x + 1 par x - 1`, `forme canonique de 2x^2 - 4x + 1` |
+| Transformées | `transformée de Laplace de t^2 e^t` (avec domaine de convergence), `laplace inverse de 1/(s^2+1)`, `transformée de Fourier de exp(-x^2)` (convention e^(−2iπkx), inverse aussi) |
+| Matrices | `[[2,1],[1,3]]`, `valeurs propres {{4,1},{2,3}}`, `inverse ...`, `det ...`, `rang ...`, `décomposition LU de ...`, `QR ...`, `SVD de ...`, `forme de Jordan de ...` |
+| Vecteurs | `produit scalaire de (1,2,3) et (4,5,6)`, `(1,2,3) × (4,5,6)`, `norme de (3, 4)`, `angle entre (1,0,0) et (1,1,0)` |
+| Statistiques | `moyenne de 2, 4, 4, 5`, `écart type de …` (population et échantillon), `médiane`, `mode`, `statistiques de {1.5, 2.5, 10}` |
+| Régression | `régression linéaire de (1, 2), (2, 4), (3, 5)`, `régression quadratique de …`, `exponential fit …`, `x = [1, 2, 3], y = [2, 4, 6]` → modèle exact, r, R², résidus, tracé |
+| Dés | `somme de deux dés égale à 7`, `probability that the sum of 3 dice is at least 15`, `3d6`, `au moins un six en 4 lancers` |
+| Probabilités | `P(X = 3) pour X ~ B(10, 0.5)`, `loi normale P(X < 1.96)`, `X ~ N(100, 15), P(X > 130)`, `loi de Poisson de paramètre 3, P(X >= 2)`, `X ~ Exp(2)`, `X ~ U(0, 10)`, `X ~ G(0.2)` → probabilité, espérance, variance, graphe de la loi |
+| Dénombrement | `C(10,3)`, `3 parmi 10`, `10 choose 3`, `arrangements de 3 parmi 10`, `nombre de permutations de 5 éléments`, `anagrammes de « ananas »` |
+| Nombres | `360`, `97 est-il premier`, `22/7`, `pi avec 100 décimales`, `e^(i pi/3)`, `100e nombre premier`, `pgcd de 12 et 18`, `phi(36)`, `nombres premiers entre 10 et 50`, `racine cubique de -27`, `30 % de 250`, `division euclidienne de 17 par 5`, `convertir 255 en base 16`, `1010 en base 2 vers base 10`, `0.1666...` ou `1.2(34)` → fraction |
+| Arithmétique modulaire | `17^100 mod 13`, `2^(10^18) mod 7`, `inverse de 3 modulo 11`, `x^2 ≡ 2 mod 7`, `x ≡ 2 mod 3, x ≡ 3 mod 5` |
+| Équations en entiers | `3x + 5y = 1 en entiers`, `x^2 + y^2 = 25 in integers` |
+| Suites récurrentes | `u(n+1) = 2u(n) + 1, u(0) = 0`, `u_{n+2} = u_{n+1} + u_n, u_0 = 0, u_1 = 1` → forme close et premiers termes |
+| Unités | `100 km/h en m/s`, `72 °F en C`, `1 année-lumière en km`, `1 kWh en J`, `combien de secondes dans une année`, `5 pieds 10 pouces en cm`, `énergie d'un photon de 500 nm` |
+| Constantes | `vitesse de la lumière`, `constante de Planck`, `Avogadro's number`, `masse du proton`, `rayon de Bohr`, `masse de la Terre` |
+| Géométrie | `aire d'un cercle de rayon 3 cm`, `volume d'une sphère de rayon 2`, `volume d'un cylindre de rayon 2 et de hauteur 5`, `aire d'un rectangle de 3 par 4`, `périmètre d'un cercle` (formule seule) |
+| Dates | `quel jour de la semaine était le 14 juillet 1789`, `nombre de jours entre le 1er janvier 2026 et le 25 décembre 2026`, `date dans 100 jours`, `how many days until christmas` (réponses relatives à aujourd'hui, jamais mises en cache) |
+| Équations différentielles | `y'' + y = 0, y(0) = 1, y'(0) = 0`, `y' = y`, `dy/dx = x y` ; systèmes `x' = y, y' = -x` (solution, nature de l'équilibre, portrait de phase) |
+
+### Solutions étape par étape
+
+Les résultats qui s'y prêtent portent un bouton **Étapes** : il déplie la
+démarche, rédigée dans la langue de l'interface, que l'on peut suivre étape
+par étape ou afficher d'un coup. Ajouter « étape par étape », « pas à pas »,
+« étapes : », « step by step » ou « show steps » à la requête ouvre directement
+ce panneau.
+
+| Calcul | Démarche présentée |
+|---|---|
+| Dérivées | règles de la somme, du produit, du quotient, des puissances, dérivées usuelles, fonctions composées, puis simplification |
+| Primitives et intégrales | linéarité, changement de variable, intégration par parties (y compris cyclique), éléments simples, primitives usuelles, théorème fondamental pour les bornes |
+| Équations | isolement de l'inconnue (ln, exponentielle, racines, sin/cos/tan avec k ∈ ℤ), premier et second degré (discriminant), racine évidente + factorisation, équations bicarrées, équations rationnelles (valeurs interdites) |
+| Systèmes linéaires | matrice augmentée et pivot de Gauss-Jordan, opérations sur les lignes détaillées |
+| Limites | substitution directe, factorisation d'une forme 0/0, règle de L'Hôpital, termes de plus haut degré en l'infini |
+| Développements limités | dérivées successives, formule de Taylor |
+| Matrices | déterminant (2×2, développement selon une ligne, triangularisation), inverse (formule 2×2, Gauss-Jordan) |
+| Arithmétique | décomposition en facteurs premiers par divisions successives, algorithme d'Euclide (pgcd, ppcm) |
+
+Quand aucune démarche lisible n'est trouvée (par exemple `cos(x) = x`), le
+bouton n'apparaît simplement pas.
+
+Syntaxe : multiplication implicite (`2x`, `x sin x`), `^` pour les puissances,
+`pi`, `e`, `i`, `oo` (infini), `ln`, `log_2(8)`, `|x|`, `n!`, `sin(30°)`, `a mod n`.
+
+Un mot que Symbolic ne connaît pas est refusé (« Requête non comprise ») plutôt
+que lu comme un produit de lettres : `mod` n'est jamais m·o·d. Seules les
+écritures usuelles restent des produits de variables : groupes `xy`, `xyz`,
+`abc`, et coefficient suivi d'une variable, `mx`, `kt`, `ax`.
+
+## Structure
+
+```
+symbolic/
+  parsing.py    lecture sûre des expressions (notation « naturelle », liste blanche)
+  engine.py     reconnaissance de la requête + calcul des panneaux (« pods »)
+  units.py      conversions d'unités et constantes physiques
+  plotting.py   échantillonnage numérique des tracés
+  numbers.py    chiffres romains, nombres en toutes lettres (français, anglais)
+  i18n.py       langue des résultats : T("texte français") → texte de la langue choisie
+  locales/      traductions anglaises (en_*.py), indexées par le texte français
+  sandbox.py    confinement du processus de calcul (Landlock + seccomp)
+  steps/        solutions étape par étape (calculus.py, algebra.py, arith.py)
+  server.py     serveur HTTP (stdlib) + exécution isolée des requêtes
+  static/       interface web (index.html, i18n.js, app.js, plot.js, style.css)
+tests/          tests de bout en bout du moteur, du confinement et des traductions
+deploy/         publication sur slashbin.net (service systemd, script)
+```
+
+### Traductions
+
+Le français est la langue source : chaque texte affiché par le moteur passe par
+`T("…")` (avec des champs nommés, `T("Valeur en %(x)s", x=…)`), et
+`symbolic/locales/en_*.py` donne son équivalent anglais. L'API reçoit la langue
+par `api/query?i=…&lang=en`. `tests/test_i18n.py` vérifie que chaque texte a sa
+traduction (avec les mêmes champs), qu'aucune traduction n'est orpheline, et
+qu'une série de réponses anglaises, étapes comprises, ne contient pas de
+français. Les textes de l'interface sont dans `static/i18n.js`.
+
+## Sécurité
+
+`sympy.parse_expr` finit par un `eval`. Symbolic :
+
+* refuse les caractères et mots dangereux (`__`, `.`, guillemets, `eval`,
+  `lambda`…) et évalue dans un espace de noms limité à une liste blanche de
+  fonctions SymPy, sans `__builtins__` ;
+* exécute chaque requête dans un processus séparé, avec une limite de temps
+  (≈ 20 s, arrêt forcé à 30 s, 40 s de CPU) et de mémoire (2 Go) ;
+* sous Linux, confine ce processus avant de lire la requête (`sandbox.py`,
+  sans privilèges) : il ferme tous les descripteurs hérités ; Landlock ne lui
+  laisse lire que `/usr`, les chemins d'import de Python et le code de
+  Symbolic, sans aucune écriture ni connexion TCP ; un filtre seccomp lui
+  interdit les sockets (donc D-Bus et les services locaux), `exec`, `ptrace`,
+  les signaux, io_uring et les trousseaux de clés ;
+* reçoit la réponse du processus de calcul en JSON, jamais en pickle : un
+  processus compromis ne peut pas faire exécuter de code au serveur ;
+* n'écoute par défaut que sur `127.0.0.1`.
+
+`--sandbox auto` (défaut) confine si le noyau le permet ; `--sandbox required`
+refuse de calculer sans confinement (au démarrage, un calcul d'essai le
+vérifie). Pour un service public, utilisez `required`, et placez devant un
+relais qui limite le débit par adresse, comme sur slashbin.net.
+
+## Publication sur slashbin.net
+
+* Le moteur tourne en service systemd utilisateur, `symbolic.service`
+  (`deploy/symbolic.service`, installé dans `~/HomeLab/services/` et relié dans
+  `~/.config/systemd/user/`) : `127.0.0.1:8031`, deux calculs à la fois,
+  `--sandbox required`, plafonds de cgroup (2 cœurs, 3 Go, 64 tâches) et
+  filtres seccomp de systemd.
+* Dans le site, `/var/www/slashbin.net/symbolic/` : `index.php` sert
+  `index.html` en remplissant l'emplacement `data-host-slot` (lien de retour
+  vers Projets, dans les deux langues) et en indiquant la langue du site
+  (`data-host-lang`) ; `api.php` relaie `api/query?i=…&lang=` vers le moteur,
+  sans session,
+  avec au plus 500 caractères par requête et 30 calculs par minute (400 par
+  heure) et par adresse. Ces trois fichiers appartiennent au dépôt du site.
+* `deploy/deploy_slashbin.sh` lance les tests, copie `symbolic/static/` dans le
+  site (sans toucher à ces trois fichiers) et redémarre le service.
+
+Dans un service systemd *utilisateur*, `ProtectHome=`, `ProtectSystem=` et
+`PrivateTmp=` sont ignorés sans avertissement quand AppArmor restreint les
+espaces de noms non privilégiés (Ubuntu 24.04) : c'est pourquoi le
+confinement est fait par le processus lui-même. Les appels Landlock doivent
+être ajoutés à `SystemCallFilter=` (ils ne sont pas dans `@system-service`).
+
+## Limites
+
+Pas de base de connaissances générale (géographie, histoire, données en temps
+réel…), pas de tracés 3D. Les étapes ne couvrent pas encore les équations
+différentielles, les inéquations ni les sommes de séries. Le rendu des
+formules charge KaTeX depuis un CDN : hors ligne, les formules s'affichent en
+LaTeX brut.

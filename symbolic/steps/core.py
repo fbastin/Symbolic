@@ -1,0 +1,76 @@
+"""Common data structure for step-by-step solutions.
+
+A solution is a tree of :class:`Step`. Each step has an explanation (prose
+in the current language, see ``symbolic.i18n``, inline math written as
+``\\( ... \\)``), an optional display formula and optional sub-steps. :func:`flatten` turns the tree into the flat list sent to
+the browser: ``[{"depth": int, "text": str, "latex": str | None}, ...]``.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+import sympy as sp
+
+from ..i18n import T
+
+MAX_ITEMS = 120
+
+
+def tex(e) -> str:
+    if isinstance(e, str):
+        return e
+    out = sp.latex(e, ln_notation=True)
+    return re.sub(r"(?<![\w.}^_])1 \\cdot ", "", out)
+
+
+def m(e) -> str:
+    """Inline math for step texts."""
+    return r"\(" + tex(e) + r"\)"
+
+
+def paren(e) -> str:
+    """LaTeX of ``e`` wrapped in parentheses when it is not atomic."""
+    e = sp.sympify(e)
+    if e.is_Atom and not (e.is_Number and e < 0):
+        return tex(e)
+    return rf"\left({tex(e)}\right)"
+
+
+def pm(e) -> str:
+    """LaTeX of a factor in a product: parentheses only for sums and negative terms."""
+    e = sp.sympify(e)
+    if e.is_Add or e.could_extract_minus_sign():
+        return rf"\left({tex(e)}\right)"
+    return tex(e)
+
+
+@dataclass
+class Step:
+    text: str = ""
+    latex: str | None = None
+    sub: list = field(default_factory=list)
+    conclusion: str | None = None   # text before ``latex`` after the sub-steps; default T("D'où :")
+
+
+def flatten(steps, depth: int = 0) -> list[dict]:
+    out: list[dict] = []
+    for s in steps:
+        if s is None:
+            continue
+        if s.sub:
+            if s.text:
+                out.append({"depth": depth, "text": s.text, "latex": None})
+            out.extend(flatten(s.sub, depth + 1))
+            if s.latex:
+                out.append({"depth": depth, "text": s.conclusion or T("D'où :"), "latex": s.latex})
+        elif s.text or s.latex:
+            out.append({"depth": depth, "text": s.text, "latex": s.latex})
+    if depth == 0 and len(out) > MAX_ITEMS:
+        out = out[:MAX_ITEMS] + [{"depth": 0, "text": T("… (étapes suivantes omises)"), "latex": None}]
+    return out
+
+
+class NoSteps(Exception):
+    """Raised when no readable step-by-step solution is available."""

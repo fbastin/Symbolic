@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Symbolic — moteur de calcul</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23257de0'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' fill='white' font-family='serif' font-style='italic'%3E%E2%88%82%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+  <script defer src="i18n.js"></script>
+  <script defer src="plot.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="./" aria-label="Symbolic, accueil" data-i18n-aria="home">
+      <span class="mark" aria-hidden="true">∂</span>
+      <span class="name">Symbolic</span>
+    </a>
+    <span class="tagline" data-i18n="tagline">Calcul formel, tracés, unités</span>
+    <!-- Emplacement libre pour le site hôte (lien de retour…), rempli côté serveur. -->
+    <nav class="host-nav" data-host-slot hidden></nav>
+    <button type="button" id="lang-toggle" class="lang-toggle" data-i18n="switchTo" data-i18n-title="switchTitle"
+            title="Switch to English">EN</button>
+  </header>
+
+  <main>
+    <form id="search" class="search" role="search" autocomplete="off">
+      <label for="q" class="visually-hidden" data-i18n="query">Requête</label>
+      <input id="q" name="i" type="text" spellcheck="false"
+             data-i18n-placeholder="placeholder"
+             placeholder="Ex. : intégrale de 0 à 1 de x^2 dx, résoudre x^2 = 2, 10 km en miles…">
+      <button type="submit" aria-label="Calculer" data-i18n-aria="compute">=</button>
+    </form>
+    <p class="kbd-hint"><span data-i18n="press">Appuyez sur</span> <kbd>/</kbd> <span data-i18n="toType">pour saisir</span>
+      · <span data-i18n="langs">français ou anglais</span> · <a href="#" id="show-help" data-i18n="help">aide</a></p>
+
+    <div id="recent" class="recent" hidden></div>
+    <div id="results" aria-live="polite"></div>
+    <section id="examples" class="examples" aria-label="Exemples" data-i18n-aria="examples"></section>
+
+    <section id="help" class="help" data-i18n-html="helpHTML" hidden>
+      <h2>Syntaxe</h2>
+      <ul>
+        <li>Puissance <code>x^2</code>, multiplication implicite <code>2x sin x</code>, racine <code>sqrt(2)</code> ou <code>√2</code>.</li>
+        <li>Constantes : <code>pi</code>, <code>e</code>, <code>i</code>, <code>oo</code> (infini). Fonctions : <code>ln</code>, <code>log_2</code>, <code>|x|</code>, <code>n!</code>, <code>arctan</code>…</li>
+        <li>Matrices : <code>[[1,2],[3,4]]</code> ou <code>{{1,2},{3,4}}</code>.</li>
+        <li>Commandes : dérivée, intégrale, limite, somme, série / DL, résoudre, factoriser, développer, simplifier, tracer, déterminant, valeurs propres…</li>
+        <li>Équations différentielles : <code>y'' + y = 0, y(0) = 1, y'(0) = 0</code>.</li>
+        <li>Solutions détaillées : bouton <strong>Étapes</strong> sur les résultats, ou ajoutez « étape par étape », « pas à pas » ou « étapes : » à la requête.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer data-i18n="footer">Symbolic · moteur de calcul formel fondé sur SymPy</footer>
+</body>
+</html>

@@ -1,0 +1,59 @@
+# Service systemd utilisateur de bastin : le moteur de Symbolic pour slashbin.net/symbolic/.
+# Versionné dans ~/HomeLab/services/ (copie de deploy/symbolic.service du dépôt Symbolic) ;
+# ~/.config/systemd/user/symbolic.service n'en est qu'un lien. Installation :
+#   ln -s ../../../HomeLab/services/symbolic.service ~/.config/systemd/user/symbolic.service
+#   systemctl --user daemon-reload && systemctl --user enable --now symbolic.service
+# (le linger doit être actif : loginctl enable-linger bastin)
+#
+# Le service est public (le proxy /var/www/slashbin.net/symbolic/api.php ne demande pas de
+# session). Défense en profondeur :
+# - 127.0.0.1 seulement : on n'y arrive que par api.php, qui limite le débit par adresse IP ;
+# - chaque calcul tourne dans un processus confiné par Landlock et seccomp (symbolic/sandbox.py) :
+#   lecture seule de /usr et du code, ni ~/, ni le site, ni /proc, aucune écriture, aucun socket,
+#   aucun exec ; --sandbox required : le service refuse de calculer si le confinement échoue ;
+# - ProtectHome=, ProtectSystem= et PrivateTmp= ne servent à rien ici : un service utilisateur ne
+#   peut pas créer d'espace de noms quand AppArmor restreint les espaces de noms non privilégiés
+#   (Ubuntu 24.04), et systemd les ignore sans le dire. D'où Landlock, qui n'a besoin de rien ;
+# - les filtres seccomp de systemd, eux, fonctionnent (NoNewPrivileges suffit), comme les plafonds
+#   des cgroups (cpu, memory et pids sont délégués au gestionnaire utilisateur).
+
+[Unit]
+Description=Symbolic - moteur de calcul formel (SymPy) pour slashbin.net/symbolic
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/bastin/Git/Symbolic
+Environment=PYTHONUNBUFFERED=1
+# Une seule tâche BLAS par calcul : les calculs se partagent déjà les cœurs.
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+# 8031 : port local du moteur, joignable seulement depuis 127.0.0.1.
+ExecStart=/usr/bin/python3 -m symbolic --host 127.0.0.1 --port 8031 --workers 2 --sandbox required
+Restart=on-failure
+RestartSec=5
+
+# Plafonds pour l'ensemble du service (serveur + forkserver + calculs) : deux calculs à la fois
+# (--workers 2), au plus deux cœurs sur six et 3 Go ; chaque calcul est en plus limité à 2 Go
+# d'espace d'adressage et 30 s (symbolic/server.py).
+CPUQuota=200%
+MemoryMax=3G
+MemorySwapMax=0
+TasksMax=64
+
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# Landlock n'est pas dans @system-service : sans cette ligne, le confinement de chaque calcul
+# échoue (EPERM) et --sandbox required fait refuser tous les calculs.
+SystemCallFilter=landlock_create_ruleset landlock_add_rule landlock_restrict_self
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+
+[Install]
+WantedBy=default.target

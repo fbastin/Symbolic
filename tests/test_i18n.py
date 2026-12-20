@@ -1,0 +1,145 @@
+"""Checks of the translations.
+
+Static: every T("...") of the package has an English entry with the same placeholders, no
+catalogue entry is unused, and two catalogues never give one French text different translations.
+Dynamic: English answers to a set of queries (with their steps) contain no French."""
+
+import ast
+import importlib
+import pathlib
+import pkgutil
+import re
+import unittest
+import warnings
+
+from symbolic import i18n, locales
+from symbolic.engine import answer
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent / "symbolic"
+PLACEHOLDER = re.compile(r"%\((\w+)\)s")
+
+
+def t_calls():
+    """(file, line, first argument node) of every call to T()."""
+    for path in sorted(ROOT.rglob("*.py")):
+        if "locales" in path.parts:
+            continue
+        for node in ast.walk(ast.parse(path.read_text(), str(path))):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "T":
+                yield path.relative_to(ROOT.parent), node.lineno, node.args[0] if node.args else None
+
+
+class CatalogueTests(unittest.TestCase):
+    def test_every_text_is_translated(self):
+        en = i18n.catalogue("en")
+        problems = []
+        for path, line, arg in t_calls():
+            where = f"{path}:{line}"
+            if not (isinstance(arg, ast.Constant) and isinstance(arg.value, str)):
+                problems.append(f"{where}: T() needs a string literal (no f-string, no variable)")
+                continue
+            fr = arg.value
+            if fr not in en:
+                problems.append(f"{where}: no English for {fr!r}")
+            elif set(PLACEHOLDER.findall(fr)) != set(PLACEHOLDER.findall(en[fr])):
+                problems.append(f"{where}: placeholders differ in {fr!r}")
+        self.assertEqual(problems, [], "\n" + "\n".join(problems))
+
+    def test_no_unused_entry(self):
+        used = {arg.value for _, _, arg in t_calls() if isinstance(arg, ast.Constant)}
+        unused = sorted(set(i18n.catalogue("en")) - used)
+        self.assertEqual(unused, [], "\n" + "\n".join(map(repr, unused)))
+
+    def test_catalogues_agree(self):
+        seen, clashes = {}, []
+        for mod in pkgutil.iter_modules(locales.__path__):
+            if not mod.name.startswith("en_"):
+                continue
+            for fr, en in importlib.import_module(f"symbolic.locales.{mod.name}").EN.items():
+                if fr in seen and seen[fr][1] != en:
+                    clashes.append(f"{fr!r}: {seen[fr][0]} → {seen[fr][1]!r}, {mod.name} → {en!r}")
+                seen.setdefault(fr, (mod.name, en))
+        self.assertEqual(clashes, [], "\n" + "\n".join(clashes))
+
+    def test_switch(self):
+        with i18n.using("en"):
+            self.assertEqual(i18n.T("D'où :"), "Hence:")
+        self.assertEqual(i18n.T("D'où :"), "D'où :")
+
+
+# Signs of French: accented letters, or words that are not English.
+FRENCH = re.compile(r"[éèàçêùôœÉÈÀ]|\b(?:le|la|les|des|du|et|une|pour|avec|est|sont|dans|donc|soit|où|"
+                    r"racine|dérivée|équation|solutions?\s+réelles?)\b", re.I)
+QUERIES = [
+    "derivative of x^2 sin x step by step", "integrate x^2 e^x step by step", "integrate sin(x)^2 from 0 to pi",
+    "integrate 1/(x^2+4x+8)", "integrate (x+1)/(x^3-x)", "integrate x/sqrt(1-x^2) step by step",
+    "limit of (x^2 - 1)/(x - 1) as x -> 1 step by step", "limit of sin(x)/x as x -> 0",
+    "taylor series of tan x to order 7", "series of exp(x) at 0 order 4", "sum of 1/n^2 for n from 1 to oo",
+    "solve x^2 - 5x + 6 = 0 step by step", "solve x^4 - 5x^2 + 4 = 0", "solve sqrt(x + 7) = x - 5",
+    "solve 2x + 3 = 7", "solve |x - 1| = 3", "x^2 - 3x < 4", "x + 2y = 5, 3x - y = 1",
+    "x + y + z = 6, 2x - y + z = 3, x + 2y - z = 2", "factor x^4 - 1", "x^3 - 3x", "cos(x) = x",
+    "inverse [[1,2,3],[0,1,4],[5,6,0]]", "det [[1,2],[3,4]]", "eigenvalues {{4,1},{2,3}}",
+    "1984", "is 97 prime", "gcd(84, 120)", "22/7", "e^(i pi/3)", "pi to 30 digits", "2, 3, 5, 7",
+    "10 km to miles", "72 °F to C", "speed of light", "1 GB to MB", "y'' + y = 0", "y' = y, y(0) = 1",
+    "1/0", "", "integrate", "garbage ?? query", "1 kg to m",
+    "17^100 mod 13", "modular inverse of 4 mod 8", "x^2 ≡ 3 (mod 7)", "x^3 ≡ 2", "3x + 5y = 1 in integers",
+    "2x + 4y = 1 in integers", "u(n+1) = u(n)^2 + 1, u(0) = 1", "u(n+1) = 2u(n) + 1", "hello x",
+    "dot product of (1,2,3) and (4,5,6)", "cross product of (1,2,3) and (4,5,6)", "norm of (3,4)",
+    "cross product of (1,2,3,4) and (1,0,0,0)", "statistics of 2, 4, 4, 4, 5, 5, 7, 9", "mode of 1, 2, 3",
+    "mean of 1.5, 2.5, 10", "P(X = 3) for X ~ B(10, 0.5)", "P(X < 1.96) for X ~ N(0, 1)", "X ~ B(10, 2)",
+    "poisson distribution with lambda = 3, P(X >= 2)", "10 choose 3", "permutations of 5", "anagrams of banana",
+    "laplace transform of t^2", "inverse laplace transform of 1/(s^2+1)", "fourier transform of 1/(1+x^2)",
+    "inverse fourier transform of exp(-k^2)", "tangent line to x^2 at x = 1", "tangent line to sqrt(x) at x = 0",
+    "inflection points of sin(x)", "inflection points of x^4", "asymptotes of (x^2+1)/(x-1)", "asymptotes of x^2",
+    "domain of 1/(x^2-1)", "range of x^2 + 1", "arc length of x^2 from 0 to 1", "divide x^3 - 2x + 1 by x - 1",
+    "divide 17 by 5", "complete the square x^2 + 6x + 5", "inverse function of x^2", "parametric plot (cos t, sin 2t)",
+    "polar plot r = 1 + cos(theta)", "LU decomposition of [[1,2],[3,4]]", "SVD of [[3,0],[4,5]]",
+    "jordan form of [[1,1],[0,1]]", "primes between 10 and 50", "primes between 24 and 28", "cube root of 27",
+    "15% of 80", "sin(x) = 1/2", "polar form of 1 - i", "argument of x", "divide 7.5 by 2",
+    "gradient of x^2 y at (1, 2)", "hessian of x^3 + x y^2", "critical points of x^3 - 3x + y^2",
+    "curl of (y, -x, 0)", "implicit derivative of x^2 + y^2 = 25", "double integral of x y dx dy, x from 0 to 1, y from 0 to 2",
+    "limit of x y/(x^2+y^2) as (x,y) -> (0,0)", "limit of x^2 y/(x^2+y^2) as (x,y) -> (0,0)",
+    "fourier series of x on [-pi, pi]", "integrate 1/x from 1 to 2 numerically", "y' = sin(x y), y(0) = 1 numerically from 0 to 5",
+    "y' = y^2, y(0) = 1 numerically from 0 to 2", "x' = y, y' = -x", "x' = y, y' = -sin(x), x(0) = 1, y(0) = 0",
+    "plot x^2 - y^2 in 3D", "plot x^2 in 3D", "truth table of p and (q or not r)", "is p or not p a tautology",
+    "[0, 2] ∩ [1, 3]", "power set of {1, 2}", "{1, 2} ⊂ {1, 2, 3}", "solve sin x = 0 on [0, 2pi]",
+    "solve x^2 = -1 on [0, 1]", "linear regression of (1, 2), (2, 4), (3, 5)", "exponential fit (0, 2), (1, 5.4), (2, 14.8)",
+    "probability of rolling 7 with two dice", "at least one six in 4 rolls", "convert 255 to base 16", "0.1666...",
+    "0.999...", "sqrt(8) simplified", "how many seconds in a year", "5 ft 10 in to cm", "proton mass",
+    "energy of a 500 nm photon", "volume of a sphere of radius 2 cm", "area of a circle", "100 days from now",
+    "what day of the week was July 4, 1776", "days between 2026-01-01 and 2026-12-25",
+]
+
+
+def english_texts(out):
+    """Every piece of prose in an answer: titles, captions, plain text, \\text{} in LaTeX, steps."""
+    yield from (out.get("error", ""), out.get("warning", ""), out.get("hint", ""))
+    for pod in out["pods"]:
+        yield pod["title"]
+        for it in pod["items"]:
+            yield from (it.get("caption", ""), it.get("plain", ""))
+            yield from re.findall(r"\\text\{([^}]*)\}", it.get("latex") or "")
+        for st in pod.get("steps") or []:
+            yield re.sub(r"\\\((.+?)\\\)", " ", st.get("text") or "")
+            yield from re.findall(r"\\text\{([^}]*)\}", st.get("latex") or "")
+
+
+class EnglishOutputTests(unittest.TestCase):
+    def test_no_french_in_english_answers(self):
+        leaks = []
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for q in QUERIES:
+                for text in english_texts(answer(q, "en")):
+                    if text and FRENCH.search(text.replace("Hôpital", "Hopital")):   # English spelling too
+                        leaks.append(f"{q!r}: {text[:100]!r}")
+        self.assertEqual(leaks, [], "\n" + "\n".join(leaks))
+
+    def test_language_does_not_leak_between_queries(self):
+        self.assertEqual(answer("det [[1,2],[3,4]]", "en")["pods"][1]["title"], "Determinant")
+        self.assertEqual(answer("det [[1,2],[3,4]]", "fr")["pods"][1]["title"], "Déterminant")
+        self.assertEqual(i18n.get_lang(), "fr")
+
+
+if __name__ == "__main__":
+    unittest.main()
