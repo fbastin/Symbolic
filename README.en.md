@@ -1,0 +1,282 @@
+# Symbolic
+
+*Version française : [README.md](README.md)*
+
+A small, local, WolframAlpha-style computation engine: type a query in English
+or French, and it interprets it and returns a series of result panels
+(interpretation, exact result, decimal approximation, alternate forms, plot,
+roots, derivative, antiderivative…).
+
+The mathematics relies on [SymPy](https://www.sympy.org); the interface is a
+framework-free web page (formulas rendered with KaTeX, plots in SVG/canvas).
+
+The interface exists in English and French: **FR / EN** button at the top
+right, or `?lang=en` / `?lang=fr` in the address. The browser remembers the
+choice; otherwise the language follows the host site, then the browser. Results
+(titles, messages, step-by-step solutions) follow the interface language; the
+query itself can always be written in either language.
+
+## Running it
+
+```bash
+pip install -r requirements.txt      # sympy, numpy, mpmath
+python3 -m symbolic --open           # http://127.0.0.1:8000/
+```
+
+Options: `--port 8080`, `--host 0.0.0.0` (not recommended, see *Security*),
+`--workers 2` (simultaneous computations, default: number of cores; beyond
+that, a query waits 10 s and then gets “server busy”), `--sandbox auto|required|off`
+(confinement of the computations, see *Security*).
+
+Online: <https://www.slashbin.net/symbolic/> (see *Hosting on slashbin.net*).
+
+Tests: `python3 -m unittest -v`
+
+## What it can do
+
+| Area | Examples |
+|---|---|
+| Any expression | `x^3 - 3x`, `x^2 sin x`, `sin(x) cos(y)` → roots, plot, domain, range, parity, derivative, antiderivative, extrema, series, limits |
+| Defined functions | `f(x) = x^2 + 1, f(3)`, `u(n) = 3n + 2, u(10)`, `f(x) = x^3 - 2x, f'(2)`, `f(x) = x^2, g(x) = x + 1, f(g(x))`, `find (f ∘ g)(2) where f(x) = x + 1 and g(x) = x^2` |
+| Derivatives | `derivative of x^2 sin x`, `d/dx ln x`, `second derivative of x^4`, `derivative of x^3 at x = 2`, `find dy/dx if x^2 + y^2 = 25` |
+| Integrals | `integrate sin(x)^2 from 0 to pi`, `integrate e^(-x^2) from -oo to oo`, `integral of 1/(1+x^2)`, `integrate by parts ∫ ln(x) dx`, `improper integral of 1/x^2 from 1 to infinity` |
+| Limits | `limit of (1+1/n)^n as n -> oo`, `lim x->0 sin(x)/x`, `limit 1/x as x -> 0+` |
+| Sums, products | `sum of 1/n^2 for n from 1 to oo`, `sum k^2, k=1..n`, `sum of i from 1 to 100`, `sum of the first 50 terms of the arithmetic sequence 2, 5, 8, ...`, `sum of the infinite geometric series 8 + 4 + 2 + ...` |
+| Series | `taylor series of tan x to order 7`, `taylor series of e^x at 1 to order 4`, `Maclaurin series for cos(x) up to x^6`, `fourth degree Taylor polynomial for ln(x) centered at 1` |
+| Sequences | `geometric sequence with first term 5 and ratio 1/2` (general term, sums, behavior), `collatz sequence of 27`, `next term 1, 1, 2, 3, 5, 8`, `find the nth term of 5, 8, 11, 14`, `nth term of the quadratic sequence 2, 6, 12, 20`, `sum of the first 20 terms of 3n - 1` |
+| Equations | `solve x^3 - 6x^2 + 11x - 6 = 0`, `sin(x) = 1/2` (general solution x = 2πn + π/6…), `cos(x) = x`, `x + 2y = 5, 3x - y = 1`, `x^2 - 3x < 4`, `solve 2sin(x) - 1 = 0 on [0, 2pi)` (exact or numerical solutions in an interval), `solve 2 sin x = 1 for 0 ≤ x ≤ 360°`, `solve \|2x - 3\| = 7`, `make t the subject of v = u + at`, substitution X = e^x or X = 2^x (negative values discarded), logarithmic equations (domain conditions, rejected values) |
+| Several variables | `gradient of x^2 y at (1, 2)`, `critical points of x^3 - 3x + y^2` (classified with the Hessian), `implicit derivative of x^2 + y^2 = 25`, `double integral of x y dx dy, x from 0 to 1, y from 0 to 2`, `limit of x y/(x^2+y^2) as (x,y) -> (0,0)` (paths, polar coordinates), `line integral of y dx + x dy along the segment from (0,0) to (1,2)` |
+| Fourier series | `fourier series of x on [-pi, pi]` → coefficients, series, plotted partial sums |
+| Numerical computation | add “numerically”: `y'' + sin(y) = 0, y(0) = 1, y'(0) = 0 numerically from 0 to 10` (LSODA integration, blow-up detected), `solve cos(x) = x on [0, 2]` |
+| Studying a function | `tangent line to ln(x) at x = 1`, `asymptotes of (x^2+1)/(x-1)`, `domain and range of f(x) = sqrt(x - 3)`, `table of variations of x^3 - 3x`, `relative extrema of f(x) = x^3 - 12x`, `intervals where f(x) = x^4 - 4x^3 is increasing`, `where is f(x) = x^3 - 6x^2 concave up`, `is f(x) = x^3 - x even, odd, or neither`, `end behavior of f(x) = -2x^3 + x`, `holes in the graph of (x^2 - 1)/(x - 1)`, `vertex of y = x^2 - 4x + 3` |
+| Analysis | `intermediate value theorem x^3 + x - 1 on [0, 1]`, `is f(x) = \|x\| differentiable at 0`, `mean value theorem for f(x) = x^2 on [1, 3]`, `use a linear approximation of sqrt(x) at x = 4 to estimate sqrt(4.1)`, `d/dx of the integral from 0 to x of sin(t^2) dt` |
+| Extrema and areas | `maximum of x e^(-x)`, `absolute maximum of f(x) = x^3 - 3x on [0, 3]`, `maximize x y subject to x + y = 10` (Lagrange multipliers), `area between x^2 and x from 0 to 1`, `area under x^2 from 0 to 2`, `volume of the solid formed by rotating y = sqrt(x) from x = 0 to 4 about the x-axis` (disks; shells about the y-axis), `average value of f(x) = x^2 on [0, 3]`, `arc length of y = x^(3/2) from 0 to 4` |
+| Series of numbers and power series | `does the series (-1)^n/n converge` (divergence, p-series, ratio and alternating series tests), `ratio test for sum n!/n^n`, `radius of convergence of sum x^n/n`, `interval of convergence of sum (x - 2)^n/n` (with the end points) |
+| Numerical methods | `newton's method for x^3 - 2 = 0` (table of iterations), `trapezoidal rule for the integral of x^2 from 0 to 2 with n = 4` (Simpson, midpoint; error), `left Riemann sum of x^2 on [0, 2] with n = 4`, `Euler's method for dy/dx = x + y, y(0) = 1, h = 0.1, 3 steps` |
+| Curves | `plot sin(x), cos(x) from -pi to pi`, `x^2 + y^2 = 4` (implicit plot), `parametric plot (cos t, sin 2t)`, `polar plot r = 1 + cos(theta)`, `dy/dx for the parametric curve x = t^2, y = t^3`, `parametric equations x = t^2, y = 2t, find the cartesian equation`, `area inside r = 2cos(theta)` |
+| 3D surfaces | `plot sin(x) cos(y) in 3D` (shaded surface, rotate with the mouse or the keyboard); any expression in x and y also shows its surface; `parametric surface (cos u sin v, sin u sin v, cos v)` |
+| Fields | `vector field (y, -x)` (arrows, divergence, curl, potential), `slope field y' = x - y` (with solution curves) |
+| Logic | `truth table of p and (q or not r)`, `(p => q) <=> (not q => not p)` (tautology?) |
+| Sets | `{1, 2, 3} ∪ {3, 4}`, `[0, 2] ∩ [1, 3]`, `(0, 1] ∪ [2, oo)`, `{1, 2} ⊂ {1, 2, 3}`, `power set of {a, b, c}` |
+| Algebra | `factor x^4 - 1`, `factor completely 2x^3 - 8x`, `expand (x+1)^5`, `expand and simplify (x + 4)(x - 2)`, `partial fractions (x+1)/(x^3-x)`, `simplify (x^3 - 8)/(x - 2)` (with the excluded values), `linearize cos(x)^3`, `rationalize the denominator 3/sqrt(5)`, `express 3 sin x + 4 cos x in the form R sin(x + α)`, `complete the square for x^2 + 6x + 2`, `discriminant of 3x^2 + 2x + 1`, `condense log(x) + 2 log(y)` |
+| Polynomials | `divide x^3 - 2x^2 + 4 by x - 3`, `use synthetic division to divide x^3 - 6x^2 + 11x - 6 by x - 1`, `remainder when x^4 - 3x + 2 is divided by x + 1`, `show that (x - 2) is a factor of x^3 - 3x^2 + 4`, `polynomial through (0,1), (1,3), (2,7)` (Lagrange interpolation), `coefficient of x^3 in (1 + x)^7`, `possible rational roots of 2x^3 - 3x^2 - 8x + 12` |
+| Transforms | `laplace transform of t^2 e^t` (with the region of convergence), `fourier transform of exp(-x^2)` |
+| Matrices | `[[2,1],[1,3]]`, `eigenvalues {{4,1},{2,3}}`, `inverse [[1,2,3],[0,1,4],[5,6,0]]`, `inverse of the matrix [[2, 1], [5, 3]]`, `determinant of [[1, 2, 3], [4, 5, 6], [7, 8, 10]]`, `SVD of [[3,0],[4,5]]`, `solve [[1,2],[3,4]] X = [5,6]`, `solve using matrices x + y + z = 6, 2x - y + z = 3, x + 2y - z = 2`, `are (1,2,3), (4,5,6), (7,8,9) linearly independent` (dependency relation), `null space basis of [[1,1,1],[1,2,3]]` |
+| Vectors | `cross product of (1,2,3) and (4,5,6)`, `magnitude of the vector (3, -4)`, `unit vector in the direction of (3, 4)`, `angle between the vectors (1, 2) and (3, 4)` |
+| Analytic geometry | `distance from (1,2) to (4,6)`, `midpoint of (1, 2) and (5, 8)`, `line through (1,2) and (3,4)`, `find the equation of the line through (1, 2) with slope 3`, `x-intercept and y-intercept of 2x + 3y = 6`, `slope of a line perpendicular to y = 2x + 1`, `area of the triangle (0,0), (4,0), (0,3)` (and of any polygon), `circle through (0,0), (1,0), (0,1)`, `intersection of y = x^2 and y = x + 2`, `equation of the circle with center (2, -3) and radius 4`, `plane through (1,0,0), (0,1,0) and (0,0,1)`, `center and radius of x^2 + y^2 - 4x + 6y = 3`, `intersection of the planes x + y = 1 and y + z = 2`, `sphere with center (1,2,3) and radius 2` |
+| Conics | `foci of the ellipse x^2/25 + y^2/9 = 1`, `vertices and asymptotes of the hyperbola x^2/9 - y^2/16 = 1`, `focus and directrix of the parabola y = x^2/8` |
+| Complex numbers | `divide (2 + 3i)/(1 - i)`, `modulus of 3 + 4i`, `write 1 + i in polar form`, `fifth roots of 1` (drawn on the circle), `e^(i pi/3)`, `find the cube roots of 8`, `use De Moivre's theorem to find (1 + i)^8`, `convert (1, sqrt(3)) to polar coordinates`, `convert r = 2 sin(theta) to rectangular form` |
+| Trigonometry | `convert 150 degrees to radians`, `convert 5pi/6 to degrees`, `exact value of sin(5pi/6)`, `cos(225°)`, `amplitude and period of y = 3 sin(2x)`, `find tan(2θ) if tan θ = 3/4`, `verify the identity tan(x) + cot(x) = sec(x)csc(x)` (step-by-step proof: sines and cosines, common denominator, sin² + cos² = 1, factoring; a counterexample when the equation is false), `solve the triangle a = 7, b = 10, A = 30°` (ambiguous case), `law of cosines a = 5, b = 7, C = 60°` |
+| Statistics | `statistics of 2, 4, 4, 4, 5, 5, 7, 9`, `mean, median and standard deviation of 4, 8, 15, 16, 23, 42`, `quartiles of 1, 2, 3, 4, 5, 6, 7, 8, 100` (three conventions, outliers), `five number summary of 2, 5, 7, 8, 9, 11, 14`, `95% confidence interval mean 10 sd 2 n = 25` (Student or normal, proportions), `z-score of 85 with mean 70 and standard deviation 10` |
+| Regression | `linear regression of (1, 2), (2, 4), (3, 5), (4, 4), (5, 6)`, `least squares regression line for (1, 2), (2, 3), (3, 5), (4, 4), (5, 6)`, `correlation coefficient of (1, 2), (2, 4), (3, 5), (4, 4), (5, 5)` → exact model, r, R², residuals, plot |
+| Dice and cards | `probability of rolling 7 with two dice`, `at least one six in 4 rolls`, `probability of drawing 2 aces from a deck without replacement`, `number of 5-card hands with exactly 2 aces`, `probability of a full house in poker` |
+| Probability | `P(X = 3) for X ~ B(10, 0.5)`, `P(X < 1.96) for X ~ N(0, 1)`, `normal distribution with mean 100 and sd 15, P(X > 130)`, `90th percentile of N(100, 15)`, `binomial n = 10, p = 0.3, P(X ≤ 2)`, `probability the first success is on the 4th trial with p = 0.2`, `expected value of X with values 0, 1, 2 and probabilities 0.2, 0.5, 0.3`, `P(A\|B) with P(A and B) = 0.2 and P(B) = 0.5`, `are A and B independent if P(A) = 0.5, P(B) = 0.4, P(A and B) = 0.2`, `birthday problem 23 people` |
+| Counting | `10 choose 3`, `10P3`, `how many ways to arrange the letters of MISSISSIPPI` |
+| Numbers | `360`, `is 97 prime`, `22/7`, `pi to 100 digits`, `2^64 + 1`, `MMXXVI`, `15th fibonacci number`, `pascal's triangle 6`, `0.1666...` → fraction, `express 0.3 recurring as a fraction`, `write 0.00045 in standard form`, `write 3.2 × 10^5 as an ordinary number`, `convert 255 to base 16`, `0b1011 xor 0b0110`, `two's complement of -5 in 8 bits`, `golden ratio` |
+| Arithmetic | `highest common factor of 84 and 120`, `lowest common multiple of 12 and 18`, `write 360 as a product of prime factors`, `euler totient of 100`, `bezout coefficients for 240 and 46`, `remainder of 2^100 divided by 7` |
+| Percentages and rounding | `15% tip on 80`, `increase 80 by 15%`, `price after a 20% discount on $45`, `20% VAT on 150`, `after a 20% decrease the price is £64, what was the original price`, `round 3.14159 to 2 decimals`, `share £64 in the ratio 3:5` |
+| Finance | `compound interest 1000 at 5% for 10 years` (monthly, continuous, simple; doubling time), `compound interest on $1000 at 5% compounded monthly for 10 years`, `continuous compounding $5000 at 4% for 3 years`, `monthly payment on a 200000 loan at 3% for 20 years` (amortization table), `present value of 1000 in 5 years at 4%`, `a population of 2000 doubles every 3 years, how many after 10 years` |
+| Chemistry | `molar mass of CuSO4·5H2O` (composition, molecular formula), `balance C6H12O6 + O2 -> CO2 + H2O`, `mass of 2 mol of water` (IUPAC atomic masses), `electron configuration of iron` (abbreviated form, Madelung exceptions, period, group, block, shells), `pH of 0.01 M HCl` (strong acids and bases, some weak acids, very dilute solutions) |
+| Modular arithmetic | `17^100 mod 13`, `2^(10^18) mod 7`, `inverse of 7 mod 26 step by step`, `x^2 ≡ 2 mod 7`, `x ≡ 2 mod 3, x ≡ 3 mod 5` |
+| Integer equations | `x^2 + y^2 = 25 in integers`, `pell equation x^2 - 2y^2 = 1` |
+| Recurrences | `u(n+1) = 2u(n) + 1, u(0) = 0`, `u_{n+2} = u_{n+1} + u_n, u_0 = 0, u_1 = 1` → closed form and first terms |
+| Units | `100 km/h to m/s`, `72 °F to C`, `1 light year to km`, `how many seconds in a year`, `5 ft 10 in to cm`, `energy of a 500 nm photon`, `convert 45 degrees to radians` (exact value), `1 ton in pounds`, `3h20 + 2h55` |
+| Physics | `kinetic energy of a 2 kg mass at 3 m/s`, `weight of 70 kg on the moon`, `period of a pendulum of 1 m`, `free fall from 20 m`, `ohm's law U = 12 V and R = 4 ohms`, `E = mc^2 for 1 g`, `time to travel 100 km at 80 km/h`, `gravitational force between the Earth and the Moon`, `resistors 10 ohms and 20 ohms in parallel`, `heat needed to warm 1 kg of water from 20 °C to 100 °C`, `what fraction of carbon 14 remains after 1000 years`, `a projectile is launched at 20 m/s at 30° to the horizontal, find its range`, `suvat u = 2, a = 3, t = 4, find s`, `s(t) = t^3 - 6t^2 + 9t, find the velocity and acceleration`, `v(t) = 3t^2 - 2t, find the displacement from t = 0 to t = 2` |
+| Constants | `speed of light`, `golden ratio`, `speed of light in km/h` (a constant in the unit you ask for) |
+| Geometry | `area of a circle of radius 3 cm`, `area of a triangle with sides 3, 4, 5` (Heron, angles, type, inscribed and circumscribed circles), `hypotenuse of a right-angled triangle with sides 6 and 8`, `area of a sector with radius 6 and angle 40°`, `arc length with radius 5 and angle 72°`, `volume of a cone with radius 3 and height 4`, `surface area of a sphere with radius 5` |
+| Dates | `what day of the week was July 4, 1776`, `100 days from now` (answers relative to today, never cached), `friday the 13ths in 2026`, `easter 2027`, `is 2028 a leap year`, `how old is someone born on March 3, 1990`, `week number of March 15, 2027`, `time between 8:15 and 17:40` |
+| Differential equations | `y'' + y = 0`, `y' = y, y(0) = 1`, `y'' + 2y' + y = sin x`, `solve the differential equation dy/dx = xy with y(0) = 1`, `logistic growth dP/dt = 0.1P(1 - P/1000), P(0) = 100`, non-linear `y' = (x + y)^2`, `2xy + (x^2 + 3y^2) y' = 0`, `y y'' = y'^2`; systems `x' = y, y' = -sin(x) - 0.5 y, x(0) = 2, y(0) = 0` (solution, type of equilibrium, phase portrait) |
+| Number theory | `primitive root mod 7`, `65 as a sum of two squares`, `partitions of 10`, `trailing zeros of 100!` |
+| Counting and graphs | `permutation (1 2 3)(2 3)` (cycles composed right to left), `complete graph on 5 vertices` (drawing and properties) |
+| Advanced algebra | `groebner basis of x^2 + y, x y - 1`, `quadratic form x^2 + 2xy + 3y^2` (matrix, signature, Gauss reduction), `range of values of k for which x^2 + kx + 9 = 0 has no real roots`, `locus of points z such that \|z - 1\| = \|z + i\|` |
+| Complex analysis and transforms | `residue of 1/(z^2 + 1) at i`, `z-transform of 2^n` |
+| Numerical methods (more) | `fixed point of cos(x)` (iterations, stability), `euler method y' = y, y(0) = 1, h = 0.1 to 1` (compared with the exact solution), `bisection x^3 - 2 on [1, 2]`, `Newton-Raphson for x^3 - 2x - 5 = 0 starting at x = 2` |
+| Differential geometry | `curvature of y = x^2 at 0`, `tangent plane to z = x^2 + y^2 at (1, 1)`, `integral of e^(-x^2 - y^2) over R^2` |
+| Optimization | `maximize 3x + 2y subject to x + y <= 4, x + 3y <= 6, x >= 0, y >= 0` (linear programming: vertices, plotted feasible region, unbounded or empty problems), `minimum of x^x for x > 0`, `maximize the area of a rectangle with perimeter 100` |
+| Tests and distributions | `chi-square test observed 10, 20, 30 expected 20, 20, 20`, `chi-square test of independence for [[10, 20], [30, 40]]`, `0.975 quantile of the t distribution with 10 degrees of freedom`, `stationary distribution of [[0.9, 0.1], [0.5, 0.5]]` (Markov chain), `one sample t test with mean 52, hypothesized mean 50, s = 5, n = 25`, `two proportion z test 45 out of 100 vs 30 out of 100`, `hypothesis test binomial B(20, 0.3), X = 10, 5% significance, one tailed` (critical region), `confidence interval for a proportion with 120 successes out of 400`, `margin of error for p = 0.5, n = 1000 at 95% confidence`, `sample size for a margin of error of 0.03 at 95% confidence` |
+| Everyday | `BMI for 70 kg and 1.75 m` (WHO category), `what time will it be 3 hours 20 minutes after 10:50 pm` (past midnight), `y varies directly with x and y = 12 when x = 3, find y when x = 5` |
+| Special functions | `chebyshev polynomial T5` (Legendre, Hermite, Laguerre: roots, recurrence, orthogonality) |
+| Plots | `plot x^2 + y^2 < 4 and y > 0` (region of the plane), `contour plot of x^2 - y^2` (with a colour scale) |
+| Homework | worded as in an assignment: `find the derivative of f(x) = (2x + 1)/(x - 3)`, `u_0 = 2, u_{n+1} = sqrt(u_n + 6), limit` (fixed point, monotonicity, proof), `v_n = u_n - 4 where u_{n+1} = 0.5 u_n + 2, show that v is geometric`, `equation of the plane through (1, 0, 0) with normal vector (1, 2, 3)`, `average annual growth rate for a 50 % increase over 5 years`, `substitution u = sqrt(x) in the integral of 1/(1 + sqrt(x))`, `factor x^4 + 1 over the reals`; US (Algebra, Precalculus, AP Calculus, AP Statistics) and UK (GCSE, A level) wording: “make t the subject”, “factorise fully”, “nth term”, “write … in standard form”, “on [0, 2pi)”, “giving your answer to 3 s.f.” |
+| Tree diagrams | drawn whenever the data are conditional: `P(A\|B) with P(A) = 0.3, P(B\|A) = 0.9, P(B\|not A) = 0.2` (branches leading to the result highlighted), partitions `P(M1) = 0.5, P(M2) = 0.3, P(M3) = 0.2, P(D\|M1) = 0.01, P(D\|M2) = 0.02, P(D\|M3) = 0.03, P(M2\|D)` (total probability, Bayes), `tree diagram for 3 coin tosses` |
+| Proof by induction | `prove by induction that 1^2 + 2^2 + ... + n^2 = n(n+1)(2n+1)/6`, `prove by induction that 3 divides n^3 - n`, `prove by induction that 6 divides 7^n - 1`: base case, inductive step and conclusion, or a counterexample when the statement is false |
+| Geography (Earth data) | `capital of Australia`, `population of Nigeria in 2050` (UN estimate or projection, 80 % range, rank, 1950-2050 curve), `distance from Paris to Tokyo` (great circle, initial bearing, map, steps), `largest cities in Brazil`, `life expectancy in Japan` (children per woman, CO₂ per person, urban share), `GDP per capita of Germany`, `most populous countries`, `where is Timbuktu`, `Canada` (country card), `most populous countries in Africa` (rankings by continent), `compare the population of France and Germany`, `area of Canada` (land area, FAO), `population density of Japan in 2050` (80 % range), `most densely populated countries`, `largest countries in Africa` |
+
+French queries work too (`dérivée de x^2 sin x`, `résoudre …`, `montrer par
+récurrence que …`, `capitale de l'Australie`…): the French README lists them.
+
+### Step-by-step solutions
+
+Results that lend themselves to it carry a **Steps** button: it unfolds the
+working, written in the interface language, which you can follow one step at a
+time or show all at once. Adding “step by step”, “show steps”, « étape par
+étape » or « pas à pas » to the query opens this panel directly.
+
+| Computation | Working shown |
+|---|---|
+| Derivatives | sum, product, quotient and power rules, standard derivatives, chain rule, then simplification |
+| Antiderivatives and integrals | linearity, substitution, integration by parts (cyclic too), partial fractions, standard antiderivatives, fundamental theorem for the bounds |
+| Equations | isolating the unknown (ln, exponential, roots, sin/cos/tan with k ∈ ℤ), linear and quadratic (discriminant), obvious root + factoring, biquadratic equations, rational equations (excluded values) |
+| Linear systems | augmented matrix and Gauss-Jordan elimination, row operations in detail |
+| Limits | direct substitution, factoring a 0/0 form, L'Hôpital's rule, leading terms at infinity |
+| Taylor expansions | successive derivatives, Taylor's formula |
+| Matrices | determinant (2×2, cofactor expansion along a row, triangularization), inverse (2×2 formula, Gauss-Jordan) |
+| Arithmetic | prime factorization by repeated division, Euclid's algorithm (gcd, lcm) |
+| Expanding, factoring | binomial formula, distributivity; common factor, special products, roots of a quadratic, obvious root then division |
+| Gradient | partial derivatives one at a time, the other variables held constant |
+| Systems of differential equations | 2×2 linear systems: matrix form, eigenvalues and eigenvectors (real or complex), general solution |
+| Differential equations | first-order linear (homogeneous solution, then a constant solution or variation of the constant), separable (constant solutions, separation, integration, explicit form and choice of the branch), constant coefficients of order n (characteristic equation and discriminant, undetermined coefficients with resonance, superposition), initial conditions; non-linear first order: Bernoulli, exact equations (after an integrating factor μ(x) or μ(y) if needed), homogeneous y' = F(y/x), y' = F(ax + by + c), Riccati (particular solution sought among simple forms), Clairaut (singular solution); second order without y (z = y') or without x (z = y' as a function of y); each general solution is checked by substitution, and becomes the answer when SymPy fails or only gives a complex form |
+| Inequalities | linear (the direction flips when dividing by a negative number), absolute value (a double inequality or the union of two inequalities), sign tables of products and quotients (critical values, excluded values); the result is compared with SymPy's |
+| Sums | sum of a constant term, finite geometric sums and series (convergent when \|q\| < 1), standard sums Σk, Σk², Σk³ by linearity, telescoping sums (partial fractions) |
+| Polynomials and fractions | long division term by term, partial fractions (prior division, factoring the denominator, cover-up method or comparing coefficients), vertex form, simplifying a rational function (excluded values), sum of fractions (common denominator) |
+| Modular arithmetic and bases | modular inverse (Euclid then back-substitution for Bézout), linear congruence ax ≡ b (gcd, division, inverse), change of base (repeated division, powers of the base) |
+| Analysis (more) | implicit derivative, equation of the tangent, extrema (second derivative or change of sign), area between two curves (intersection points, splitting), limits 1^∞, 0^0, ∞^0 (e^(v ln u) then L'Hôpital), Laplace transform (table, linearity, frequency shift), equations a^f = b^g (logarithms) |
+| Recurrences | arithmetic, geometric and arithmetic-geometric sequences (fixed point), second-order linear recurrences (characteristic equation, double root), initial conditions |
+| Limit of a sequence `u_{n+1} = g(u_n)` | g increasing between u_0 and the fixed point: bounds and monotonicity by induction, monotone convergence theorem, then ℓ = g(ℓ) |
+| Proof by induction | base case, inductive step (sums, divisibility, inequalities, recurrent sequences), conclusion |
+| Trigonometric identities | written in sines and cosines, common denominator, sin² + cos² = 1, factoring and cancelling, expanding, double-angle formulas; otherwise the difference of the two sides is shown to be 0 |
+| Linear algebra | eigenvalues and eigenvectors (characteristic polynomial, then each eigenspace by Gaussian elimination), rank, null space (free variables) |
+| Bernoulli equations | substitution z = y^(1−n), linear equation in z, back to y |
+| Distances on the Earth | haversine formula (mean radius 6,371.0088 km), differences in latitude and longitude, central angle |
+
+When no readable working is found (for example `cos(x) = x`), the button simply
+does not appear.
+
+Syntax: implicit multiplication (`2x`, `x sin x`), `^` for powers, `pi`, `e`,
+`i`, `oo` (infinity), `ln`, `log_2(8)`, `|x|`, `n!`, `sin(30°)`, `a mod n`.
+
+A word Symbolic does not know is refused (“Query not understood”) rather than
+read as a product of letters: `mod` is never m·o·d. Only the usual notations stay
+products of variables: groups `xy`, `xyz`, `abc`, and a coefficient followed by a
+variable, `mx`, `kt`, `ax`.
+
+## Layout
+
+```
+symbolic/
+  parsing.py    safe reading of expressions ("natural" notation, whitelist)
+  engine.py     recognizing the query + computing the panels ("pods")
+  units.py      unit conversions and physical constants
+  chemistry.py  atomic masses, reading chemical formulas, balancing reactions
+  geo.py        Earth's geographic data: place lookup, capitals, series, sphere
+  geography.py  geography questions (capitals, population, distances, GDP, indicators)
+  data/earth/   copy of Earth's data (deploy/sync_earth.py)
+  plotting.py   numerical sampling for plots
+  numbers.py    Roman numerals, numbers in words (French, English)
+  i18n.py       language of the results: T("French text") → text in the chosen language
+  locales/      English translations (en_*.py), keyed by the French text
+  sandbox.py    confinement of the computing process (Landlock + seccomp)
+  steps/        step-by-step solutions (calculus.py, algebra.py, arith.py, transforms.py,
+                ode.py, ode_nonlinear.py, inequality.py, sums.py, polynomials.py, analysis.py, linalg.py)
+  server.py     HTTP server (stdlib) + isolated execution of the queries
+  static/       web interface (index.html, i18n.js, app.js, plot.js, style.css)
+tests/          end-to-end tests of the engine, the confinement and the translations
+deploy/         hosting on slashbin.net (systemd service, script), synchronization with Earth
+```
+
+### Geographic data (the Earth project)
+
+Geography answers come from the [Earth](https://github.com/fbastin/Earth)
+project, so that both sites give the same figures. `deploy/sync_earth.py` copies
+its data into `symbolic/data/earth/` (population and indicators as they are;
+countries, cities of at least 15,000 inhabitants and capitals in a lighter
+file) and the simplified coastlines and borders into `symbolic/static/world.json`
+for the maps. `meta.json` keeps Earth's version and the fingerprint of each
+source file:
+
+```bash
+python3 deploy/sync_earth.py ~/Earth            # copy (default: $EARTH_DIR, otherwise ~/Earth)
+python3 deploy/sync_earth.py --check ~/Earth    # is the copy up to date?
+```
+
+`deploy_slashbin.sh` runs the check and warns (without blocking) when Earth has
+changed. A few corrections in `symbolic/geo.py` complete Natural Earth's capital
+flags: secondary capitals (Kyoto, Johannesburg, Lagos…) set aside, roles of
+multiple capitals, chief towns of territories, Astana instead of Nur-Sultan.
+
+Sources and licences: Natural Earth (public domain) and GeoNames (CC BY 4.0)
+for places; United Nations, World Population Prospects 2024 (CC BY 3.0 IGO) for
+population; World Bank (CC BY 4.0), IMF and OECD for GDP, with the ranges of
+the pib-mondial project; Our World in Data (CC BY 4.0) for the indicators,
+including the Global Carbon Project for CO₂.
+
+### Translations
+
+French is the source language: every text the engine displays goes through
+`T("…")` (with named fields, `T("Valeur en %(x)s", x=…)`), and
+`symbolic/locales/en_*.py` gives its English equivalent. The API receives the
+language as `api/query?i=…&lang=en`. `tests/test_i18n.py` checks that every text
+has its translation (with the same fields), that no translation is orphaned,
+that a series of English answers, steps included, contains no French, and that
+French answers contain no English and follow French typography (a space before
+“:” and “;”). The interface texts are in `static/i18n.js`.
+
+## Security
+
+`sympy.parse_expr` ends with an `eval`. Symbolic:
+
+* refuses dangerous characters and words (`__`, a dot next to a letter in any
+  script, quotes, `eval`, `lambda`…), after Unicode NFKC normalization (the
+  form in which Python reads identifiers), and evaluates in a namespace limited
+  to a whitelist of SymPy functions, without `__builtins__`;
+* runs each query in a separate process, with a time limit (≈ 20 s, killed at
+  30 s, 40 s of CPU) and a memory limit (2 GB);
+* on Linux, confines that process before reading the query (`sandbox.py`,
+  without privileges): it closes every inherited descriptor; Landlock only lets
+  it read `/usr`, Python's import paths and Symbolic's code, with no writing and
+  no TCP connection; a seccomp filter forbids sockets (hence D-Bus and local
+  services), `exec`, creating processes (threads remain allowed), `ptrace`, any
+  action on another process of the same user (signals, including through
+  `rt_sigqueueinfo`, resource limits, priority, scheduling), System V shared
+  memory (that of the desktop, which Landlock does not cover), io_uring and
+  keyrings. `tests/test_server.py` attempts each of these escapes in a confined
+  process, harmlessly for the target if the filter let it through (signal 0,
+  unchanged values), and requires a refusal;
+* receives the computing process's answer as JSON, never as a pickle: a
+  compromised process cannot make the server run code;
+* listens only on `127.0.0.1` by default.
+
+`--sandbox auto` (default) confines when the kernel allows it; `--sandbox required`
+refuses to compute without confinement (a test computation checks it at start-up).
+For a public service, use `required`, and put in front a relay that limits the
+rate per address, as on slashbin.net.
+
+## Hosting on slashbin.net
+
+* The engine runs as a systemd user service, `symbolic.service`
+  (`deploy/symbolic.service`, linked into `~/.config/systemd/user/`):
+  `127.0.0.1:8031`, two computations at a time, `--sandbox required`, cgroup
+  caps (2 cores, 3 GB, 64 tasks) and systemd's seccomp filters.
+* In the site, `/var/www/slashbin.net/symbolic/`: `index.php` serves
+  `index.html`, filling the `data-host-slot` placeholder (link back to Projects,
+  in both languages) and giving the site's language (`data-host-lang`);
+  `api.php` relays `api/query?i=…&lang=` to the engine, without a session, with
+  at most 500 characters per query and 30 computations per minute (400 per
+  hour) per address. These three files belong to the site's repository.
+* `deploy/deploy_slashbin.sh` runs the tests, copies `symbolic/static/` into the
+  site (without touching those three files) and restarts the service.
+
+In a systemd *user* service, `ProtectHome=`, `ProtectSystem=` and `PrivateTmp=`
+are silently ignored when AppArmor restricts unprivileged namespaces (Ubuntu
+24.04): this is why the process confines itself. The Landlock calls must be
+added to `SystemCallFilter=` (they are not in `@system-service`).
+
+## Limits
+
+No general knowledge base outside geography (history, weather, leaders,
+currencies, real-time data…): such questions get a message that says so. City
+populations are not dated (urban area for large cities, municipality for the
+others). Steps do not cover everything: for instance neither non-linear
+differential equations that fit none of the forms above, nor sums that are
+neither geometric, polynomial nor telescoping; the **Steps** button then does
+not appear. Formula rendering loads KaTeX from a CDN: offline, formulas show as
+raw LaTeX.
+
+## Licence
+
+Symbolic's code and texts are under the MIT licence: see [LICENSE](LICENSE).
+
+It does not cover the data copied from Earth, `symbolic/data/earth/` and
+`symbolic/static/world.json`: they keep the licences of their sources, listed
+above (section *Geographic data*); those under CC BY require crediting the
+source. KaTeX, loaded from a CDN, is not distributed with Symbolic.

@@ -1,5 +1,7 @@
 # Symbolic
 
+*English version: [README.en.md](README.en.md)*
+
 Un petit moteur de calcul « à la WolframAlpha », local : on tape une requête en
 français ou en anglais, il l'interprète et renvoie une série de panneaux de
 résultats (interprétation, résultat exact, approximation décimale, formes
@@ -106,7 +108,7 @@ Tests : `python3 -m unittest -v`
 | Probabilités et pourcentages (ronde 11) | `P(A) = 0,3, P(B) = 0,5, A et B indépendants, calculer P(A ∩ B)`, `P_A(B) sachant …`, `P(A\|B) avec P(A) = 0.3, P(B\|A) = 0.9, P(B\|non A) = 0.2` (probabilités totales, Bayes), `au moins un 6 en lançant 4 dés`, `nombre de tirages pour que P(au moins un succès) > 0,99 avec p = 0,05`, `X uniforme sur {1, ..., 6}, E(X^2)`, covariance, Bienaymé-Tchebychev, `nombre de mains de 5 cartes avec exactement 2 as` (mots, rangements, tirages avec ou sans remise), `taux d'évolution moyen annuel pour une hausse de 50 % en 5 ans`, `coefficient multiplicateur associé à une baisse de 15 %`, `prix initial si le prix après une hausse de 20 % est de 60 €` |
 | Arbres pondérés | dessinés dès que les données sont conditionnelles : `P(A\|B) avec P(A) = 0.3, P(B\|A) = 0.9, P(B\|non A) = 0.2` (branches menant au résultat mises en évidence), partitions `P(M1) = 0.5, P(M2) = 0.3, P(M3) = 0.2, P(D\|M1) = 0.01, …, P(M2\|D)` (probabilités totales, Bayes), `arbre pondéré P(A) = …`, `arbre pour 3 épreuves de Bernoulli de paramètre 0,3` (1 à 4 épreuves, loi du nombre de succès), `tree diagram for 3 coin tosses` |
 | Raisonnement par récurrence | `Montrer par récurrence que pour tout n ≥ 1, 1 + 2 + ... + n = n(n+1)/2`, `7^n - 1 est divisible par 6`, `pour tout n ≥ 4, 2^n ≥ n^2`, `0 ≤ u_n ≤ u_{n+1} ≤ 4` pour une suite récurrente, `u_n = 4 - 3/2^n` : initialisation, hérédité et conclusion, ou un contre-exemple si la propriété est fausse ; « prove by induction » en anglais |
-| Devoirs en anglais (ronde 12) | programmes américains (Algebra, Precalculus, AP Calculus, AP Statistics) et britanniques (GCSE, A level) : `verify the identity tan(x) + cot(x) = sec(x)csc(x)` (démonstration pas à pas : sinus et cosinus, même dénominateur, sin² + cos² = 1, factorisation ; contre-exemple si l'égalité est fausse), `solve the triangle a = 7, b = 10, A = 30°` (cas ambigu), `foci of the ellipse …`, `convert r = 2 sin(theta) to rectangular form`, `dy/dx for the parametric curve x = t^2, y = t^3`, `area inside r = 2cos(theta)`, `is f(x) = |x| differentiable at 0`, `mean value theorem for …`, `one sample t test …`, `hypothesis test binomial B(20, 0.3), X = 10` (région critique), `margin of error …`, `suvat u = 2, a = 3, t = 4, find s`, `Euler's method …, 3 steps` ; formulations scolaires (« make t the subject », « factorise fully », « nth term », « write … in standard form », « on [0, 2pi) »…) ; aussi en français (« montrer que … = … », « résoudre le triangle », « accroissements finis ») |
+| Devoirs en anglais (ronde 12) | programmes américains (Algebra, Precalculus, AP Calculus, AP Statistics) et britanniques (GCSE, A level) : `verify the identity tan(x) + cot(x) = sec(x)csc(x)` (démonstration pas à pas : sinus et cosinus, même dénominateur, sin² + cos² = 1, factorisation ; contre-exemple si l'égalité est fausse), `solve the triangle a = 7, b = 10, A = 30°` (cas ambigu), `foci of the ellipse …`, `convert r = 2 sin(theta) to rectangular form`, `dy/dx for the parametric curve x = t^2, y = t^3`, `area inside r = 2cos(theta)`, `is f(x) = \|x\| differentiable at 0`, `mean value theorem for …`, `one sample t test …`, `hypothesis test binomial B(20, 0.3), X = 10` (région critique), `margin of error …`, `suvat u = 2, a = 3, t = 4, find s`, `Euler's method …, 3 steps` ; formulations scolaires (« make t the subject », « factorise fully », « nth term », « write … in standard form », « on [0, 2pi) »…) ; aussi en français (« montrer que … = … », « résoudre le triangle », « accroissements finis ») |
 | Géographie (données d'Earth) | `capitale de l'Australie` (capitales multiples : `capitale de l'Afrique du Sud`), `Ottawa est la capitale de quel pays`, `population du Nigeria en 2050` (estimation ou projection de l'ONU, fourchette à 80 %, rang, courbe 1950-2050), `population mondiale`, `nombre d'habitants de Lyon`, `pays les plus peuplés`, `les 5 pays les plus riches`, `plus grandes villes du Japon`, `où se trouve Tombouctou`, `latitude de Sydney`, `distance entre Paris et New York` (orthodromie, cap initial, carte, étapes), `PIB par habitant de l'Allemagne`, `PIB de la Chine en 2020`, `espérance de vie au Japon` (enfants par femme, CO₂ par habitant, part urbaine), `Japon`, `Lyon` (fiches), `pays les plus peuplés d'Afrique` (classements par continent), `comparer la population de la France et de l'Allemagne`, `superficie du Canada` (superficie des terres, FAO), `densité de population du Japon en 2050` (fourchette à 80 %), `pays les plus densément peuplés`, `les plus grands pays d'Afrique`, `superficie de l'Afrique`, `surface de la Terre` |
 
 ### Solutions étape par étape
@@ -137,6 +139,8 @@ ce panneau.
 | Arithmétique modulaire et bases | inverse modulaire (Euclide puis remontée de Bézout), congruence linéaire ax ≡ b (pgcd, division, inverse), changement de base (divisions successives, puissances de la base) |
 | Analyse (suite) | dérivée implicite, équation de la tangente, extremums (dérivée seconde ou changement de signe), aire entre deux courbes (points d'intersection, découpage), limites 1^∞, 0^0, ∞^0 (e^(v ln u) puis L'Hôpital), transformée de Laplace (table, linéarité, décalage en fréquence), équations a^f = b^g (logarithmes) |
 | Suites récurrentes | suites arithmétiques, géométriques, arithmético-géométriques (point fixe), récurrences linéaires d'ordre 2 (équation caractéristique, racine double), conditions initiales |
+| Raisonnement par récurrence | initialisation, hérédité (sommes, divisibilité, inégalités, suites récurrentes), conclusion |
+| Identités trigonométriques | passage en sinus et cosinus, même dénominateur, sin² + cos² = 1, factorisation et simplification, développement, formules d'angle double ; à défaut, la différence des deux membres est ramenée à 0 |
 | Limite d'une suite `u_{n+1} = g(u_n)` | g croissante entre u_0 et le point fixe : encadrement et monotonie par récurrence, théorème de la limite monotone, puis ℓ = g(ℓ) |
 | Algèbre linéaire | valeurs et vecteurs propres (polynôme caractéristique, puis chaque sous-espace propre par le pivot de Gauss), rang, noyau (variables libres) |
 | Équations de Bernoulli | changement d'inconnue z = y^(1−n), équation linéaire en z, retour à y |
@@ -170,7 +174,7 @@ symbolic/
   locales/      traductions anglaises (en_*.py), indexées par le texte français
   sandbox.py    confinement du processus de calcul (Landlock + seccomp)
   steps/        solutions étape par étape (calculus.py, algebra.py, arith.py, transforms.py,
-                ode.py, inequality.py, sums.py)
+                ode.py, ode_nonlinear.py, inequality.py, sums.py, polynomials.py, analysis.py, linalg.py)
   server.py     serveur HTTP (stdlib) + exécution isolée des requêtes
   static/       interface web (index.html, i18n.js, app.js, plot.js, style.css)
 tests/          tests de bout en bout du moteur, du confinement et des traductions
@@ -210,17 +214,20 @@ Le français est la langue source : chaque texte affiché par le moteur passe pa
 `T("…")` (avec des champs nommés, `T("Valeur en %(x)s", x=…)`), et
 `symbolic/locales/en_*.py` donne son équivalent anglais. L'API reçoit la langue
 par `api/query?i=…&lang=en`. `tests/test_i18n.py` vérifie que chaque texte a sa
-traduction (avec les mêmes champs), qu'aucune traduction n'est orpheline, et
+traduction (avec les mêmes champs), qu'aucune traduction n'est orpheline,
 qu'une série de réponses anglaises, étapes comprises, ne contient pas de
-français. Les textes de l'interface sont dans `static/i18n.js`.
+français, et que les réponses françaises ne contiennent pas d'anglais et
+respectent la typographie (espace avant « : » et « ; »). Les textes de l'interface sont dans `static/i18n.js`.
 
 ## Sécurité
 
 `sympy.parse_expr` finit par un `eval`. Symbolic :
 
-* refuse les caractères et mots dangereux (`__`, `.`, guillemets, `eval`,
-  `lambda`…) et évalue dans un espace de noms limité à une liste blanche de
-  fonctions SymPy, sans `__builtins__` ;
+* refuse les caractères et mots dangereux (`__`, un point collé à une lettre de
+  n'importe quel alphabet, guillemets, `eval`, `lambda`…), après normalisation
+  Unicode NFKC (la forme sous laquelle Python lit les identifiants), et évalue
+  dans un espace de noms limité à une liste blanche de fonctions SymPy, sans
+  `__builtins__` ;
 * exécute chaque requête dans un processus séparé, avec une limite de temps
   (≈ 20 s, arrêt forcé à 30 s, 40 s de CPU) et de mémoire (2 Go) ;
 * sous Linux, confine ce processus avant de lire la requête (`sandbox.py`,
