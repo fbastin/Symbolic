@@ -879,9 +879,9 @@ class SixthRoundTests(unittest.TestCase):
         self.assertEqual(texts(pods("comatrice de [[1,2],[3,4]]")[1]["Comatrice"]), "[[4, -3], [-2, 1]]")
 
     def test_probability(self):
-        self.assertEqual(texts(pods("probabilité conditionnelle P(A|B) avec P(A et B) = 0.2 et P(B) = 0.5")[1]["Résultat"]), "P(A|B) = 2/5")
+        self.assertEqual(texts(pods("probabilité conditionnelle P(A|B) avec P(A et B) = 0.2 et P(B) = 0.5")[1]["Résultat"]), "P(A|B) = 2/5 = 0.4")
         p = pods("P(A ou B) avec P(A) = 0.3, P(B) = 0.4, P(A et B) = 0.1")[1]
-        self.assertEqual(texts(p["Résultat"]), "P(A∪B) = 3/5")
+        self.assertEqual(texts(p["Résultat"]), "P(A∪B) = 3/5 = 0.6")
         self.assertEqual(texts(p["Calcul"]), "P(A∪B) = 3/5")
         self.assertTrue(texts(pods("probabilité d'avoir 2 filles sur 3 enfants")[1]["Probabilité"]).startswith("3/8"))
         self.assertTrue(texts(pods("on tire 2 boules dans une urne de 3 rouges et 5 bleues, probabilité de 2 rouges")[1]["Probabilité"])
@@ -1459,9 +1459,9 @@ class EleventhRoundTests(unittest.TestCase):
         self.assertIn("x + y = 0", texts(pods("ensemble des points M d'affixe z tels que |z - 1| = |z + i|")[1]["Résultat"]))
 
     def test_probability_and_counting(self):
-        self.assertEqual(texts(pods("P(A) = 0,3, P(B) = 0,5, A et B indépendants, calculer P(A ∩ B)")[1]["Résultat"]), "P(A∩B) = 3/20")
-        self.assertEqual(texts(pods("P_A(B) sachant P(A ∩ B) = 0,12 et P(A) = 0,4")[1]["Résultat"]), "P(B|A) = 3/10")
-        self.assertEqual(texts(pods("P(A|B) avec P(A) = 0.3, P(B|A) = 0.9, P(B|non A) = 0.2")[1]["Résultat"]), "P(A|B) = 27/41")
+        self.assertEqual(texts(pods("P(A) = 0,3, P(B) = 0,5, A et B indépendants, calculer P(A ∩ B)")[1]["Résultat"]), "P(A∩B) = 3/20 = 0.15")
+        self.assertEqual(texts(pods("P_A(B) sachant P(A ∩ B) = 0,12 et P(A) = 0,4")[1]["Résultat"]), "P(B|A) = 3/10 = 0.3")
+        self.assertEqual(texts(pods("P(A|B) avec P(A) = 0.3, P(B|A) = 0.9, P(B|non A) = 0.2")[1]["Résultat"]), "P(A|B) = 27/41 ≈ 0.658537")
         self.assertIn("671/1296", texts(pods("probabilité d'obtenir au moins un 6 en lançant 4 dés")[1]["Probabilité"]))
         self.assertIn("Convention", pods("X suit une loi normale N(10, 4), P(X < 12)")[1])
         self.assertEqual(texts(pods("nombre de mains de 5 cartes avec exactement 2 as")[1]["Résultat"]), "103776")
@@ -1469,6 +1469,34 @@ class EleventhRoundTests(unittest.TestCase):
         self.assertEqual(texts(pods("nombre de tirages pour que P(au moins un succès) > 0,99 avec p = 0,05")[1]["Résultat"]), "n ≥ 90")
         self.assertEqual(texts(pods("X uniforme sur {1, ..., 6}, E(X^2)")[1]["Résultat"]), "E(X^2) = 91/6")
         self.assertIn("4/9", texts(pods("inégalité de Bienaymé-Tchebychev avec V(X) = 4 et a = 3")[1]["Résultat"]))
+
+    def test_probability_trees(self):
+        out, p = pods("P(A|B) avec P(A) = 0.3, P(B|A) = 0.9, P(B|non A) = 0.2")
+        tree = p["Arbre pondéré"]["plot"]
+        self.assertEqual(tree["type"], "tree")
+        a, not_a = tree["root"]["children"]
+        self.assertEqual((a["plabel"], not_a["plabel"]), ("0.3", "0.7"))
+        self.assertEqual([c["llabel"] for c in not_a["children"]], [r"P(\bar{A} \cap B) = 0.14", r"P(\bar{A} \cap \bar{B}) = 0.56"])
+        self.assertEqual([c["hl"] for c in a["children"] + not_a["children"]], [True, False, True, False])   # the leaves in B
+        p = pods("P(M1) = 0.5, P(M2) = 0.3, P(M3) = 0.2, P(D|M1) = 0.01, P(D|M2) = 0.02, P(D|M3) = 0.03, P(M2|D)")[1]
+        self.assertEqual(texts(p["Résultat"]), "P(M2|D) = 6/17 ≈ 0.352941")
+        self.assertEqual(len(p["Arbre pondéré"]["plot"]["root"]["children"]), 3)
+        self.assertEqual(texts(pods("P(D) avec P(A1) = 0.6, P(A2) = 0.4, P(D|A1) = 0.1, P(D|A2) = 0.05")[1]["Résultat"]), "P(D) = 2/25 = 0.08")
+        p = pods("arbre pour 3 épreuves de Bernoulli de paramètre 0,3")[1]
+        self.assertEqual(texts(p["Loi du nombre de succès X"]).split(" | ")[1], "P(X = 1) = 0.441")
+        self.assertIn("Probability tree", answer_pods("tree diagram for 3 coin tosses", "en"))
+        self.assertNotIn("Arbre pondéré", pods("P(A ∪ B) avec P(A) = 0.4, P(B) = 0.5, P(A ∩ B) = 0.2")[1])
+
+    def test_arctan_sums_and_proofs(self):
+        p = pods("arctan(1) + arctan(2) + arctan(3)")[1]
+        self.assertEqual(texts(p["Résultat"]), "pi")
+        self.assertIn("tan S = 0", texts(p["Justification"]))
+        self.assertEqual(texts(pods("4 arctan(1/5) - arctan(1/239)")[1]["Résultat"]), "pi/4")
+        self.assertEqual(texts(pods("arctan(2) + arctan(1/2)")[1]["Résultat"]), "pi/2")
+        self.assertEqual(texts(pods("simplifier arctan(1/2) + arctan(1/3)")[1]["Forme simplifiée"]), "pi/4")
+        proof = texts(pods("v_n = u_n - 4 avec u_{n+1} = 0.5 u_n + 2, montrer que v est géométrique")[1]["Démonstration"])
+        self.assertIn("(u_n/2 + 2) - 4", proof)
+        self.assertIn("(1/2) × (u_n - 4)", proof)
 
     def test_rates(self):
         self.assertIn("8.447", texts(pods("taux d'évolution moyen annuel pour une hausse de 50 % en 5 ans")[1]["Résultat"]))

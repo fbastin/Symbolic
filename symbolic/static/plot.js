@@ -1,5 +1,6 @@
 /* Symbolic — SVG / canvas plots for the data returned by /api/query.
- * Plot kinds: line (with optional area + points), points, density, implicit. */
+ * Plot kinds: line (with optional area + points), points, density, implicit, region, contour, curve, surface, field,
+ * map, tree. */
 (function () {
   "use strict";
   const L = (key) => (window.SymbolicI18n ? window.SymbolicI18n.t(key) : key);
@@ -793,6 +794,61 @@
     });
   }
 
+  /* ------------------------------------------------------------ probability tree
+   * p.root = {children: [{label, plabel, llabel?, hl?, children?}, …]}: labels are LaTeX; the branch weight plabel
+   * sits on the branch, the leaf caption llabel to the right of the leaf; hl marks the branches that lead to the answer. */
+  function treePlot(container, p) {
+    const leaves = [];
+    let depth = 0, longest = 0;
+    (function walk(n, d) {
+      n.depth = d;
+      depth = Math.max(depth, d);
+      if (n.children && n.children.length) n.children.forEach((c) => walk(c, d + 1));
+      else { leaves.push(n); longest = Math.max(longest, (n.llabel || "").replace(/\\[a-z]+|[{}]/g, "").length); }
+    })(p.root, 0);
+    if (!depth) return;
+    const width = Math.max(300, Math.min(720, container.clientWidth || 600));
+    const leafW = Math.min(width * 0.42, 16 + 7.5 * longest);
+    const rowH = leaves.length > 8 ? 30 : 42;
+    const height = leaves.length * rowH + 8;
+    const x0 = 12, colW = (width - leafW - x0 - 20) / depth;
+    leaves.forEach((n, i) => { n.y = 4 + rowH * (i + 0.5); });
+    (function place(n) {
+      n.x = x0 + n.depth * colW;
+      if (n.children && n.children.length) {
+        n.children.forEach(place);
+        n.y = (n.children[0].y + n.children[n.children.length - 1].y) / 2;
+      }
+    })(p.root);
+    const box = document.createElement("div");
+    box.className = "plot tree";
+    box.style.maxWidth = width + "px";
+    box.style.height = height + "px";
+    const svg = el("svg", { viewBox: `0 0 ${width} ${height}`, width, height, role: "img", "aria-label": p.aria || L("plot") }, box);
+    container.appendChild(box);
+    const html = (cls, latex, x, y) => {
+      const d = document.createElement("div");
+      d.className = cls;
+      d.style.left = x.toFixed(1) + "px";
+      d.style.top = y.toFixed(1) + "px";
+      d.innerHTML = texHTML(latex);
+      box.appendChild(d);
+      return d;
+    };
+    const plain = el("g", { class: "branch" }, svg);
+    const marked = el("g", { class: "branch hl" }, svg);
+    (function draw(n) {
+      (n.children || []).forEach((c) => {
+        el("line", { x1: n.x + (n.depth ? 10 : 0), y1: n.y, x2: c.x - 10, y2: c.y }, c.hl ? marked : plain);
+        if (c.plabel) html("tree-p" + (c.hl ? " hl" : ""), c.plabel, (n.x + c.x) / 2, (n.y + c.y) / 2);
+        html("tree-node" + (c.hl ? " hl" : ""), c.label, c.x, c.y);
+        if (c.llabel) html("tree-leaf", c.llabel, c.x + 18, c.y);
+        draw(c);
+      });
+    })(p.root);
+    el("circle", { cx: p.root.x, cy: p.root.y, r: 3.5, class: "tree-root" }, svg);
+  }
+
   window.SymbolicPlot = {
     render(container, p) {
       try {
@@ -806,6 +862,7 @@
         if (p.type === "surface") return surfacePlot(container, p);
         if (p.type === "field") return fieldPlot(container, p);
         if (p.type === "map") return mapPlot(container, p);
+        if (p.type === "tree") return treePlot(container, p);
       } catch (e) {
         console.error(e);
         container.textContent = L("plotUnavailable");

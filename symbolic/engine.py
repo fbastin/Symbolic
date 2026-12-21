@@ -1365,8 +1365,48 @@ def _linearize(e):
     return cur
 
 
+def _atan_sum_exact(e):
+    """Σ c·arctan(r) + qπ (c integer, r exact) in closed form, or None. tan of the sum is exact by the addition formula
+    tan(a + b) = (tan a + tan b) / (1 − tan a tan b), kept as a pair (numerator, denominator) so that tan = ∞ is allowed;
+    the multiple of π then comes from the numerical value. Returns (value, tan of the sum as an expression or zoo)."""
+    if not (e.is_number and e.has(sp.atan)) or e.has(sp.I):
+        return None
+    pairs = []
+    for term in sp.Add.make_args(sp.expand(e)):
+        c, rest = term.as_coeff_Mul()
+        if isinstance(rest, sp.atan) and c.is_Integer and 0 < abs(c) <= 24 and rest.args[0].is_number:
+            pairs += [(rest.args[0], 1 if c > 0 else -1)] * abs(int(c))
+        elif rest == sp.pi and c.is_Rational and c.q in (1, 2, 3, 4, 6):
+            t = sp.tan(c * sp.pi)
+            pairs.append((S.One, S.Zero) if t is sp.zoo else (t, 1))
+        else:
+            return None
+    if len(pairs) < 2:
+        return None
+    n, d = S.Zero, S.One
+    for a, sgn in pairs:
+        if isinstance(sgn, sp.Basic) and sgn == 0:          # tan = ∞ (a multiple of π/2): tan(x + π/2) = −1/tan x
+            n, d = -d, n
+            continue
+        a = a * sgn
+        n, d = sp.radsimp(n + a * d), sp.radsimp(d - a * n)
+    if d == 0:
+        base, t = sp.pi / 2, sp.zoo
+    else:
+        t = sp.radsimp(sp.nsimplify(n / d)) if (n / d).is_Rational else sp.radsimp(n / d)
+        base = sp.atan(t)
+    k = int(round(float((sp.N(e, 30) - sp.N(base, 30)) / sp.pi)))
+    v = sp.nsimplify(base + k * sp.pi) if base.has(sp.pi) or base == 0 else base + k * sp.pi
+    if abs(sp.N(e - v, 60)) > 1e-45 or sp.count_ops(v) >= sp.count_ops(e):
+        return None
+    return v, t
+
+
 def _simplify(e):
     """sp.simplify, but a rational function is cancelled even when the count of operations ties."""
+    exact = _atan_sum_exact(e) if isinstance(e, sp.Basic) else None
+    if exact:
+        return exact[0]
     r = sp.simplify(e)
     gens = sorted(e.free_symbols, key=str)
     if not gens or not e.is_rational_function():
@@ -5558,8 +5598,18 @@ def number_pods(v, text, res, primary=None):
                 v = w
         except Exception:
             pass
+    exact = _atan_sum_exact(v)
+    if exact:
+        v, t = exact
     if different(v, shown) and not v.is_Float:
         res.pod(T("Résultat"), lambda: item(v), primary=primary is None)
+    if exact:
+        res.add(T("Justification"), [item(latex=(r"\tan S = \infty" if t is sp.zoo else rf"\tan S = {tex(t)}"),
+                                          text="tan S = ∞" if t is sp.zoo else f"tan S = {txt(t)}",
+                                          caption=T("formule d'addition tan(a + b) = (tan a + tan b) / (1 − tan a tan b), appliquée terme à terme")),
+                                     item(latex=rf"S \approx {num_str(sp.N(v, 15), 10)[0]} \implies S = {tex(v)}",
+                                          text=f"S ≈ {num_str(sp.N(v, 15), 10)[0]} ⟹ S = {txt(v)}",
+                                          caption=T("la valeur approchée fixe le multiple de π"))])
     if not is_int and not v.is_Rational and v.is_real is not False:
         def decimal():
             a = sp.N(v, 50)
@@ -12418,6 +12468,138 @@ def _event_key(e):
     return e.replace(" ", "")
 
 
+def _tree_num(v):
+    """A branch weight: a short decimal when it terminates (0.3, 0.125), a fraction otherwise (1/3)."""
+    v = sp.nsimplify(v)
+    if v.is_Rational and (v * 10 ** 6).is_Integer:
+        from decimal import Decimal
+        return format((Decimal(int(v.p)) / Decimal(int(v.q))).normalize(), "f")
+    return tex(v)
+
+
+def _prob_decimal(v):
+    """' = 0.41' after 41/100, ' ≈ 0.658537' after 27/41, nothing after an integer: (latex, text)."""
+    if v.is_Integer:
+        return "", ""
+    if (v * 10 ** 6).is_Integer:
+        return f" = {_tree_num(v)}", f" = {_tree_num(v)}"
+    return rf" \approx {num_str(v, 6)[0]}", f" ≈ {num_str(v, 6)[0]}"
+
+
+def _tree_txt(v):
+    """Plain-text twin of _tree_num."""
+    v = sp.nsimplify(v)
+    return _tree_num(v) if v.is_Rational and (v * 10 ** 6).is_Integer else txt(v)
+
+
+def _ev_tex(key):
+    """LaTeX of an event named by _event_key: '¬A∩B' gives Ā ∩ B."""
+    key = re.sub(r"¬(\w+)", r"\\bar{\1}", key)
+    return key.replace("∩", r" \cap ").replace("∪", r" \cup ").replace("|", r" \mid ")
+
+
+def _event_holds(key, atoms):
+    """Whether the event ``key`` (∪ of ∩ of literals, ¬ allowed) holds for the outcome ``atoms`` (name -> bool)."""
+    def lit(t):
+        neg = t.startswith("¬")
+        v = atoms.get(t.lstrip("¬"))
+        return None if v is None else v != neg
+    vals = [[lit(t) for t in part.split("∩")] for part in key.split("∪")]
+    if any(v is None for part in vals for v in part):
+        return False
+    return any(all(part) for part in vals)
+
+
+def _two_event_tree(A, B, pA, pBA, pBnA, target):
+    """The weighted tree A / Ā, then B / B̄; the leaves that make up the target event (or its condition) are marked."""
+    cond = target.split("|")[1] if "|" in target else target
+    kids = []
+    for a_in, first, p1, pb in ((True, A, pA, pBA), (False, rf"\bar{{{A}}}", 1 - pA, pBnA)):
+        sub = []
+        for b_in, second, p2 in ((True, B, pb), (False, rf"\bar{{{B}}}", 1 - pb)):
+            sub.append({"label": second, "plabel": _tree_num(p2), "hl": _event_holds(cond, {A: a_in, B: b_in}),
+                        "llabel": rf"P({first} \cap {second}) = {_tree_num(p1 * p2)}"})
+        kids.append({"label": first, "plabel": _tree_num(p1), "hl": any(c["hl"] for c in sub), "children": sub})
+    return {"type": "tree", "aria": T("Arbre pondéré"), "root": {"children": kids}}
+
+
+def _partition_probability(known, target, res, tree):
+    """P(D) by total probability over a partition A1, …, An given P(Ai) and P(D|Ai), Bayes P(Ai|D), and the tree."""
+    conds = {}
+    for key, v in known.items():
+        m_ = re.fullmatch(r"(¬?\w+)\|(\w+)", key)
+        if m_:
+            conds.setdefault(m_.group(1), {})[m_.group(2)] = v
+    if not conds:
+        return False
+    D, given = max(conds.items(), key=lambda kv: len(kv[1]))
+    if len(given) < 2:
+        return False
+    if D.startswith("¬"):                                   # P(D̄|Ai) given: work with D
+        D, given = D[1:], {a: 1 - v for a, v in given.items()}
+    parts = sorted(given, key=lambda a: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", a)])
+    prior = {a: known[a] for a in parts if a in known}
+    missing = [a for a in parts if a not in prior]
+    if len(missing) > 1:
+        return False
+    if missing:
+        prior[missing[0]] = 1 - sum(prior.values(), S.Zero)
+    if sum(prior.values(), S.Zero) != 1 or any(not (0 <= v <= 1) for v in list(prior.values()) + list(given.values())):
+        return False
+    pD = sum((prior[a] * given[a] for a in parts), S.Zero)
+    terms_tex = " + ".join(rf"{_tree_num(prior[a])} \times {_tree_num(given[a])}" for a in parts)
+    total_item = [item(latex=rf"P({D}) = " + " + ".join(rf"P({a})\,P({D} \mid {a})" for a in parts),
+                       text=f"P({D}) = " + " + ".join(f"P({a}) P({D}|{a})" for a in parts), caption=T("probabilités totales")),
+                  item(latex=rf"\phantom{{P({D})}} = {terms_tex} = {_tree_num(pD)}", text=f"P({D}) = {txt(pD)}")]
+    m_ = re.fullmatch(r"(\w+)\|(¬?)(\w+)", target) or re.fullmatch(r"(\w+)∩(¬?)(\w+)", target)
+    swap = re.fullmatch(r"(¬?)(\w+)∩(\w+)", target)
+    steps = list(total_item)
+    if target in (D, f"¬{D}"):
+        v = pD if target == D else 1 - pD
+        if target != D:
+            steps.append(item(latex=rf"P(\bar{{{D}}}) = 1 - P({D}) = {_tree_num(v)}", text=f"P(¬{D}) = 1 - P({D}) = {txt(v)}"))
+        hl = lambda a, d_in: d_in == (target == D)
+    elif m_ and m_.group(1) in parts and m_.group(3) == D:
+        a, neg = m_.group(1), m_.group(2) == "¬"
+        joint = prior[a] * (1 - given[a] if neg else given[a])
+        dl = rf"\bar{{{D}}}" if neg else D
+        if "|" in target:
+            den = 1 - pD if neg else pD
+            if den == 0:
+                raise ParseError(T("Données insuffisantes pour calculer P(%(t)s).", t=target))
+            v = joint / den
+            steps.append(item(latex=rf"P({a} \mid {dl}) = \frac{{P({a} \cap {dl})}}{{P({dl})}} = \frac{{{_tree_num(joint)}}}{{{_tree_num(den)}}} = {tex(v)}",
+                              text=f"P({a}|{'¬' if neg else ''}{D}) = P({a} ∩ {'¬' if neg else ''}{D}) / P({'¬' if neg else ''}{D}) = {txt(v)}"))
+            hl = lambda a_, d_in: d_in != neg
+        else:
+            v = joint
+            steps = [item(latex=rf"P({a} \cap {dl}) = P({a})\,P({dl} \mid {a}) = {_tree_num(v)}", text=f"P({a} ∩ {dl}) = {txt(v)}")]
+            hl = lambda a_, d_in: a_ == a and d_in != neg
+    elif swap and swap.group(3) in parts and swap.group(2) == D:
+        return _partition_probability(known, f"{swap.group(3)}∩{swap.group(1)}{D}", res, tree)
+    elif target in parts:
+        v = prior[target]
+        hl = lambda a_, d_in: a_ == target
+    else:
+        return False
+    res.interpretation(rf"P({_ev_tex(target)})", f"P({target})")
+    dec_l, dec_t = _prob_decimal(v)
+    res.add(T("Résultat"), item(latex=rf"P({_ev_tex(target)}) = {tex(v)}{dec_l}", text=f"P({target}) = {txt(v)}{dec_t}"), primary=True)
+    res.add(T("Calcul"), steps)
+    res.add(T("Méthode"), note(T("Formule des probabilités totales sur la partition %(p)s, puis formule de Bayes pour inverser le conditionnement.",
+                                 p=", ".join(parts)) if "|" in target else
+                               T("Formule des probabilités totales sur la partition %(p)s.", p=", ".join(parts))))
+    kids = []
+    for a in parts:
+        sub = [{"label": D, "plabel": _tree_num(given[a]), "hl": hl(a, True),
+                "llabel": rf"P({a} \cap {D}) = {_tree_num(prior[a] * given[a])}"},
+               {"label": rf"\bar{{{D}}}", "plabel": _tree_num(1 - given[a]), "hl": hl(a, False),
+                "llabel": rf"P({a} \cap \bar{{{D}}}) = {_tree_num(prior[a] * (1 - given[a]))}"}]
+        kids.append({"label": a, "plabel": _tree_num(prior[a]), "hl": sub[0]["hl"] or sub[1]["hl"], "children": sub})
+    res.add(T("Arbre pondéré"), {"type": "tree", "aria": T("Arbre pondéré"), "root": {"children": kids}})
+    return True
+
+
 def handle_probability_extras(q, res):
     low = q.lower().replace("’", "'")
     # Bayes' formula on its own
@@ -12433,7 +12615,8 @@ def handle_probability_extras(q, res):
     q = re.sub(r"\bP_\{?([A-Z¬]+|non\s*[A-Z])\}?\s*\(([^()]+)\)", lambda m_: f"P({m_.group(2)}|{m_.group(1)})", q)   # P_A(B) = P(B|A)
     indep = bool(re.search(r"\bind[ée]pendants?\b|\bindependent\b", q, re.I))
     total = bool(re.search(r"probabilit[ée]s\s+totales|total\s+probability", q, re.I))
-    if re.search(r"\bP\s*\(", q) and (re.search(r"\b(?:avec|with|sachant(?:\s+que)?|given|si|if)\b", q, re.I) or indep or total
+    tree = bool(re.search(r"\barbre\b|\btree\b", q, re.I))
+    if re.search(r"\bP\s*\(", q) and (re.search(r"\b(?:avec|with|sachant(?:\s+que)?|given|si|if)\b", q, re.I) or indep or total or tree
                                        or re.search(r"\bP\s*\([^()=]+\)\s*=.*,.*\bP\s*\([^()=]+\)\s*$", q)):
         mt = re.match(r"^(?:(?:la\s+)?probabilit[eé]\s+(?:conditionnelle\s+)?|(?:the\s+)?(?:conditional\s+)?probability\s+)?"
                       r"P\s*\(([^()=]+)\)\s*(?:avec|with|sachant(?:\s+que)?|given|si|if)\s+(.+)$", q, re.I)
@@ -12443,11 +12626,11 @@ def handle_probability_extras(q, res):
             asked = [m_ for m_ in re.finditer(r"\bP\s*\(([^()=]+)\)(?!\s*=)", q)]
             if asked:
                 target, given = _event_key(asked[-1].group(1)), q[:asked[-1].start()] + q[asked[-1].end():]
-            elif total:
-                conds = re.findall(r"P\s*\(\s*([A-Z])\s*\|", q)
+            elif total or tree:
+                conds = re.findall(r"P\s*\(\s*(\w+)\s*\|", q)
                 if not conds:
                     return False
-                target, given = conds[0], q
+                target, given = conds[0].lstrip("¬"), q
             else:
                 return False
         known = {}
@@ -12456,6 +12639,8 @@ def handle_probability_extras(q, res):
             known[_event_key(k)] = sp.nsimplify(parse_math(val.rstrip("%")) / (100 if val.endswith("%") else 1), rational=True)
         if not known:
             return False
+        if _partition_probability(known, target, res, tree):
+            return True
         A, B = "A", "B"
         names = sorted({c for key in list(known) + [target] for c in re.findall(r"[A-Z]", key)})
         if len(names) == 2:
@@ -12514,12 +12699,19 @@ def handle_probability_extras(q, res):
         res.interpretation(rf"P({target.replace('∩', r' \cap ').replace('∪', r' \cup ').replace('|', r' \mid ').replace('¬', r'\bar ')})",
                            f"P({target})")
         v = k[target]
+        dec_l, dec_t = _prob_decimal(v)
         res.add(T("Résultat"), item(latex=rf"P({target.replace('∩', r' \cap ').replace('∪', r' \cup ').replace('|', r' \mid ').replace('¬', r'\bar ')}) = {tex(v)}"
-                                          + ("" if v.is_Integer or len(str(v)) < 6 and v.q in (2, 4, 5, 10, 20, 25, 50, 100)
-                                             else rf" \approx {num_str(v, 6)[0]}"),
-                                    text=f"P({target}) = {v}"), primary=True)
+                                          + dec_l, text=f"P({target}) = {v}{dec_t}"), primary=True)
         if steps:
             res.add(T("Calcul"), steps)
+        # the weighted tree, when the data are conditional or a tree is asked for
+        if tree or total or any("|" in key for key in known):
+            pA = k[A] if A in k else (1 - k[nA] if nA in k else None)
+            pBA = k[BgA] if BgA in k else (k[AB] / pA if AB in k and pA else None)
+            pBnA = (k[BgnA] if BgnA in k else
+                    (k[B] - k[AB]) / (1 - pA) if B in k and AB in k and pA is not None and pA != 1 else None)
+            if all(v is not None and 0 <= v <= 1 for v in (pA, pBA, pBnA)):
+                res.add(T("Arbre pondéré"), _two_event_tree(A, B, sp.nsimplify(pA), sp.nsimplify(pBA), sp.nsimplify(pBnA), target))
         if A in k and B in k and AB in k:
             indep = k[AB] == k[A] * k[B]
             res.add(T("Indépendance"), note(T("%(a)s et %(b)s sont indépendants : P(%(a)s ∩ %(b)s) = P(%(a)s) P(%(b)s).", a=A, b=B) if indep else
@@ -16495,6 +16687,54 @@ def _r11_counting(q, low, res):
 
 
 def _r11_probability(q, low, res):
+    m = (re.match(r"^(?:l'\s*|un\s+)?arbre\s+(?:pond[ée]r[ée]\s+|de\s+probabilit[ée]s?\s+)?(?:pour\s+|de\s+|d'\s*)?(?:un\s+sch[ée]ma\s+de\s+bernoulli\s+(?:de\s+|à\s+)?)?"
+                  r"(\d+)\s+(?:[ée]preuves(?:\s+de\s+bernoulli)?(?:\s+identiques\s+et\s+ind[ée]pendantes)?|r[ée]p[ée]titions|lancers?|jets?|tirages?(?:\s+avec\s+remise)?|essais)"
+                  r"(\s+d'une\s+pi[èe]ce(?:\s+[ée]quilibr[ée]e)?)?(?:\s*,?\s*(?:de\s+param[èe]tre|avec|o[uù]|et)?\s*(?:p\s*=\s*)?([\d.,/]+))?$", low)
+         or re.match(r"^(?:a\s+|the\s+)?(?:probability\s+)?tree(?:\s+diagram)?\s+(?:for|of)\s+(\d+)\s+(?:independent\s+)?(?:bernoulli\s+trials|trials|"
+                     r"(coin\s+)?(?:tosses|flips)|draws\s+with\s+replacement)(?:\s*,?\s*(?:with\s+)?(?:p\s*=\s*|probability\s+of\s+success\s+)?([\d./]+))?$", low))
+    if m:
+        n_ = int(m.group(1))
+        coin = bool(m.group(2)) or bool(re.search(r"lancers?\s+d'une\s+pi|coin", low))
+        if not 1 <= n_ <= 4:
+            raise ParseError(T("L'arbre est dessiné pour 1 à 4 épreuves ; au-delà, utilisez la loi binomiale B(n, p)."))
+        if m.group(3):
+            p = sp.nsimplify(m.group(3).replace(",", "."), rational=True)
+        elif coin:
+            p = S.Half
+        else:
+            raise ParseError(T("Précisez la probabilité de succès, par ex. « arbre pour 3 épreuves de Bernoulli de paramètre 0,3 »."))
+        if not 0 < p < 1:
+            return False
+        succ, fail = (pick("P", "H"), pick("F", "T")) if coin else ("S", r"\bar{S}")
+
+        def grow(path, depth):
+            kids = []
+            for ok, lab, w in ((True, succ, p), (False, fail, 1 - p)):
+                node = {"label": lab, "plabel": _tree_num(w)}
+                seq = path + [ok]
+                if depth + 1 < n_:
+                    node["children"] = grow(seq, depth + 1)
+                else:
+                    k_ = sum(seq)
+                    word = "".join(succ if b else (fail if not coin else fail) for b in seq)
+                    node["llabel"] = rf"{word} : {_tree_num(p ** k_ * (1 - p) ** (n_ - k_))}" if _lang_is_fr() else \
+                        rf"{word}: {_tree_num(p ** k_ * (1 - p) ** (n_ - k_))}"
+                kids.append(node)
+            return kids
+
+        res.interpretation(T(r"\text{%(n)s épreuves de Bernoulli indépendantes},\ p = %(p)s", n=n_, p=_tree_num(p)),
+                           T("%(n)s épreuves de Bernoulli indépendantes, p = %(p)s", n=n_, p=_tree_txt(p)))
+        pw = lambda v: _tree_num(v) if "frac" not in _tree_num(v) else rf"\left({_tree_num(v)}\right)"
+        res.add(T("Arbre pondéré"), {"type": "tree", "aria": T("Arbre pondéré"), "root": {"children": grow([], 0)}}, primary=True)
+        law = [item(latex=rf"P(X = {k_}) = \binom{{{n_}}}{{{k_}}} \times {pw(p)}^{{{k_}}} \times {pw(1 - p)}^{{{n_ - k_}}} = "
+                          rf"{_tree_num(sp.binomial(n_, k_) * p ** k_ * (1 - p) ** (n_ - k_))}",
+                    text=f"P(X = {k_}) = {_tree_txt(sp.binomial(n_, k_) * p ** k_ * (1 - p) ** (n_ - k_))}")
+               for k_ in range(n_ + 1)]
+        res.add(T("Loi du nombre de succès X"), law)
+        res.add(T("Méthode"), note(T("Chaque chemin a pour probabilité le produit des poids de ses branches ; %(k)s chemins à k succès "
+                                     "ont tous la même probabilité, d'où le coefficient binomial : X suit la loi B(%(n)s, %(p)s).",
+                                     k="C(n, k)", n=n_, p=_tree_txt(p))))
+        return True
     m = (re.match(r"^(?:le\s+)?nombre\s+(?:minimal\s+)?de\s+(?:tirages|lancers|essais|r[ée]p[ée]titions|parties)\s+(?:n[ée]cessaires?\s+)?pour\s+que\s+"
                   r"(?:la\s+)?(?:p\s*\(\s*au\s+moins\s+un\s+succ[èe]s\s*\)|probabilit[ée]\s+d'(?:avoir|obtenir)\s+au\s+moins\s+un\s+succ[èe]s)\s*"
                   r"(?:>|≥|>=|d[ée]passe|soit\s+sup[ée]rieure\s+[àa])\s*([\d.]+)\s*(%?)\s*,?\s*(?:avec|sachant\s+que|si|quand)\s+p\s*=\s*([\d.]+)$", low)
@@ -16761,15 +17001,28 @@ def _r11_aux_sequence(q, low, res):
     geo = kind.lower().startswith(("g",))
     res.interpretation(rf"{vname}_n = {tex(vu.subs(U, Symbol(uname + '_n')))},\quad {uname}_{{n+1}} = {tex(g.subs(U, Symbol(uname + '_n')))}",
                        f"{vname}_n = {txt(vu.subs(U, Symbol(uname + '_n')))}, {uname}_(n+1) = {txt(g.subs(U, Symbol(uname + '_n')))}")
-    steps = [item(latex=rf"{vname}_{{n+1}} = {tex(vu.subs(U, Symbol(uname + '_{n+1}')))} = {tex(sp.expand(vu.subs(U, g)).subs(U, Symbol(uname + '_n')))}",
-                  text=f"{vname}_(n+1) = {txt(sp.expand(vu.subs(U, g)).subs(U, Symbol(uname + '_n')))}")]
+    un = Symbol(uname + "_n")
+    hole = Symbol("zzhole")
+    expanded = sp.expand(vu.subs(U, g)).subs(U, un)
+    v_of_un = vu.subs(U, un)
+    steps = [item(latex=rf"{vname}_{{n+1}} = {tex(vu.subs(U, Symbol(uname + '_{n+1}')))}",
+                  text=f"{vname}_(n+1) = {txt(vu.subs(U, Symbol(uname + '_(n+1)')))}", caption=T("définition au rang n + 1")),
+             item(latex="= " + tex(vu.subs(U, hole)).replace("zzhole", rf"\left({tex(g.subs(U, un))}\right)"),
+                  text="= " + txt(vu.subs(U, hole)).replace("zzhole", f"({txt(g.subs(U, un))})"),
+                  caption=T("on remplace %(u)s_(n+1) par son expression", u=uname)),
+             item(latex=rf"= {tex(expanded)}", text=f"= {txt(expanded)}")]
     if geo:
         ratio = sp.simplify(v_next / vu)
         if ratio.has(U):
             res.add(T("Résultat"), note(T("La suite %(v)s n'est pas géométrique : le quotient %(v)s_(n+1) / %(v)s_n = %(e)s dépend de n.",
                                           v=vname, e=txt(ratio.subs(U, Symbol(uname + '_n'))))), primary=True)
             return True
-        steps.append(item(latex=rf"= {tex(ratio)}\,{vname}_n", text=f"= {txt(ratio)} {vname}_n"))
+        rt = txt(ratio) if ratio.is_Integer else f"({txt(ratio)})"
+        if v_of_un != un and ratio != 1:
+            steps.append(item(latex=rf"= {tex(ratio)}\left({tex(v_of_un)}\right)", text=f"= {rt} × ({txt(v_of_un)})",
+                              caption=T("on met %(q)s en facteur", q=txt(ratio))))
+        steps.append(item(latex=rf"= {tex(ratio)}\,{vname}_n", text=f"= {rt} {vname}_n",
+                          caption=T("on reconnaît %(v)s_n", v=vname)))
         res.add(T("Résultat"), note(T("La suite %(v)s est géométrique de raison %(q)s.", v=vname, q=txt(ratio))), primary=True)
     else:
         diff_ = sp.simplify(v_next - vu)
@@ -16777,7 +17030,10 @@ def _r11_aux_sequence(q, low, res):
             res.add(T("Résultat"), note(T("La suite %(v)s n'est pas arithmétique : %(v)s_(n+1) − %(v)s_n = %(e)s dépend de n.",
                                           v=vname, e=txt(diff_.subs(U, Symbol(uname + '_n'))))), primary=True)
             return True
-        steps.append(item(latex=rf"= {vname}_n + {paren_tex(diff_)}", text=f"= {vname}_n + {txt(diff_)}"))
+        if v_of_un != un and f"{txt(v_of_un)} + {txt(diff_)}" != txt(expanded):
+            steps.append(item(latex=rf"= {tex(v_of_un)} + {paren_tex(diff_)}", text=f"= {txt(v_of_un)} + {txt(diff_)}"))
+        steps.append(item(latex=rf"= {vname}_n + {paren_tex(diff_)}", text=f"= {vname}_n + {txt(diff_)}",
+                          caption=T("on reconnaît %(v)s_n", v=vname)))
         res.add(T("Résultat"), note(T("La suite %(v)s est arithmétique de raison %(r)s.", v=vname, r=txt(diff_))), primary=True)
     res.add(T("Démonstration"), steps)
     return True

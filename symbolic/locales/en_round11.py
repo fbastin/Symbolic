@@ -138,6 +138,36 @@ EN = {
     "On divise par le coefficient multiplicateur %(c)s (et non on retire %(p)s %%).":
         "Divide by the multiplier %(c)s (rather than subtracting %(p)s %%).",
 
+    # proof that an auxiliary sequence is geometric or arithmetic
+    "définition au rang n + 1": "definition at index n + 1",
+    "on remplace %(u)s_(n+1) par son expression": "substitute the expression of %(u)s_(n+1)",
+    "on met %(q)s en facteur": "factor out %(q)s",
+    "on reconnaît %(v)s_n": "this is %(v)s_n",
+
+    # sums of arctangents
+    "Justification": "Justification",
+    "formule d'addition tan(a + b) = (tan a + tan b) / (1 − tan a tan b), appliquée terme à terme":
+        "addition formula tan(a + b) = (tan a + tan b) / (1 − tan a tan b), applied term by term",
+    "la valeur approchée fixe le multiple de π": "the numerical value fixes the multiple of π",
+
+    # weighted trees
+    "Arbre pondéré": "Probability tree",
+    "probabilités totales": "total probability",
+    "Formule des probabilités totales sur la partition %(p)s.": "Law of total probability over the partition %(p)s.",
+    "Formule des probabilités totales sur la partition %(p)s, puis formule de Bayes pour inverser le conditionnement.":
+        "Law of total probability over the partition %(p)s, then Bayes' formula to reverse the conditioning.",
+    "L'arbre est dessiné pour 1 à 4 épreuves ; au-delà, utilisez la loi binomiale B(n, p).":
+        "The tree is drawn for 1 to 4 trials; beyond that, use the binomial distribution B(n, p).",
+    "Précisez la probabilité de succès, par ex. « arbre pour 3 épreuves de Bernoulli de paramètre 0,3 ».":
+        "Give the probability of success, e.g. “tree for 3 bernoulli trials with p = 0.3”.",
+    r"\text{%(n)s épreuves de Bernoulli indépendantes},\ p = %(p)s": r"\text{%(n)s independent Bernoulli trials},\ p = %(p)s",
+    "%(n)s épreuves de Bernoulli indépendantes, p = %(p)s": "%(n)s independent Bernoulli trials, p = %(p)s",
+    "Loi du nombre de succès X": "Distribution of the number of successes X",
+    "Chaque chemin a pour probabilité le produit des poids de ses branches ; %(k)s chemins à k succès ont tous la même probabilité, "
+    "d'où le coefficient binomial : X suit la loi B(%(n)s, %(p)s).":
+        "The probability of a path is the product of its branch weights; the %(k)s paths with k successes all have the same "
+        "probability, hence the binomial coefficient: X follows B(%(n)s, %(p)s).",
+
     # approximate roots
     "Aucune solution réelle trouvée.": "No real solution found.",
     "Encadrement": "Bracketing",

@@ -212,6 +212,17 @@ code { font-family: var(--mono); font-size: .92em; background: var(--surface-2);
 .plot.map { margin: 4px auto; }
 .plot.map svg { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .plot.map .sea { fill: var(--surface-2); }
+.plot.tree { margin: 6px 0; }
+.plot.tree svg { position: absolute; left: 0; top: 0; width: auto; }
+.plot.tree .branch { stroke: var(--axis); stroke-width: 1.5; stroke-linecap: round; }
+.plot.tree .branch.hl { stroke: var(--series-1); stroke-width: 2.5; }
+.plot.tree .tree-root { fill: var(--text-secondary); }
+.plot.tree .tree-node, .plot.tree .tree-p, .plot.tree .tree-leaf { position: absolute; white-space: nowrap; line-height: 1.1; }
+.plot.tree .tree-node, .plot.tree .tree-p { transform: translate(-50%, -50%); background: var(--surface-1); padding: 1px 4px; border-radius: 4px; }
+.plot.tree .tree-node { font-size: 15px; color: var(--text-primary); }
+.plot.tree .tree-p { font-size: 12px; color: var(--text-secondary); }
+.plot.tree .tree-p.hl, .plot.tree .tree-node.hl { color: var(--text-primary); font-weight: 600; }
+.plot.tree .tree-leaf { transform: translateY(-50%); font-size: 13px; color: var(--text-secondary); }
 .plot.map .coast { fill: none; stroke: var(--text-secondary); stroke-width: .9; stroke-linejoin: round; }
 .plot.map .border { fill: none; stroke: var(--axis); stroke-width: .6; stroke-dasharray: 2 2; }
 .plot.map .route { fill: none; stroke-width: 2.2; stroke-linecap: round; }
