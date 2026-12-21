@@ -1,0 +1,28 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    # Ubuntu 24.04 and its Python packages: the versions slashbin.net runs.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SymPy, NumPy, SciPy, mpmath (Ubuntu packages)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-sympy python3-numpy python3-scipy python3-mpmath
+      - name: Versions
+        run: /usr/bin/python3 -c "import sys, sympy, numpy, scipy, mpmath; print(sys.version); print('sympy', sympy.__version__, '· numpy', numpy.__version__, '· scipy', scipy.__version__, '· mpmath', mpmath.__version__)"
+      - name: Tests (engine, sandbox, translations)
+        run: /usr/bin/python3 -m unittest -v
+      - name: README examples
+        run: /usr/bin/python3 tools/check_readme.py

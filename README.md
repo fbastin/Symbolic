@@ -2,6 +2,8 @@
 
 *English version: [README.en.md](README.en.md)*
 
+[![Tests](https://github.com/fbastin/Symbolic/actions/workflows/tests.yml/badge.svg)](https://github.com/fbastin/Symbolic/actions/workflows/tests.yml)
+
 Un petit moteur de calcul « à la WolframAlpha », local : on tape une requête en
 français ou en anglais, il l'interprète et renvoie une série de panneaux de
 résultats (interprétation, résultat exact, approximation décimale, formes
@@ -9,6 +11,8 @@ alternatives, tracé, racines, dérivée, primitive…).
 
 Le calcul repose sur [SymPy](https://www.sympy.org) ; l'interface est une page
 web sans framework (rendu des formules avec KaTeX, tracés en SVG/canvas).
+
+![Symbolic : intégrale de x² eˣ étape par étape, par intégrations par parties successives](docs/capture-fr.png)
 
 L'interface existe en français et en anglais : bouton **FR / EN** en haut à
 droite, ou `?lang=fr` / `?lang=en` dans l'adresse. Le choix est retenu par le
@@ -20,7 +24,7 @@ l'autre langue.
 ## Lancer
 
 ```bash
-pip install -r requirements.txt      # sympy, numpy, mpmath
+pip install -r requirements.txt      # sympy, numpy, scipy, mpmath
 python3 -m symbolic --open           # http://127.0.0.1:8000/
 ```
 
@@ -31,7 +35,8 @@ requête attend 10 s puis reçoit « serveur occupé »), `--sandbox auto|requir
 
 En ligne : <https://www.slashbin.net/symbolic/> (voir *Publication sur slashbin.net*).
 
-Tests : `python3 -m unittest -v` ; exemples des README : `python3 tools/check_readme.py`
+Tests : `python3 -m unittest -v` ; exemples des README : `python3 tools/check_readme.py`. GitHub lance les
+deux à chaque envoi sur `main`, avec les paquets d'Ubuntu 24.04 (`.github/workflows/tests.yml`).
 
 ## Ce qu'il sait faire
 
@@ -179,6 +184,7 @@ symbolic/
   static/       interface web (index.html, i18n.js, app.js, plot.js, style.css)
 tests/          tests de bout en bout du moteur, du confinement et des traductions
 tools/          check_readme.py : passe chaque exemple des deux README au moteur
+docs/           captures d'écran des README
 deploy/         publication sur slashbin.net (service systemd, script), synchronisation avec Earth
 ```
 

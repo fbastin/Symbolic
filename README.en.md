@@ -2,6 +2,8 @@
 
 *Version française : [README.md](README.md)*
 
+[![Tests](https://github.com/fbastin/Symbolic/actions/workflows/tests.yml/badge.svg)](https://github.com/fbastin/Symbolic/actions/workflows/tests.yml)
+
 A small, local, WolframAlpha-style computation engine: type a query in English
 or French, and it interprets it and returns a series of result panels
 (interpretation, exact result, decimal approximation, alternate forms, plot,
@@ -9,6 +11,8 @@ roots, derivative, antiderivative…).
 
 The mathematics relies on [SymPy](https://www.sympy.org); the interface is a
 framework-free web page (formulas rendered with KaTeX, plots in SVG/canvas).
+
+![Symbolic: the integral of x² eˣ step by step, by repeated integration by parts](docs/capture-en.png)
 
 The interface exists in English and French: **FR / EN** button at the top
 right, or `?lang=en` / `?lang=fr` in the address. The browser remembers the
@@ -19,7 +23,7 @@ query itself can always be written in either language.
 ## Running it
 
 ```bash
-pip install -r requirements.txt      # sympy, numpy, mpmath
+pip install -r requirements.txt      # sympy, numpy, scipy, mpmath
 python3 -m symbolic --open           # http://127.0.0.1:8000/
 ```
 
@@ -30,7 +34,8 @@ that, a query waits 10 s and then gets “server busy”), `--sandbox auto|requi
 
 Online: <https://www.slashbin.net/symbolic/> (see *Hosting on slashbin.net*).
 
-Tests: `python3 -m unittest -v`; the README examples: `python3 tools/check_readme.py`
+Tests: `python3 -m unittest -v`; the README examples: `python3 tools/check_readme.py`. GitHub runs
+both on every push to `main`, with Ubuntu 24.04's packages (`.github/workflows/tests.yml`).
 
 ## What it can do
 
@@ -172,6 +177,7 @@ symbolic/
   static/       web interface (index.html, i18n.js, app.js, plot.js, style.css)
 tests/          end-to-end tests of the engine, the confinement and the translations
 tools/          check_readme.py: runs every example of both READMEs through the engine
+docs/           README screenshots
 deploy/         hosting on slashbin.net (systemd service, script), synchronization with Earth
 ```
 
