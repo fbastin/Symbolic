@@ -99,7 +99,8 @@ _BAD_WORDS = set(keyword.kwlist) | {
 _BAD_WORDS -= {"True", "False", "None"}
 
 _FORBIDDEN_CHARS = re.compile(r"[;`'\"\\@$#?:&~]")
-_ATTRIBUTE = re.compile(r"[A-Za-z_)\]]\s*\.|\.\s*[A-Za-z_(]")
+# Any letter, in any script, next to a dot: Python reads identifiers in NFKC, so « ２ .ｒｅａｌ » is an attribute too.
+_ATTRIBUTE = re.compile(r"(?:[^\W\d]|[)\]}])\s*\.|\.\s*(?:[^\W\d]|\()")
 
 
 _STOPWORDS = {
@@ -371,7 +372,7 @@ def parse_math(text: str, *, local: dict | None = None, exclude: set | None = No
     """
     if text is None or not str(text).strip():
         raise ParseError(T("Expression vide."))
-    s = str(text) if raw else preprocess(str(text), frozenset(local or ()))
+    s = unicodedata.normalize("NFKC", str(text)) if raw else preprocess(str(text), frozenset(local or ()))
     check_safe(s)
     local_dict = {k: v for k, v in ALIASES.items() if not exclude or k not in exclude}
     if exclude:

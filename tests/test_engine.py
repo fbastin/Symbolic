@@ -38,6 +38,12 @@ class ParsingTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 with self.assertRaises(ParseError):
                     parse_math(bad)
+        # Python reads identifiers in NFKC: fullwidth or other-script letters after a dot are attributes too
+        for bad in ["2 .ｃｏｎｊｕｇａｔｅ", "ｘ .ｆｕｎｃ", "x .α", "1 .ｒｅａｌ"]:
+            for raw in (False, True):
+                with self.subTest(bad=bad, raw=raw):
+                    with self.assertRaises(ParseError):
+                        parse_math(bad, raw=raw)
 
 
 class EngineTests(unittest.TestCase):
