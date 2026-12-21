@@ -224,8 +224,15 @@ français. Les textes de l'interface sont dans `static/i18n.js`.
   sans privilèges) : il ferme tous les descripteurs hérités ; Landlock ne lui
   laisse lire que `/usr`, les chemins d'import de Python et le code de
   Symbolic, sans aucune écriture ni connexion TCP ; un filtre seccomp lui
-  interdit les sockets (donc D-Bus et les services locaux), `exec`, `ptrace`,
-  les signaux, io_uring et les trousseaux de clés ;
+  interdit les sockets (donc D-Bus et les services locaux), `exec`, la
+  création de processus (les threads restent permis), `ptrace`, toute action
+  sur un autre processus du même utilisateur (signaux, y compris par
+  `rt_sigqueueinfo`, limites de ressources, priorité, ordonnancement), la
+  mémoire partagée System V (celle du bureau graphique, que Landlock ne couvre
+  pas), io_uring et les trousseaux de clés. `tests/test_server.py` tente
+  chacune de ces évasions dans un processus confiné, sans effet sur la cible
+  si le filtre laissait passer (signal 0, valeurs inchangées), et exige un
+  refus ;
 * reçoit la réponse du processus de calcul en JSON, jamais en pickle : un
   processus compromis ne peut pas faire exécuter de code au serveur ;
 * n'écoute par défaut que sur `127.0.0.1`.

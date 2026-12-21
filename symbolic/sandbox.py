@@ -12,7 +12,10 @@ fork and before the query is read, and cannot be undone by the process:
   /usr, the Python import paths and the package itself (no home directory,
   no web root, no /proc); TCP bind and connect are denied (ABI 4, kernel 6.7+);
 * seccomp: no sockets at all (so no D-Bus, no local services, no network),
-  no exec, no ptrace, no signals to other processes, no io_uring, no
+  no exec, no new process (threads only), no ptrace, nothing done to another
+  process of the same user (signals, resource limits, priority, scheduling,
+  memory placement), no System V IPC (the desktop's shared memory segments
+  belong to the same user, and Landlock does not cover them), no io_uring, no
   keyrings, no namespaces.
 
 Everything here works without privileges: a systemd *user* service cannot use
@@ -149,36 +152,83 @@ _DENIED_X86_64 = {
     "bpf": 321, "execveat": 322, "userfaultfd": 323, "pidfd_send_signal": 424,
     "io_uring_setup": 425, "io_uring_enter": 426, "io_uring_register": 427,
     "pidfd_open": 434, "pidfd_getfd": 438,
+    # Acting on another process of the same user: a signal queued with rt_sigqueueinfo needs no
+    # kill(), so the two must be denied together; then priority, I/O priority, memory placement.
+    "rt_sigqueueinfo": 129, "rt_tgsigqueueinfo": 297, "setpriority": 141, "ioprio_set": 251,
+    "migrate_pages": 256, "move_pages": 279, "kcmp": 312, "process_madvise": 440,
+    "process_mrelease": 448,
+    # System V IPC: not a file, so beyond Landlock's reach.
+    "shmget": 29, "shmat": 30, "shmctl": 31, "semget": 64, "semop": 65, "semctl": 66,
+    "shmdt": 67, "msgget": 68, "msgsnd": 69, "msgrcv": 70, "msgctl": 71, "semtimedop": 220,
 }
+
+# Allowed on the calling process only, i.e. when the first argument (a pid) is 0, which is what
+# glibc's getrlimit/setrlimit and sched_* wrappers pass. The kernel reads that argument as an int,
+# so its low 32 bits are the ones checked.
+_SELF_ONLY_X86_64 = {"sched_setparam": 142, "sched_setscheduler": 144, "sched_setaffinity": 203,
+                     "prlimit64": 302, "sched_setattr": 314}
+
+# clone is allowed for threads only (CLONE_THREAD set): a new process would outlive the worker
+# when the server kills it after its timeout. clone3 passes its flags in memory, out of a
+# filter's reach: it fails with ENOSYS, and glibc then falls back on clone.
+SYS_clone, SYS_clone3 = 56, 435
+CLONE_THREAD = 0x00010000
 
 
 def _bpf(code, jt, jf, k):
     return struct.pack("=HBBI", code, jt, jf, k)
 
 
+def _filter_program() -> bytes:
+    """The classic BPF program. Jumps go forward only: targets are labels, resolved at the end."""
+    LD_ABS_W, JEQ, JGE, JSET, RET = 0x20, 0x15, 0x35, 0x45, 0x06
+    ARG0_LOW = 16                    # offsetof(struct seccomp_data, args[0]), low half (little-endian)
+    prog, labels = [], {}
+
+    def op(code, k, jt=0, jf=0):
+        prog.append((code, jt, jf, k))
+
+    op(LD_ABS_W, 4)                                      # arch
+    op(JEQ, AUDIT_ARCH_X86_64, 1, 0)
+    op(RET, SECCOMP_RET_KILL_PROCESS)
+    op(LD_ABS_W, 0)                                      # syscall number
+    op(JGE, X32_SYSCALL_BIT, "deny")
+    for nr in sorted(_DENIED_X86_64.values()):
+        op(JEQ, nr, "deny")
+    op(JEQ, SYS_clone3, "nosys")
+    op(JEQ, SYS_clone, "clone")
+    for nr in sorted(_SELF_ONLY_X86_64.values()):
+        op(JEQ, nr, "self")
+    op(RET, SECCOMP_RET_ALLOW)
+    labels["clone"] = len(prog)
+    op(LD_ABS_W, ARG0_LOW)                               # clone flags
+    op(JSET, CLONE_THREAD, "allow", "deny")
+    labels["self"] = len(prog)
+    op(LD_ABS_W, ARG0_LOW)                               # pid
+    op(JEQ, 0, "allow", "deny")
+    labels["allow"] = len(prog)
+    op(RET, SECCOMP_RET_ALLOW)
+    labels["deny"] = len(prog)
+    op(RET, SECCOMP_RET_ERRNO | errno.EPERM)
+    labels["nosys"] = len(prog)
+    op(RET, SECCOMP_RET_ERRNO | errno.ENOSYS)
+    out = []
+    for i, (code, jt, jf, k) in enumerate(prog):
+        jt, jf = (labels[j] - (i + 1) if isinstance(j, str) else j for j in (jt, jf))
+        if not (0 <= jt <= 255 and 0 <= jf <= 255):
+            raise SandboxError("seccomp: saut hors de portée")
+        out.append(_bpf(code, jt, jf, k))
+    return b"".join(out)
+
+
 def _seccomp() -> None:
-    LD_ABS_W, JEQ, JGE, RET = 0x20, 0x15, 0x35, 0x06
-    denied = sorted(_DENIED_X86_64.values())
-    prog = [
-        _bpf(LD_ABS_W, 0, 0, 4),                         # arch
-        _bpf(JEQ, 1, 0, AUDIT_ARCH_X86_64),
-        _bpf(RET, 0, 0, SECCOMP_RET_KILL_PROCESS),
-        _bpf(LD_ABS_W, 0, 0, 0),                         # syscall number
-    ]
-    deny_at = len(prog) + 1 + len(denied) + 1            # index of the "deny" return
-    prog.append(_bpf(JGE, deny_at - (len(prog) + 1), 0, X32_SYSCALL_BIT))
-    for nr in denied:
-        prog.append(_bpf(JEQ, deny_at - (len(prog) + 1), 0, nr))
-    prog.append(_bpf(RET, 0, 0, SECCOMP_RET_ALLOW))
-    prog.append(_bpf(RET, 0, 0, SECCOMP_RET_ERRNO | errno.EPERM))
-    assert len(prog) == deny_at + 1
-    code = b"".join(prog)
+    code = _filter_program()
     filt = ctypes.create_string_buffer(code, len(code))
 
     class SockFprog(ctypes.Structure):
         _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
 
-    fprog = SockFprog(len(prog), ctypes.cast(filt, ctypes.c_void_p))
+    fprog = SockFprog(len(code) // 8, ctypes.cast(filt, ctypes.c_void_p))
     if _libc.prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, ctypes.byref(fprog), 0, 0) != 0:
         raise SandboxError(f"seccomp: {os.strerror(ctypes.get_errno())}")
 
