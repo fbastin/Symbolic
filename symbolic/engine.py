@@ -592,6 +592,10 @@ def handle_ode(q, res):
         s = re.sub(rf"(?<![A-Za-z_]){fname}(?![A-Za-z_0-9])", f"{fname}fun", s)
         return s
 
+    def as_function(e):
+        """« 2xy » : the y glued to x is read as a plain symbol, but it is the unknown function."""
+        return e.subs({s_: Y(x) for s_ in e.free_symbols if s_.name == fname})
+
     eqs, ics = [], {}
     for part in parts:
         ic = re.match(rf"^{fname}\s*('*)\s*\(\s*([^)]+)\)\s*=\s*(.+)$", part)
@@ -607,7 +611,7 @@ def handle_ode(q, res):
             lhs, rhs = parse_math(convert(rel[0]), local=local), parse_math(convert(rel[2]), local=local)
         else:
             lhs, rhs = parse_math(convert(part), local=local), S.Zero
-        eqs.append(Eq(lhs, rhs))
+        eqs.append(Eq(as_function(lhs), as_function(rhs)))
     if not eqs:
         raise ParseError(T("Équation différentielle introuvable."))
     eq = eqs[0]
@@ -639,16 +643,46 @@ def handle_ode(q, res):
 
     sol_holder = {}
 
+    def found():
+        """The step-by-step solution, computed once (None when no method applies)."""
+        if "found" not in sol_holder:
+            sol_holder["found"] = None          # an interrupted attempt is not retried
+            try:
+                sol_holder["found"] = st.ode_solve(eq, Y, x, ics)
+            except Exception:
+                pass
+        return sol_holder["found"]
+
     def solve_ode():
-        sol = sp.dsolve(eq, Y(x), ics=ics or None)
-        sols = [_expanded_solution(s) for s in (sol if isinstance(sol, list) else [sol])]
+        sols = None
+        try:
+            with time_limit(6):
+                sol = sp.dsolve(eq, Y(x), ics=ics or None)
+            sols = list(dict.fromkeys(_expanded_solution(s) for s in (sol if isinstance(sol, list) else [sol])))
+        except Exception:                       # NotImplementedError, and SymPy's own bugs (Riccati: TypeError)
+            pass
+        except Timeout:                         # dsolve's share is spent: the steps' own method may still succeed
+            pass
+        caption = None
+        general = lambda e: any(re.fullmatch(r"C\d+", c.name) for c in e.free_symbols)   # noqa: E731
+        if sols is None or (not eq.has(sp.I) and any(s.has(sp.I) for s in sols)) or \
+                (not ics and not any(general(s) for s in sols)):         # a particular solution only (Riccati)
+            mine = found() and st.ode_equations(found(), Y, x, ics)
+            if mine:
+                sols, caption = mine, found().caption
+        if not sols:
+            raise NotImplementedError
         sol_holder["sols"] = sols
-        return [item(s) for s in sols]
+        return [item(s, caption=caption) for s in sols]
+
+    def steps_tree():
+        f = found()
+        return f.steps if f else None
 
     solved = None
     if not res.numeric:
         solved = res.pod(T("Solution") if ics else T("Solution générale"), solve_ode, budget=10, primary=True)
-        res.attach_steps(solved, lambda: st.ode_steps(eq, Y, x, ics), budget=8)
+        res.attach_steps(solved, steps_tree, budget=8)
     if ics and (res.numeric or solved is None):
         try:
             with time_limit(8):
@@ -657,6 +691,10 @@ def handle_ode(q, res):
             pass
 
     def kind():
+        order = sp.ode_order(eq.lhs - eq.rhs, Y(x))
+        mine = sol_holder.get("found")
+        if mine and mine.label:                 # the method the steps use (classify_ode may be slow)
+            return [note(T("Équation différentielle d'ordre %(n)s", n=order)), note(mine.label)]
         hints = sp.classify_ode(eq, Y(x))
         labels = {
             "separable": T("Équation à variables séparables"),
@@ -668,17 +706,17 @@ def handle_ode(q, res):
             "nth_linear_constant_coeff_variation_of_parameters": T("Linéaire à coefficients constants (avec second membre)"),
             "1st_homogeneous_coeff_best": T("Équation homogène du premier ordre"),
             "Riccati_special_minus2": T("Équation de Riccati"),
+            "1st_rational_riccati": T("Équation de Riccati"),
             "Liouville": T("Équation de Liouville"),
             "2nd_power_series_ordinary": T("Linéaire du second ordre (séries entières)"),
         }
-        order = sp.ode_order(eq.lhs - eq.rhs, Y(x))
         preferred = ["nth_linear_constant_coeff_homogeneous", "nth_linear_constant_coeff_undetermined_coefficients",
                      "nth_linear_constant_coeff_variation_of_parameters", "1st_linear", "separable", "Bernoulli",
-                     "Riccati_special_minus2", "1st_homogeneous_coeff_best", "1st_exact", "Liouville", "2nd_power_series_ordinary"]
-        found = [labels[h] for h in preferred if h in hints]
+                     "Riccati_special_minus2", "1st_rational_riccati", "1st_homogeneous_coeff_best", "1st_exact", "Liouville", "2nd_power_series_ordinary"]
+        named = [labels[h] for h in preferred if h in hints]
         out = [note(T("Équation différentielle d'ordre %(n)s", n=order))]
-        if found:
-            out.append(note(found[0]))
+        if named:
+            out.append(note(named[0]))
         return out
 
     res.pod(T("Classification"), kind, budget=3)

@@ -10,6 +10,8 @@ it is shown: on any doubt :class:`NoSteps` is raised and no panel appears.
 
 from __future__ import annotations
 
+import re
+
 import sympy as sp
 
 from ..i18n import T
@@ -64,7 +66,15 @@ def _lin_tex(coeffs, names, rhs=None):
 
 
 def _check(G, ys, x, sol):
-    """True when ``sol`` satisfies G(x, y, y', …) = 0."""
+    """True when ``sol`` satisfies G(x, y, y', …) = 0 (the constants C, K, C1… taken real if needed)."""
+    if _vanishes(G, ys, x, sol):
+        return True
+    real = {c: sp.Symbol(c.name, real=True) for c in sol.free_symbols | G.free_symbols
+            if re.fullmatch(r"[CK]\d*", c.name) and not c.is_real}
+    return bool(real) and _vanishes(G.xreplace(real), ys, x, sol.xreplace(real))
+
+
+def _vanishes(G, ys, x, sol):
     subs = {ys[k]: sp.diff(sol, x, k) for k in range(len(ys))}
     r = G.subs(subs)
     try:
@@ -76,6 +86,11 @@ def _check(G, ys, x, sol):
 def _std(fn, x):
     v = tex(x)
     return rf"\({fn}' + p({v})\,{fn} = q({v})\)"
+
+
+def _ctex(C):
+    """C1 -> "C_1" (the form the steps always used), other constants as SymPy prints them."""
+    return re.sub(r"_\{(\d)\}", r"_\1", tex(C))
 
 
 def _consts(n):
@@ -115,7 +130,7 @@ def _initial(general, consts, ics, Y, x, fn):
 
 # ================================================================== first order, linear
 
-def _first_linear(G, ys, coeffs, g, x, fn):
+def _first_linear(G, ys, coeffs, g, x, fn, C=None):
     a0, a1 = coeffs
     if a1 == 0:
         raise NoSteps()
@@ -128,7 +143,7 @@ def _first_linear(G, ys, coeffs, g, x, fn):
         v = tex(x)
         steps.append(Step(T("Équation linéaire du premier ordre, de la forme %(f)s, avec :", f=_std(fn, x)),
                           rf"p({v}) = {tex(p)},\quad q({v}) = {tex(q)}"))
-    C = sp.Symbol("C1")
+    C = C or sp.Symbol("C1")
     if p == 0:
         Q = sp.integrate(q, x)
         if Q.has(sp.Integral):
@@ -142,7 +157,7 @@ def _first_linear(G, ys, coeffs, g, x, fn):
     if P.has(sp.Integral):
         raise NoSteps()
     h = sp.simplify(sp.exp(-P))
-    shown = rf"{fn}_h = C_1 e^{{{tex(-P)}}}"
+    shown = rf"{fn}_h = {_ctex(C)} e^{{{tex(-P)}}}"
     if not isinstance(h, sp.exp):
         shown += rf" = {tex(C * h)}"
     steps.append(Step(T("Équation homogène %(e)s : une primitive de %(p)s est %(P)s, d'où",
@@ -172,9 +187,9 @@ def _first_linear(G, ys, coeffs, g, x, fn):
     general = sp.expand(general) if sp.count_ops(sp.expand(general)) <= sp.count_ops(general) else general
     if q != 0:
         steps.append(Step(T("Solution générale : solution homogène + solution particulière :"),
-                          rf"{fn} = {tex(general)},\quad C_1 \in \mathbb{{R}}"))
+                          rf"{fn} = {tex(general)},\quad {_ctex(C)} \in \mathbb{{R}}"))
     else:
-        steps.append(Step(T("Solution générale :"), rf"{fn} = {tex(general)},\quad C_1 \in \mathbb{{R}}"))
+        steps.append(Step(T("Solution générale :"), rf"{fn} = {tex(general)},\quad {_ctex(C)} \in \mathbb{{R}}"))
     if not _check(G, ys, x, general):
         raise NoSteps()
     return steps, general, [C]
@@ -182,7 +197,11 @@ def _first_linear(G, ys, coeffs, g, x, fn):
 
 # ================================================================== separable
 
-def _separable(G, ys, x, fn):
+def _separable(G, ys, x, fn, C=None, K=None, tidy=False):
+    """-> steps, explicit branches (or None), [constant], implicit relation G(y) = F(x) + C.
+
+    ``tidy`` keeps the simpler of each explicit branch and its simplified form.
+    """
     sol = sp.solve(G, ys[1])
     if len(sol) != 1:
         raise NoSteps()
@@ -208,38 +227,42 @@ def _separable(G, ys, x, fn):
     Gy, Fx = sp.integrate(1 / g, y), sp.integrate(f, x)
     if Gy.has(sp.Integral) or Fx.has(sp.Integral):
         raise NoSteps()
-    C = sp.Symbol("C")
-    steps.append(Step(T("On intègre chaque membre :"), rf"{tex(Gy)} = {tex(Fx)} + C"))
+    C = C or sp.Symbol("C")
+    relation = sp.Eq(Gy, Fx + C)
+    steps.append(Step(T("On intègre chaque membre :"), rf"{tex(Gy)} = {tex(Fx)} + {_ctex(C)}"))
     try:
         explicit = sp.solve(sp.Eq(Gy, Fx + C), y)
     except NotImplementedError:
         explicit = []
-    K = sp.Symbol("K")
+    K = K or sp.Symbol("K")
     good = []
     for s in explicit[:2]:
         s2 = sp.powsimp(sp.expand(s, power_exp=True))
         if s2.has(sp.exp(C)):
             s2 = sp.simplify(s2.subs(sp.exp(C), K))
+        if tidy:
+            s2 = min((s2, sp.simplify(s2)), key=sp.count_ops)
         if _check(G, ys, x, s2.subs(y, ys[0])):
             good.append(s2)
     if not good:
         steps.append(Step(T("La solution reste sous forme implicite.")))
-        return steps, None, []
+        return steps, None, [C], relation
     names = r",\quad ".join(f"{fn} = {tex(s)}" for s in good)
     const = K if good[0].has(K) else C
     if const == K:
         steps.append(Step(T("On exprime %(y)s, en posant %(k)s :", y=m(y), k=m(sp.Eq(K, sp.exp(C)))), names))
     else:
         steps.append(Step(T("On exprime %(y)s :", y=m(y)), names))
-    return steps, good, [const]
+    return steps, good, [const], relation
 
 
 def _separable_ics(branches, const, ics, x, fn):
+    """-> (steps, particular solution), or ([], None) when the condition cannot be used."""
     if not ics or len(ics) != 1:
-        return []
+        return [], None
     (key, val), = ics.items()
     if isinstance(key, sp.Subs):
-        return []
+        return [], None
     at = key.args[0]
     for b in branches:
         for c in sp.solve(sp.Eq(b.subs(x, at), val), const):
@@ -247,13 +270,13 @@ def _separable_ics(branches, const, ics, x, fn):
             if sp.simplify(final.subs(x, at) - val) == 0:
                 return [Step(T("Condition initiale %(c)s :", c=m(sp.Eq(sp.Symbol(f"{fn}({tex(at)})"), val))),
                              rf"{tex(const)} = {tex(c)}"),
-                        Step(T("Solution du problème de Cauchy :"), rf"{fn}({tex(x)}) = {tex(final)}")]
-    return []
+                        Step(T("Solution du problème de Cauchy :"), rf"{fn}({tex(x)}) = {tex(final)}")], final
+    return [], None
 
 
 # ================================================================== Bernoulli
 
-def _bernoulli(G, ys, x, fn):
+def _bernoulli(G, ys, x, fn, C=None):
     """y' = a(x) y + b(x) y^n (n ≠ 0, 1): z = y^(1-n) turns it into a linear equation."""
     sol = sp.solve(G, ys[1])
     if len(sol) != 1:
@@ -279,22 +302,23 @@ def _bernoulli(G, ys, x, fn):
                     n=m(sp.Eq(sp.Symbol("n"), n))),
                   rf"{fn}' = {tex(a * Y + b * Y**n)}")]
     k = 1 - n
-    z = sp.Symbol("z")
+    zn = "w" if fn == "z" else "z"
+    z = sp.Symbol(zn)
     steps.append(Step(T("On pose %(z)s, donc %(dz)s. En divisant l'équation par %(yn)s :",
                         z=m(sp.Eq(z, Y**k)), dz=m(sp.Eq(sp.Symbol("z'"), k * Y**(-n) * sp.Symbol(fn + "'"))),
                         yn=m(Y**n)),
-                      rf"z' = {tex(sp.expand(k * a) * z + sp.expand(k * b))}"))
+                      rf"{zn}' = {tex(sp.expand(k * a) * z + sp.expand(k * b))}"))
     zs = sp.symbols("_z0:2")
     Gz = sp.expand(zs[1] - k * a * zs[0] - k * b)
     lin = _linear(Gz, zs)
     if not lin:
         raise NoSteps()
-    sub, zgen, consts = _first_linear(Gz, zs, *lin, x, "z")
-    steps.append(Step(T("Équation linéaire du premier ordre en %(z)s :", z=m(z)), sub=sub, latex=rf"z = {tex(zgen)}"))
+    sub, zgen, consts = _first_linear(Gz, zs, *lin, x, zn, C=C)
+    steps.append(Step(T("Équation linéaire du premier ordre en %(z)s :", z=m(z)), sub=sub, latex=rf"{zn} = {tex(zgen)}"))
     general = sp.simplify(zgen ** (1 / k))
     back = T("On revient à %(y)s (la fonction nulle est aussi solution) :", y=m(Y)) if n > 0 else T("On revient à %(y)s :", y=m(Y))
     steps.append(Step(back,
-                      rf"{fn} = z^{{{tex(1 / k)}}} = {tex(general)}"))
+                      rf"{fn} = {zn}^{{{tex(1 / k)}}} = {tex(general)}"))
     if not _check(G, ys, x, general):
         raise NoSteps()
     return steps, general, consts
@@ -492,34 +516,3 @@ def _constant_coeff(G, ys, coeffs, g, x, fn):
     if not _check(G, ys, x, general):
         raise NoSteps()
     return steps, general, consts
-
-
-# ================================================================== entry point
-
-def ode_steps(eq, Y, x, ics=None) -> list[Step]:
-    F = eq.lhs - eq.rhs
-    order = sp.ode_order(F, Y(x))
-    if order < 1 or order > 4:
-        raise NoSteps()
-    fn = Y.__name__
-    G, ys = _plain(F, Y, x, order)
-    lin = _linear(G, ys)
-    ics = ics or {}
-    if order == 1 and lin:
-        steps, general, consts = _first_linear(G, ys, *lin, x, fn)
-    elif order == 1:
-        try:
-            steps, branches, consts = _separable(G, ys, x, fn)
-        except NoSteps:
-            steps, general, consts = _bernoulli(G, ys, x, fn)
-            more, _ = _initial(general, consts, ics, Y, x, fn)
-            return steps + more
-        if branches:
-            steps += _separable_ics(branches, consts[0], ics, x, fn)
-        return steps
-    elif lin and all(not c.has(x) and c.is_number for c in lin[0]):
-        steps, general, consts = _constant_coeff(G, ys, *lin, x, fn)
-    else:
-        raise NoSteps()
-    more, _ = _initial(general, consts, ics, Y, x, fn)
-    return steps + more

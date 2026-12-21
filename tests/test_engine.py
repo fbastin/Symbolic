@@ -1278,6 +1278,54 @@ class NinthRoundTests(unittest.TestCase):
         self.assertEqual(len({r[0] for r in geo.places()["countries"]} - set(geo.CONTINENT_OF)), 0)
 
 
+class NonlinearOdeTests(unittest.TestCase):
+    """Step-by-step solutions of non-linear differential equations, and their solutions when dsolve fails."""
+
+    def test_exact_equations(self):
+        # « 2xy » is 2·x·y(x), not a separate symbol y; dsolve times out, the implicit solution comes from the steps
+        out, steps = steps_text("2xy + (x^2 + 3y^2) y' = 0", "Solution générale")
+        self.assertEqual(texts(pods("2xy + (x^2 + 3y^2) y' = 0")[1]["Solution générale"]), "x^2*y(x) + y(x)^3 = C1")
+        self.assertIn("courbes de niveau", steps)
+        self.assertIn("h'(y) = 3 y^{2}", steps)
+        steps = steps_text("(3xy + y^2) + (x^2 + xy) y' = 0", "Solution générale")[1]
+        self.assertIn("facteur intégrant", steps)
+        self.assertIn(r"\mu(x) = e^{\int \frac{1}{x}\,dx} = x", steps)
+        out, p = pods("(2x + y) + (x + 2y) y' = 0, y(0) = 1")
+        self.assertEqual(texts(p["Solution"]), "y(x) = -x/2 + sqrt(4 - 3*x^2)/2")
+        self.assertIn("Équation exacte", texts(p["Classification"]))
+
+    def test_substitutions(self):
+        steps = steps_text("x y' = y + sqrt(x^2 + y^2)", "Solution générale")[1]
+        self.assertIn("Équation homogène", steps)
+        self.assertIn(r"x > 0", steps)
+        p = pods("y' = (x + y)^2")[1]
+        self.assertEqual(texts(p["Solution générale"]), "y(x) = -x + tan(C1 + x)")    # not dsolve's complex form
+        self.assertIn("u' = u^{2} + 1", steps_text("y' = (x + y + 1)^2", "Solution générale")[1])
+        self.assertIn("u' = 1 - \\sin", steps_text("y' = sin(x - y)", "Solution générale")[1])
+
+    def test_riccati_and_clairaut(self):
+        out, steps = steps_text("y' = y^2 - 2/x^2", "Solution générale")
+        self.assertIn(r"y_1 = \frac{1}{x}", steps)
+        self.assertEqual(texts(pods("y' = 1 + x^2 - y^2")[1]["Classification"]),
+                         "Équation différentielle d'ordre 1 | Équation de Riccati")      # dsolve fails: TypeError
+        steps = steps_text("y = x y' + y'^2, y(2) = -1", "Solution")[1]
+        self.assertIn("solution singulière", steps)
+        self.assertIn("n'est pas unique", steps)
+
+    def test_reduction_of_order(self):
+        p = pods("y'' = y'^2, y(0) = 0, y'(0) = 1")[1]
+        self.assertEqual(texts(p["Solution"]), "y(x) = -log(1 - x)")                    # real, not -log(x - 1) + iπ
+        self.assertIn("n'apparaît pas", steps_text("x y'' + y' = 0", "Solution générale")[1])
+        p = pods("y y'' = y'^2")[1]                                                       # dsolve: NotImplementedError
+        self.assertEqual(texts(p["Solution générale"]), "y(x) = C2*exp(C1*x)")
+        item = pods("y'' = 2 y y'")[1]["Solution générale"]["items"][0]
+        self.assertEqual(item.get("caption"), "si C1 > 0")
+        self.assertIn("C1 > 0", answer_pods("y'' = 2 y y'", "en")["General solution"]["items"][0]["caption"])
+        en = answer("y' = (x + y)^2", "en")
+        pod = next(p for p in en["pods"] if p["title"] == "General solution")
+        self.assertIn("depends on", " ".join(s["text"] for s in pod["steps"]))
+
+
 def answer_pods(query, lang):
     return {p["title"]: p for p in answer(query, lang)["pods"]}
 

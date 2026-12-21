@@ -229,6 +229,8 @@ QUERIES = [
     "compare the population of France and Germany", "area of Brazil", "population density of Japan in 2050",
     "largest countries", "smallest countries in Europe", "most densely populated countries", "area of the Earth",
     "density of Africa", "compare the area of Canada and Russia", "Japan's population density", "area of Paris", "derivative of", "highest mountain in the world",
+    "2xy + (x^2 + 3y^2) y' = 0", "(3xy + y^2) + (x^2 + xy) y' = 0", "x y' = y + sqrt(x^2 + y^2)", "y' = sin(x - y)",
+    "y' = y^2 - 2/x^2", "y = x y' + y'^2, y(2) = -1", "y'' = y'^2, y(0) = 0, y'(0) = 1", "y y'' = y'^2", "y'' = 2 y y'",
 ]
 
 
