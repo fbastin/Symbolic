@@ -6262,7 +6262,7 @@ def handle_percentages(q, res):
             res.add(T("Total à payer"), item(latex=rf"{xs} + {_money(delta)} = {_money(new)}",
                                               text=f"{xs} + {_money(delta)} = {_money(new)}"))
             rows = [item(latex=rf"{k}\,\% : {_money(x * k / 100)}\ \to\ {_money(x * (100 + k) / 100)}",
-                         text=f"{k} % : {_money(x * k / 100)} → {_money(x * (100 + k) / 100)}") for k in (10, 15, 18, 20, 25)]
+                         text=f"{k}{pick(' % : ', '%: ')}{_money(x * k / 100)} → {_money(x * (100 + k) / 100)}") for k in (10, 15, 18, 20, 25)]
             res.add(T("Autres pourboires"), rows)
             return True
         title = {"up": T("Valeur après augmentation"), "down": T("Valeur après réduction"),
@@ -9871,7 +9871,7 @@ def handle_physics_more(q, res):
         unit = mo.group(2)
         f, do = sp.Rational(mf.group(1)) * conv[mf.group(2)], sp.Rational(mo.group(1)) * conv[mo.group(2)]
         res.interpretation(rf"\text{{{T('lentille mince')}}}\colon\; f = \text{{{mf.group(1)} {mf.group(2)}}},\; d_o = \text{{{mo.group(1)} {unit}}}",
-                           f"{T('lentille mince')} : f = {mf.group(1)} {mf.group(2)}, do = {mo.group(1)} {unit}")
+                           f"{T('lentille mince')}{colon()}f = {mf.group(1)} {mf.group(2)}, do = {mo.group(1)} {unit}")
         res.add(T("Formule"), item(latex=r"\frac{1}{d_o} + \frac{1}{d_i} = \frac{1}{f},\qquad \gamma = -\frac{d_i}{d_o}",
                                    text="1/do + 1/di = 1/f, γ = −di/do"))
         if do == f:
@@ -10864,7 +10864,8 @@ def handle_number_property(q, res):
             ok = sp.isprime(n)
             why = T("aucun diviseur autre que 1 et lui-même") if ok else " × ".join(f"{p}^{e}" if e > 1 else str(p) for p, e in sp.factorint(n).items()) if n > 1 else T("1 n'est pas premier par convention.")
             name = T("nombre premier")
-        res.interpretation(rf"\text{{{n} : {name} ?}}", f"{n} : {name} ?")
+        question = f"{n}{colon()}{name}{pick(' ?', '?')}"
+        res.interpretation(rf"\text{{{question}}}", question)
         res.add(T("Réponse"), note(T("Oui, %(n)s est un %(k)s.", n=n, k=name) if ok else T("Non, %(n)s n'est pas un %(k)s.", n=n, k=name)),
                 primary=True)
         res.add(T("Justification"), note(why))
@@ -14482,7 +14483,7 @@ def handle_analysis_more(q, res):
         val = sp.integrate(f, *[(v, a, b) for v, (a, b) in zip(V, box)])
         sign = r"\iint" if n == 2 else r"\iiint"
         dom_tex = (r"\mathbb{R}^{" + str(n) + "}") if box[0][0] == -oo else r" \times ".join(f"[{tex(a)}, {tex(b)}]" for a, b in box)
-        res.interpretation(rf"{sign}_{{{dom_tex}}} {tex(f)}\, " + r"\,".join(f"d{v}" for v in V), f"∫ {m.group(2)} sur {dom}")
+        res.interpretation(rf"{sign}_{{{dom_tex}}} {tex(f)}\, " + r"\,".join(f"d{v}" for v in V), T("∫ %(f)s sur %(d)s", f=m.group(2), d=dom))
         if val.has(Integral):
             num = sp.Integral(f, *[(v, a, b) for v, (a, b) in zip(V, box)]).evalf(12)
             res.add(T("Valeur approchée"), item(latex=rf"\approx {tex(num)}", text=f"≈ {num}"), primary=True)

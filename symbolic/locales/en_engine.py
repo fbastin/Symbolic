@@ -1386,3 +1386,7 @@ EN.update({
     "Les pourcentages successifs se multiplient : ils ne s'additionnent pas.": "Successive percentages multiply: they do not add up.",
     "Carburant nécessaire": "Fuel needed",
 })
+
+EN.update({
+    "∫ %(f)s sur %(d)s": "∫ %(f)s over %(d)s",
+})

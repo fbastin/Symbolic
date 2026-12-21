@@ -2,10 +2,14 @@
 
 Static: every T("...") of the package has an English entry with the same placeholders, no
 catalogue entry is unused, and two catalogues never give one French text different translations.
-Dynamic: English answers to a set of queries (with their steps) contain no French."""
+Dynamic: the English answers to a set of queries and to every English example of the interface contain no French,
+anywhere in the JSON (titles, items and their plain text, steps, plot labels, errors); formulas, proper names
+and place names are set aside."""
 
 import ast
 import importlib
+import multiprocessing
+import os
 import pathlib
 import pkgutil
 import re
@@ -67,9 +71,13 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(i18n.T("D'où :"), "D'où :")
 
 
-# Signs of French: accented letters, or words that are not English.
-FRENCH = re.compile(r"[éèàçêùôœÉÈÀ]|\b(?:le|la|les|des|du|et|une|pour|avec|est|sont|dans|donc|soit|où|"
-                    r"racine|dérivée|équation|solutions?\s+réelles?)\b", re.I)
+# Signs of French: accented letters, French function words, elisions (l'équation, d'où, qu'il), a space before a colon.
+FRENCH = re.compile(r"[éèàçêùôûîâëïœÉÈÀÇ]|\b(?:le|la|les|des|du|de|et|une|pour|avec|est|sont|dans|donc|soit|où|ou|"
+                    r"sur|par|aux|qui|que|pas|sans|cette|ces|chaque|selon|entre|puis|alors|racine|dérivée|"
+                    r"équation|fonction|valeur|nombre|solutions?\s+réelles?)\b|\b(?:[cdjlmnst]|qu)['’][a-zà-ÿ]|"
+                    r"\b[^\W\d_]{2,}[ \u00a0]:(?:\s|$)", re.I)      # « Indicateur : », French spacing before a colon
+# What English keeps as it is: proper names, Latin.
+ALLOWED = re.compile(r"\bet al\.|\b[lL]['’]H[oô]pital|\bH[oô]pital|\bB[ée]zout|\bd['’]Alembert|\bde (?:Moivre|Morgan|Broglie)\b")
 QUERIES = [
     "derivative of x^2 sin x step by step", "integrate x^2 e^x step by step", "integrate sin(x)^2 from 0 to pi",
     "integrate 1/(x^2+4x+8)", "integrate (x+1)/(x^3-x)", "integrate x/sqrt(1-x^2) step by step",
@@ -234,29 +242,104 @@ QUERIES = [
 ]
 
 
-def english_texts(out):
-    """Every piece of prose in an answer: titles, captions, plain text, \\text{} in LaTeX, steps."""
-    yield from (out.get("error", ""), out.get("warning", ""), out.get("hint", ""))
-    for pod in out["pods"]:
-        yield pod["title"]
-        for it in pod["items"]:
-            yield from (it.get("caption", ""), it.get("plain", ""))
-            yield from re.findall(r"\\text\{([^}]*)\}", it.get("latex") or "")
-        for st in pod.get("steps") or []:
-            yield re.sub(r"\\\((.+?)\\\)", " ", st.get("text") or "")
-            yield from re.findall(r"\\text\{([^}]*)\}", st.get("latex") or "")
+LATEX_KEYS = {"latex", "label", "tlabel", "xlabel", "ylabel", "ulabel", "vlabel"}   # formulas: only \\text{} is prose
+SKIP_KEYS = {"query", "type"}                                                          # the input, the plot kind
+
+
+def latex_words(s):
+    """The contents of \\text{}, \\mathrm{} and \\operatorname{} (nested braces allowed)."""
+    for m in re.finditer(r"\\(?:text|textrm|textbf|textit|mathrm|operatorname)\{", s):
+        depth, i = 1, m.end()
+        while i < len(s) and depth:
+            depth += {"{": 1, "}": -1}.get(s[i], 0)
+            i += 1
+        yield s[m.end():i - 1]
+
+
+def english_texts(o, key=""):
+    """Every piece of prose in an answer, wherever it sits in the JSON: titles, captions, plain and plain-text items,
+    steps, plot captions and labels, errors and warnings; inline formulas \\( \\) are left out."""
+    if isinstance(o, dict):
+        for k, v in o.items():
+            if k not in SKIP_KEYS:
+                yield from english_texts(v, k)
+    elif isinstance(o, list):
+        for v in o:
+            yield from english_texts(v, key)
+    elif isinstance(o, str):
+        if key in LATEX_KEYS:
+            yield from latex_words(o)
+        else:
+            yield re.sub(r"\\\((.+?)\\\)|\$[^$]+\$", " ", o, flags=re.S)
+
+
+def place_names():
+    """English names of countries, regions and cities that look French (Québec, Rio de Janeiro), longest first."""
+    import json
+    data = json.loads((ROOT / "data" / "earth" / "places.json").read_text())
+    names = {r[2] for r in data["countries"]} | {r[1] for r in data["admins"]} | {r[1] or r[0] for r in data["cities"]}
+    return sorted((n for n in names if n and FRENCH.search(n)), key=len, reverse=True)
+
+
+def french_in(text, names):
+    """The French found in ``text``, once proper names are set aside (None when there is none)."""
+    text = ALLOWED.sub(" ", text)
+    if not FRENCH.search(text):
+        return None
+    for n in names:
+        if n in text:
+            text = text.replace(n, " ")
+    hit = FRENCH.search(text)
+    return hit and hit.group(0)
+
+
+def english_examples():
+    """The English examples of the web interface (static/i18n.js)."""
+    src = (ROOT / "static" / "i18n.js").read_text()
+    block = src[src.index("    en: ["):]
+    block = block[:block.index("\n  };")]
+    return [q for _, qs in re.findall(r'\["([^"]+)",\s*\[(.*?)\]\]', block, re.S) for q in re.findall(r'"([^"]*)"', qs)]
+
+
+def leaks_of(query, names=None):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        out = answer(query, "en")
+    names = names if names is not None else _NAMES
+    return [f"{query!r}: {word!r} in {text.strip()[:100]!r}"
+            for text in english_texts(out) if text for word in [french_in(text, names)] if word]
+
+
+_NAMES = place_names()
 
 
 class EnglishOutputTests(unittest.TestCase):
     def test_no_french_in_english_answers(self):
-        leaks = []
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            for q in QUERIES:
-                for text in english_texts(answer(q, "en")):
-                    if text and FRENCH.search(text.replace("Hôpital", "Hopital").replace("Bézout", "Bezout")):   # English spelling too
-                        leaks.append(f"{q!r}: {text[:100]!r}")
+        """The queries above and every English example of the interface, answered in parallel."""
+        queries = list(dict.fromkeys(QUERIES + english_examples()))
+        self.assertGreater(len(queries), 400)
+        try:
+            pool = multiprocessing.get_context("fork").Pool(min(6, os.cpu_count() or 1))
+        except ValueError:                      # no fork: one by one
+            pool = None
+        if pool:
+            with pool:
+                found = pool.map(leaks_of, queries, chunksize=4)
+        else:
+            found = [leaks_of(q) for q in queries]
+        leaks = [line for lines in found for line in lines]
         self.assertEqual(leaks, [], "\n" + "\n".join(leaks))
+
+    def test_detector(self):
+        names = place_names()
+        for text in ("la fonction est croissante", "Solutions réelles", "d'où le résultat", "qu'il faut",
+                     "1 230 habitants par km²", "Indicateur : OMS"):
+            self.assertTrue(french_in(text, names), text)
+        for text in ("Integration by parts", "l'Hôpital's rule", "Zijdeman et al. (2015)", "Rio de Janeiro, Brazil",
+                     "São Paulo", "Bézout's identity", "Euler's method", "don't", "f'(2) = 3", "y' = x"):
+            self.assertIsNone(french_in(text, names), text)
+        self.assertEqual(list(english_texts({"latex": r"\int u\,du \le 1\quad\text{or}\quad x", "query": "de la"})), ["or"])
+        self.assertEqual(list(english_texts({"text": r"Let \(u = x\) and du"})), ["Let   and du"])
 
     def test_language_does_not_leak_between_queries(self):
         self.assertEqual(answer("det [[1,2],[3,4]]", "en")["pods"][1]["title"], "Determinant")
