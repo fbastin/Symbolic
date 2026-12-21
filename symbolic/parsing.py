@@ -300,12 +300,39 @@ _ELEMENTARY = (r"arcsin|arccos|arctan|asin|acos|atan|sinh|cosh|tanh|sin|cos|tan|
 _NEXT_FUNCTION = re.compile(rf"\b({_ELEMENTARY})\s+([^\s()+\-*/,;=<>]+)\s+(?=(?:{_ELEMENTARY})\b)")
 
 
+_FUNC_POWER = re.compile(r"\b(sinh|cosh|tanh|sin|cos|tan|cot|sec|csc|ln|log)\s*\^\s*\{?(\d+)\}?\s*")
+
+
+def _function_powers(s: str) -> str:
+    out, pos = [], 0
+    for m in _FUNC_POWER.finditer(s):
+        if m.start() < pos:
+            continue
+        rest = s[m.end():]
+        if rest.startswith("("):
+            j = _find_matching(s, m.end(), "(", ")")
+            if j < 0:
+                continue
+            arg, end = s[m.end() + 1:j], j + 1
+        else:
+            ma = re.match(r"[A-Za-z0-9.]+", rest)
+            if not ma:
+                continue
+            arg, end = ma.group(0), m.end() + ma.end()
+        out.append(s[pos:m.start()] + f"{m.group(1)}({arg})^{m.group(2)}")
+        pos = end
+    return "".join(out) + s[pos:]
+
+
 def preprocess(text: str, known=frozenset()) -> str:
     s = text.strip()
     for a, b in _UNICODE.items():
-        if b[0].isalpha():   # θx -> theta x, πr -> pi r (not "thetax", a word)
+        if b[0].isalpha():   # θx -> theta x, πr -> pi r (not "thetax", a word); iπ, i√3 -> i pi, i sqrt3 (not "ipi")
+            s = re.sub(r"(?<=[A-Za-z])" + re.escape(a), " " + a, s)
             s = re.sub(re.escape(a) + r"(?=[A-Za-z0-9])", b + " ", s)
         s = s.replace(a, b)
+    # cos^2(x), sin^3 x -> cos(x)^2, sin(x)^3 (the textbook notation for powers of a function)
+    s = _function_powers(s)
     s = unicodedata.normalize("NFKC", s)
     # degrees: 30° -> 30*pi/180
     s = re.sub(r"(\d+(?:\.\d+)?|\))\s*°(?!\s*[CF](?![A-Za-z]))", r"\1*(pi/180)", s)   # not 20 °C, 98 °F

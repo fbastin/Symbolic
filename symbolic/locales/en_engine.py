@@ -1158,7 +1158,8 @@ EN.update({
     "géométrique": "geometric",
     "arithmétique": "arithmetic",
     r"\text{suite %(k)s : } %(u)s_{%(s)s} = %(a)s,\ %(q)s = %(r)s": r"\text{%(k)s sequence: } %(u)s_{%(s)s} = %(a)s,\ %(q)s = %(r)s",
-    "suite %(k)s, %(u)s%(s)s = %(a)s, raison %(r)s": "%(k)s sequence, %(u)s%(s)s = %(a)s, ratio %(r)s",
+    "suite géométrique, %(u)s%(s)s = %(a)s, raison %(r)s": "geometric sequence, %(u)s%(s)s = %(a)s, ratio %(r)s",
+    "suite arithmétique, %(u)s%(s)s = %(a)s, raison %(r)s": "arithmetic sequence, %(u)s%(s)s = %(a)s, common difference %(r)s",
     "Précisez le premier terme et la raison, par ex. « suite arithmétique de premier terme 2 et de raison 3 ».":
         "Give the first term and the common difference or ratio, e.g. “arithmetic sequence with first term 2 and common difference 3”.",
     "Terme général": "General term",

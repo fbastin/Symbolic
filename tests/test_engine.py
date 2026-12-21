@@ -1395,6 +1395,86 @@ class TenthRoundTests(unittest.TestCase):
         self.assertIn("Region", answer_pods("plot region y > x^2", "en"))
         self.assertEqual(texts(pods("maximiser x + 2y sous x + y ≤ 4, x ≥ 0, y ≥ 0")[1]["Optimum"]), "max = 8 | x = 0, y = 4")
 
+    def test_small_fixes(self):
+        self.assertIn("pi/6", texts(pods("angle de 30 degrés en radians")[1]["Résultat"]))
+        self.assertIn("pi/6", texts(answer_pods("angle of 30 degrees in radians", "en")["Result"]))
+        self.assertIn("common difference 4", texts(answer_pods("arithmetic sequence with first term 3 and common difference 4", "en")
+                                                   ["Input interpretation"]))
+        self.assertIn("ratio 1/2", texts(answer_pods("geometric sequence with first term 5 and ratio 1/2", "en")["Input interpretation"]))
+        self.assertEqual(texts(pods("somme de x^n/n! pour n de 0 à oo")[1]["Interprétation"]), "Σ(n=0..oo) x^n/n!")
+        self.assertEqual(texts(pods("quantile à 95 % de la loi normale")[1]["Interprétation"]), "q(0.95), X ~ N(0, 1²)")
+        self.assertEqual(texts(pods("mobius(30)")[1]["Résultat"]), "μ(30) = -1")
+        self.assertIn("Euler–Mascheroni constant", texts(answer_pods("euler gamma constant", "en")["Input interpretation"]))
+
+
+
+class EleventhRoundTests(unittest.TestCase):
+    """Round 11: textbook exercises (lycée, first year) written as in a worksheet."""
+
+    def test_exercise_wording(self):
+        self.assertEqual(texts(pods("Résoudre dans R l'équation x^2 - 5x + 6 = 0")[1]["Solutions"]), "x = 2 | x = 3")
+        self.assertIn("3*x^2 - 3", texts(pods("Soit f(x) = x^3 - 3x + 1. Calculer f'(x).")[1]["Dérivée"]))
+        self.assertIn("croissante sur ℝ", texts(pods("montrer que f(x) = x^3 + x est croissante")[1]["Sens de variation"]))
+        self.assertIn("et sur", texts(pods("variations de 1/x")[1]["Sens de variation"]))
+        d = pods("pour quelles valeurs de m l'équation x^2 + mx + 1 = 0 a-t-elle deux solutions")[1]
+        self.assertIn("deux solutions réelles", texts(d["Discussion"]))
+        self.assertEqual(texts(pods("résoudre cos(x) = -1 sur ]-π, π]")[1]["Nombre de solutions"]), "1")
+        self.assertEqual(texts(pods("antécédents de 4 par f(x) = x^2")[1]["Solutions"]), "x = -2 | x = 2")
+        self.assertIn("0.682 < x < 0.683", texts(pods("valeur approchée de la solution de x^3 + x - 1 = 0 à 10^-3 près")[1]["Encadrement"]))
+
+    def test_equations_and_inequalities(self):
+        self.assertEqual(texts(pods("résoudre e^(2x) = 5")[1]["Solutions"]).count("x ="), 1)
+        self.assertEqual(texts(pods("à partir de quel n 0,9^n < 0,01")[1]["Valeurs entières"]), "n ≥ 44")
+        self.assertIn("x^4 + 1 = (x^2 - sqrt(2)*x + 1)*(x^2 + sqrt(2)*x + 1)", texts(pods("factoriser x^4 + 1 dans R")[1]["Factorisation"]))
+        self.assertIn("Non", texts(pods("17 est-il premier avec 51")[1]["Résultat"]))
+
+    def test_sequences(self):
+        p = pods("u_0 = 2, u_{n+1} = sqrt(u_n + 6), limite")[1]
+        self.assertIn("3", texts(p["Limite"]))
+        p = pods("Soit (u_n) définie par u_0 = 1 et u_{n+1} = 0,5 u_n + 2. Calculer u_1, u_2, u_3.")[1]
+        self.assertIn("29/8", texts(p["Termes demandés"]))
+        self.assertIn("4 - 3/2^n", texts(p["Solution"]))
+        self.assertIn("raison 1/2", texts(pods("v_n = u_n - 4 avec u_{n+1} = 0.5 u_n + 2, montrer que v est géométrique")[1]["Résultat"]))
+        self.assertIn("à partir du rang 5", texts(pods("la suite u_n = n^2 - 10n est-elle croissante")[1]["Sens de variation"]))
+        self.assertIn("3", texts(pods("limite de (3n^2 + 1)/(n^2 - 2)")[1]["Limite"]))
+        self.assertEqual(texts(pods("somme 1 + 2 + 4 + ... + 2^10")[1]["Résultat"]), "2047")
+        self.assertIn("= 2", texts(pods("somme de la série 1/2^n")[1]["Résultat"]))
+
+    def test_analysis(self):
+        self.assertIn("-(x - pi/2) + (x - pi/2)^3/6", texts(pods("DL de cos(x) en π/2 à l'ordre 3")[1]["Développement en série"]))
+        self.assertEqual(texts(pods("primitive F de f(x) = 2x telle que F(1) = 3")[1]["Résultat"]), "F(x) = x^2 + 2")
+        p = pods("changement de variable u = sqrt(x) dans l'intégrale de 1/(1 + sqrt(x))")[1]
+        self.assertIn("2*sqrt(x) - 2*log(sqrt(x) + 1)", texts(p["Résultat"]))
+        self.assertIn("|z| = 2", texts(pods("module et argument de 1 + i√3")[1]["Module et argument"]))
+        self.assertIn("cos(2*x)/2 + 1/2", texts(pods("linéariser cos^2(x)")[1]["Forme linéarisée"]))
+
+    def test_geometry(self):
+        self.assertIn("Oui", texts(pods("les vecteurs (1, 2, 3) et (2, 4, 6) sont-ils colinéaires")[1]["Résultat"]))
+        self.assertIn("Oui", texts(pods("les points (1,2,3), (2,3,4), (3,4,5) sont-ils alignés")[1]["Résultat"]))
+        self.assertEqual(texts(pods("équation du plan passant par A(1, 0, 0) de vecteur normal n(1, 2, 3)")[1]["Équation cartésienne"]),
+                         "x + 2*y + 3*z = 1")
+        p = answer_pods("intersection of the line x = 1 + t, y = 2t, z = 3 - t with the plane x + y + z = 6", "en")
+        self.assertIn("(2, 2, 2)", texts(p["Intersection point"]))
+        self.assertIn("rayon 2", texts(pods("ensemble des points M tels que |z - 1| = 2")[1]["Résultat"]))
+        self.assertIn("x + y = 0", texts(pods("ensemble des points M d'affixe z tels que |z - 1| = |z + i|")[1]["Résultat"]))
+
+    def test_probability_and_counting(self):
+        self.assertEqual(texts(pods("P(A) = 0,3, P(B) = 0,5, A et B indépendants, calculer P(A ∩ B)")[1]["Résultat"]), "P(A∩B) = 3/20")
+        self.assertEqual(texts(pods("P_A(B) sachant P(A ∩ B) = 0,12 et P(A) = 0,4")[1]["Résultat"]), "P(B|A) = 3/10")
+        self.assertEqual(texts(pods("P(A|B) avec P(A) = 0.3, P(B|A) = 0.9, P(B|non A) = 0.2")[1]["Résultat"]), "P(A|B) = 27/41")
+        self.assertIn("671/1296", texts(pods("probabilité d'obtenir au moins un 6 en lançant 4 dés")[1]["Probabilité"]))
+        self.assertIn("Convention", pods("X suit une loi normale N(10, 4), P(X < 12)")[1])
+        self.assertEqual(texts(pods("nombre de mains de 5 cartes avec exactement 2 as")[1]["Résultat"]), "103776")
+        self.assertEqual(texts(answer_pods("number of ways to arrange 6 people around a round table", "en")["Result"]), "120")
+        self.assertEqual(texts(pods("nombre de tirages pour que P(au moins un succès) > 0,99 avec p = 0,05")[1]["Résultat"]), "n ≥ 90")
+        self.assertEqual(texts(pods("X uniforme sur {1, ..., 6}, E(X^2)")[1]["Résultat"]), "E(X^2) = 91/6")
+        self.assertIn("4/9", texts(pods("inégalité de Bienaymé-Tchebychev avec V(X) = 4 et a = 3")[1]["Résultat"]))
+
+    def test_rates(self):
+        self.assertIn("8.447", texts(pods("taux d'évolution moyen annuel pour une hausse de 50 % en 5 ans")[1]["Résultat"]))
+        self.assertEqual(texts(pods("coefficient multiplicateur associé à une baisse de 15 %")[1]["Résultat"]), "0.85")
+        self.assertEqual(texts(pods("prix initial si le prix après une hausse de 20 % est de 60 €")[1]["Résultat"]), "50 €")
+
 
 if __name__ == "__main__":
     unittest.main()

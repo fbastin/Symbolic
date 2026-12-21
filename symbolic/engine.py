@@ -89,6 +89,13 @@ class _TextPrinter(sp.printing.str.StrPrinter):
     def _print_Exp1(self, e):
         return "e"
 
+    def _print_EulerGamma(self, e):
+        return "γ"
+
+    def _print_factorial(self, e):
+        a = e.args[0]
+        return (self._print(a) if a.is_Symbol or (a.is_Integer and a >= 0) else f"({self._print(a)})") + "!"
+
     def _print_Limit(self, e):
         f, z, z0, d = e.args
         side = "" if str(d) == "+-" or not z0.is_finite else ("⁺" if str(d) == "+" else "⁻")
@@ -969,6 +976,14 @@ def handle_limit(q, res):
                 n_ = Symbol("n") if Symbol("n") in f_.free_symbols else pick_var(f_)
                 return handle_limit(f"limit {seq_body} as {n_} -> oo", res)
             if not m:
+                mn = re.match(rf"^{_LIM}{OF}(.+)$", q, re.I)
+                if mn:
+                    try:
+                        fn_ = parse_math(mn.group(1))
+                    except ParseError:
+                        fn_ = None
+                    if fn_ is not None and {s_.name for s_ in fn_.free_symbols} == {"n"}:   # a sequence: n -> oo
+                        return handle_limit(f"limit {mn.group(1)} as n -> oo", res)
                 raise ParseError(T("Précisez le point, par ex. « limite de sin(x)/x quand x -> 0 »."))
             body, var_name, pt = m.group(1), None, m.group(2)
     f = parse_math(body)
@@ -980,7 +995,17 @@ def handle_limit(q, res):
 
     def compute():
         if direction or not a.is_finite:
-            v = sp.limit(f, x, a, dir=direction or "+")
+            try:
+                v = sp.limit(f, x, a, dir=direction or "+")
+            except NotImplementedError:             # (-1)^n/n: "depends on the sign of I"
+                if not (x.name == "n" and a is S.Infinity):
+                    raise
+                v = sp.Limit(f, x, a)
+            if x.name == "n" and a is S.Infinity and (v.has(sp.AccumBounds) or isinstance(v, sp.Limit)):
+                n_ = Symbol("n", integer=True, positive=True)     # a sequence: (-1)^n/n -> 0
+                vs = sp.limit_seq(f.subs(x, n_), n_)
+                if vs is not None and not vs.has(sp.AccumBounds):
+                    v = vs
         else:
             try:
                 v = sp.limit(f, x, a, dir="+-")
@@ -1108,11 +1133,56 @@ _SERIES = (r"(?:(?:taylor|maclaurin|laurent|power)\s+(?:series|expansion|polynom
            r"d[eé]veloppement\s+(?:limit[eé]|en\s+s[eé]rie(?:\s+enti[eè]re)?|de\s+taylor)|dl)")
 
 
+def _shifted_series_item(f, x, x0, order):
+    """The Taylor polynomial at x0 ≠ 0 written in powers of (x − x0), as in textbooks, or None."""
+    h = sp.Dummy("h")
+    try:
+        sh = sp.expand(sp.series(f.subs(x, x0 + h), h, 0, order + 1).removeO())
+    except (ValueError, NotImplementedError, TypeError):
+        return None
+    if sh.has(sp.log) or not sh.is_polynomial(h):
+        return None
+    u = x - x0
+    ul, ut = rf"\left({tex(u)}\right)", f"({txt(u)})"
+    lat, tx = [], []
+    for k in range(order + 1):
+        c = sp.nsimplify(sp.simplify(sh.coeff(h, k)))
+        if c == 0:
+            continue
+        neg = c.could_extract_minus_sign()
+        a = -c if neg else c
+        pl = "" if k == 0 else (ul if k == 1 else rf"{ul}^{{{k}}}")
+        pt = "" if k == 0 else (ut if k == 1 else f"{ut}^{k}")
+        if k == 0:
+            cl, ct = tex(a), txt(a)
+        elif a == 1:
+            cl, ct = pl, pt
+        elif a.is_Rational and a.p == 1:
+            cl, ct = rf"\frac{{{pl}}}{{{a.q}}}", f"{pt}/{a.q}"
+        else:
+            cl, ct = rf"{tex(a)}\,{pl}", f"{txt(a)}*{pt}"
+        lat.append(("-" if neg else "+", cl))
+        tx.append(("-" if neg else "+", ct))
+    if not lat:
+        return None
+    def join(parts):
+        first_sign, first = parts[0]
+        return ("-" if first_sign == "-" else "") + first + "".join(f" {sg} {t}" for sg, t in parts[1:])
+    return item(latex=join(lat) + rf" + O\left({ul}^{{{order + 1}}}\right)", text=join(tx) + f" + O({ut}^{order + 1})")
+
+
 def handle_series(q, res):
     m = _cmd(q, _SERIES)
     if not m:
         return False
     rest = m.group(1)
+    mr = (re.match(r"^(?:à|a|to)\s+(?:l'|the\s+)?(?:ordre|order)\s+(\d+)\s+(?:en|at|around)\s+(\S+)\s+(?:de|of|d')\s*(.+)$", rest, re.I))
+    if mr:
+        rest = f"{mr.group(3)} en {mr.group(2)} à l'ordre {mr.group(1)}"
+    mr = re.match(r"^(.+?)\s*,?\s*(?:à|a|to|up\s+to|jusqu'à)\s+(?:l'|the\s+)?(?:ordre|order)\s+(\d+)\s+(?:en|at|around|au\s+voisinage\s+de)\s+(.+)$",
+                  rest, re.I)
+    if mr:
+        rest = f"{mr.group(1)} en {mr.group(3)} à l'ordre {mr.group(2)}"
     order = 5
     mo = re.match(r"^(.+?)\s*,?\s*(?:(?:to|up\s+to|jusqu'à|à|a|of|de)\s+)?(?:l'|the\s+)?(?:order|ordre|degree|degr[eé])\s*(\d+)\s*$",
                   rest, re.I)
@@ -1135,6 +1205,10 @@ def handle_series(q, res):
     def compute():
         s = sp.series(f, x, x0, order + 1)
         holder["s"] = s
+        if x0.is_finite and x0 != 0:
+            shifted = _shifted_series_item(f, x, x0, order)
+            if shifted is not None:
+                return shifted
         return item(s)
 
     pod = res.pod(T("Développement en série"), compute, budget=10, primary=True)
@@ -1720,15 +1794,26 @@ def handle_recurrence(q, res):
     u = sp.Function(f)
     loc = {f: u, var: n}
     lhs, _, rhs = split_relation(parts[k_main])
-    eq = parse_math(lhs, local=loc) - parse_math(rhs, local=loc)
-    inits = {}
+    exact = lambda e: e.xreplace({fl: sp.nsimplify(fl, rational=True) for fl in e.atoms(sp.Float)})   # 0.5 -> 1/2
+    eq = exact(parse_math(lhs, local=loc) - parse_math(rhs, local=loc))
+    inits, asked = {}, {"terms": []}
     for k, p in enumerate(parts):
         if k == k_main:
             continue
         mi = re.match(rf"^{f}\s*\(\s*(-?\d+)\s*\)\s*=\s*(.+)$", p)
-        if not mi:
+        if mi:
+            inits[int(mi.group(1))] = exact(parse_math(mi.group(2)))
+            continue
+        p_ = re.sub(r"^(?:calcule[rz]?|d[ée]termine[rz]?|donne[rz]?|compute|find)\s+(?:la\s+|le\s+|les\s+|the\s+)?", "", p.strip(), flags=re.I)
+        if re.fullmatch(r"(?:limite|limit|convergence|(?:la\s+suite\s+)?converge(?:-t-elle)?|does\s+it\s+converge)", p_, re.I):
+            asked["limit"] = True
+        elif re.fullmatch(r"(?:sens\s+de\s+variation|variations?|monotonie|monotonicity|(?:est-elle\s+)?(?:croissante|d[ée]croissante)"
+                          r"|is\s+it\s+(?:increasing|decreasing))", p_, re.I):
+            asked["monotone"] = True
+        elif re.fullmatch(rf"(?:termes?\s+|terms?\s+)?{f}\s*\(\s*\d+\s*\)", p_, re.I):
+            asked["terms"].append(int(re.search(r"\d+", p_).group(0)))
+        else:
             raise ParseError(T("Conditions initiales attendues sous la forme u(0) = 1."))
-        inits[int(mi.group(1))] = parse_math(mi.group(2))
     shown = [rf"{tex(parse_display(lhs, local=loc))} = {tex(parse_display(rhs, local=loc))}"]
     shown += [rf"{f}({i}) = {tex(v)}" for i, v in sorted(inits.items())]
     res.interpretation(r",\quad ".join(shown), ", ".join(parts))
@@ -1789,11 +1874,110 @@ def handle_recurrence(q, res):
                         break
                     known[i] = v
                 vals.append(known[i])
+        if any(v.is_number and sp.count_ops(v) > 6 for v in vals):     # nested radicals: decimals read better
+            return item(latex=r",\; ".join(f"{float(v):.8g}" for v in vals) + r",\; \ldots",
+                        text=", ".join(f"{float(v):.8g}" for v in vals) + ", …", caption=T("valeurs approchées"))
         return item(latex=r",\; ".join(tex(v) for v in vals) + r",\; \ldots",
                     text=", ".join(txt(v) for v in vals) + ", …")
 
     res.pod(T("Premiers termes"), first_terms, budget=6)
+    if order == 1 and len(inits) == 1 and (asked["terms"] or asked.get("limit") or asked.get("monotone")):
+        _recurrence_requests(eq, u, n, shifts, inits, closed, asked, f, res)
     return True
+
+
+def _recurrence_requests(eq, u, n, shifts, inits, closed, asked, f, res):
+    """Terms, limit and monotonicity asked after a first-order recurrence (« …, limite », « …, u_10 »)."""
+    top = sp.solve(eq, u(n + shifts[-1]))
+    if len(top) != 1:
+        return
+    t = Symbol("t")
+    g = sp.simplify(top[0].subs(u(n + shifts[0]), t))
+    if g.has(n):
+        g = None                         # u(n+1) depends on n itself: no fixed-point reading
+    start, = inits
+    sol = closed.get("sol")
+    sol = sol if sol is not None and not (sol.free_symbols - {n}) else None
+
+    def term(k):
+        if sol is not None:
+            return sp.nsimplify(sp.simplify(sol.subs(n, k)))
+        v = inits[start]
+        for i in range(start, k):          # u(i+1) from u(i): n + shifts[0] = i
+            v = sp.simplify(top[0].subs(u(n + shifts[0]), v).subs(n, i - shifts[0]))
+        return v
+
+    if asked["terms"]:
+        ks = [k for k in asked["terms"] if start <= k <= start + 200]
+        if ks:
+            def terms():
+                out = []
+                for k in ks:
+                    v = term(k)
+                    ap = "" if v.is_Rational and (v.is_Integer or v.q < 1000) else f" ≈ {float(v):.10g}"
+                    out.append(item(latex=rf"{f}_{{{k}}} = {tex(v)}" + (rf" \approx {ap[3:]}" if ap else ""),
+                                    text=f"{f}_{k} = {txt(v)}{ap}"))
+                return out
+            res.pod(T("Termes demandés"), terms, budget=6, primary=True)
+
+    def floats(count):
+        fn = sp.lambdify(t, g, "math") if g is not None else None
+        v, vals = float(inits[start]), [float(inits[start])]
+        for _ in range(count):
+            try:
+                v = float(fn(v)) if fn is not None else float(term(len(vals) + start))
+            except (ValueError, OverflowError, ZeroDivisionError, TypeError):
+                break
+            vals.append(v)
+        return vals
+
+    if asked.get("limit"):
+        def limit():
+            if sol is not None:
+                L = sp.limit(sol, n, S.Infinity)
+                if isinstance(L, sp.Limit) or L.has(sp.AccumBounds):
+                    m_ = Symbol("n", integer=True, positive=True)
+                    L = sp.limit_seq(sol.subs(n, m_), m_)
+                if L is None:
+                    return note(T("La suite n'a pas de limite."))
+                if L.has(sp.AccumBounds):
+                    return note(T("La suite n'a pas de limite."))
+                return item(latex=rf"\lim_{{n \to +\infty}} {f}_n = {tex(L)}", text=f"lim {f}(n) = {txt(L)}",
+                            caption=T("d'après la forme explicite"))
+            if g is None:
+                return None
+            vals = floats(3000)
+            fixed = [p_ for p_ in sp.solve(sp.Eq(g, t), t) if p_.is_real]
+            if len(vals) < 3000 or abs(vals[-1] - vals[-2]) > 1e-10:
+                return note(T("Les termes calculés ne semblent pas converger."))
+            near = [p_ for p_ in fixed if abs(float(p_) - vals[-1]) < 1e-7]
+            L = near[0] if near else sp.Float(vals[-1], 12)
+            return [item(latex=rf"\lim_{{n \to +\infty}} {f}_n = {tex(L)}", text=f"lim {f}(n) = {txt(L)}",
+                         caption=T("observé sur les termes calculés")),
+                    note(T("Si la suite converge vers ℓ, alors ℓ = g(ℓ) avec g(t) = %(g)s (g continue) : ℓ est un point fixe de g. "
+                           "Points fixes réels : %(p)s.", g=txt(g), p=", ".join(txt(p_) for p_ in fixed) or "—"))]
+        res.pod(T("Limite"), limit, budget=8, primary=True)
+
+    if asked.get("monotone"):
+        def monotone():
+            if sol is not None:
+                m_ = Symbol("n", integer=True, nonnegative=True)
+                d = sp.simplify(sol.subs(n, m_ + 1) - sol.subs(n, m_))
+                shown = item(latex=rf"{f}_{{n+1}} - {f}_n = {tex(d)}", text=f"{f}(n+1) - {f}(n) = {txt(d)}")
+                if d.is_positive:
+                    return [note(T("La suite est strictement croissante.")), shown]
+                if d.is_negative:
+                    return [note(T("La suite est strictement décroissante.")), shown]
+                if d == 0:
+                    return [note(T("La suite est constante.")), shown]
+            vals = floats(60)
+            diffs = [b - a for a, b in zip(vals, vals[1:]) if abs(b - a) > 1e-12 * max(1.0, abs(b))]   # past convergence: equal floats
+            if diffs and all(d_ > 0 for d_ in diffs):
+                return note(T("Les %(k)s premiers termes sont croissants (observation, à démontrer par récurrence).", k=len(diffs) + 1))
+            if diffs and all(d_ < 0 for d_ in diffs):
+                return note(T("Les %(k)s premiers termes sont décroissants (observation, à démontrer par récurrence).", k=len(diffs) + 1))
+            return note(T("La suite n'est pas monotone."))
+        res.pod(T("Sens de variation"), monotone, budget=6, primary=True)
 
 
 # ================================================================== shared helpers for commands
@@ -2191,6 +2375,10 @@ def _event(text, X, name):
 
 def handle_probability(q, res):
     """X ~ B(10, 0.5), P(X = 3) · P(X < 1.96) pour X ~ N(0, 1) · loi de Poisson de paramètre 3, P(X >= 2)…"""
+    # « X suit une loi normale N(10, 4) », "a normal distribution N(10, 4)": the law's letter repeats its name
+    q = re.sub(r"\b((?:loi\s+)?(?:normale|binomiale|de\s+poisson|exponentielle|g[ée]om[ée]trique|uniforme)|"
+               r"(?:normal|binomial|poisson|exponential|geometric|uniform)(?:\s+distribution)?)\s+(?:[A-Z]|𝒩|Exp)\s*(?=\(\s*-?\d[^()]*\))",
+               r"\1", q, flags=re.I)
     m = re.search(r"\b([A-Z])\s*(?:~|∼|suit(?:\s+une)?(?:\s+la)?(?:\s+loi)?|follows(?:\s+a)?)\s*(" + _DIST_WORDS
                   + r")\s*(\([^()]*\))", q, re.I)
     if m:
@@ -2213,6 +2401,16 @@ def handle_probability(q, res):
     if event:
         shown += rf",\quad P\left({event[1]}\right)"
     res.interpretation(shown, f"{name} ~ {dist_txt}" + (f", P({ev.group(1).strip()})" if ev else ""))
+    mpos = re.fullmatch(r"\s*\(\s*([^,()=]+?)\s*[,;]\s*([^,()=]+?)\s*\)\s*", ptext or "")
+    if kind == "normal" and mpos:        # N(10, 4): σ = 4 here, but N(μ, σ²) is the usual notation in textbooks
+        try:
+            second = parse_math(mpos.group(2))
+        except ParseError:
+            second = None
+        if second is not None and second.is_positive and second != 1:
+            res.add(T("Convention"), note(T("Le second paramètre est lu comme l'écart type σ = %(b)s. Si c'est la variance σ² "
+                                            "(notation N(μ, σ²)), l'écart type vaut %(s)s : écrivez N(%(a)s, %(s)s).",
+                                            a=mpos.group(1).strip(), b=mpos.group(2).strip(), s=txt(sp.sqrt(second)))))
     import sympy.stats as ss
     if event:
         def prob():
@@ -4427,8 +4625,8 @@ def handle_dice(q, res):
     low = q.lower()
     w = r"(\d+|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|a|one|two|three|four|five|six|seven|eight|nine|ten)"
     # at least one six in n rolls
-    m = re.search(r"(?:au\s+moins\s+un|at\s+least\s+one)\s+(\d|six|1|un|one)\s+(?:en|in|sur|with)\s+" + w +
-                  r"\s+(?:lancers?|rolls?|jets?|throws?)", low)
+    m = re.search(r"(?:au\s+moins\s+un|at\s+least\s+one)\s+(\d|six|1|un|one)\s+(?:en\s+lan[cç]ant|en|in|sur|with|avec|"
+                  r"(?:when\s+)?rolling)\s+" + w + r"\s+(?:lancers?|rolls?|jets?|throws?|d[ée]s|dice)", low)
     if m:
         n = _count(m.group(2))
         if not n or n > 1000:
@@ -5838,7 +6036,8 @@ def equation_pods(text, res, vars_text=None, reals=False):
                 except NotImplementedError:          # ln(x - 1) - ln(x + 1): solveset decides below
                     sols = None
             if sols and not any(isinstance(s, sp.Piecewise) for s in sols):
-                if reals:
+                periodic = expr.has(sp.exp) or any(p_.exp.has(x) for p_ in expr.atoms(sp.Pow))
+                if reals or (periodic and any(s_.is_real for s_ in sols)):
                     sols = [s for s in sols if s.is_real is not False]
                 sol_holder["real"] = [s for s in sols if s.is_real]
                 real = [eq_item(x, s, caption=T("Réelle") if s.is_real else None) for s in sols if s.is_real]
@@ -5970,6 +6169,7 @@ def inequality_pods(rels, res, variables):
     shown = [make_relation(parse_display(lt), op, parse_display(rt)) for op, _, _, lt, rt in rels]
     res.interpretation(r",\quad ".join(tex(e) for e in shown), ", ".join(f"{lt} {op} {rt}" for op, _, _, lt, rt in rels))
     exprs = [make_relation(l, op if op != "==" else "=", r) for op, l, r, *_ in rels]
+    exprs = [e.xreplace({fl: sp.nsimplify(fl, rational=True) for fl in e.atoms(sp.Float)}) for e in exprs]
     free = set().union(*(e.free_symbols for e in exprs))
     if len(free) != 1:
         raise ParseError(T("Seules les inéquations à une variable sont prises en charge."))
@@ -5980,10 +6180,28 @@ def inequality_pods(rels, res, variables):
             s = sp.solve_univariate_inequality(exprs[0], x, relational=False)
         else:
             s = sp.reduce_inequalities(exprs, x).as_set()
-        return [item(latex=rf"{tex(x)} \in {tex(s)}", text=f"{x} ∈ {_set_text(s)}", caption=T("Intervalle")),
-                _interval_relational(s, x)]
+        out = [item(latex=rf"{tex(x)} \in {tex(s)}", text=f"{x} ∈ {_set_text(s)}", caption=T("Intervalle")),
+               _interval_relational(s, x)]
+        if isinstance(s, sp.Interval):
+            ends = [e_ for e_ in (s.start, s.end) if e_.is_finite and not e_.is_Rational]
+            if ends:
+                out.append(note(", ".join(f"{txt(e_)} ≈ {float(e_):.6g}" for e_ in ends)))
+            holder["set"] = s
+        return out
 
+    holder = {}
     pod = res.pod(T("Solution"), solve_ineq, budget=8, primary=True)
+    st_ = holder.get("set")
+    if x.name in ("n", "k") and st_ is not None and (st_.start.is_finite or st_.end.is_finite):
+        def integers():         # « à partir de quel n » : the integers in the solution set
+            if st_.end is S.Infinity:
+                k = sp.ceiling(st_.start) + (1 if st_.left_open and st_.start.is_integer else 0)
+                return item(latex=rf"{tex(x)} \geq {k}", text=f"{x} ≥ {k}", caption=T("Plus petit entier : %(k)s", k=k))
+            if st_.start is S.NegativeInfinity:
+                k = sp.floor(st_.end) - (1 if st_.right_open and st_.end.is_integer else 0)
+                return item(latex=rf"{tex(x)} \leq {k}", text=f"{x} ≤ {k}", caption=T("Plus grand entier : %(k)s", k=k))
+            return None
+        res.pod(T("Valeurs entières"), integers, primary=True)
     if len(exprs) == 1:
         res.attach_steps(pod, lambda: st.inequality_steps(exprs[0], x), budget=5)
         e = exprs[0]
@@ -6030,7 +6248,12 @@ def handle_solve(q, res):
 
 
 def _interval_solve(text, res):
-    """'sin x = 0 sur [0, 2pi]': the solutions in a closed interval, exact or numerical."""
+    """'sin x = 0 sur [0, 2pi]': the solutions in an interval, exact or numerical; ]a, b] and [a, b[ are open at a or b."""
+    lopen = ropen = False
+    mo = re.search(r"([\[\]])\s*([^\[\]]+?)\s*[,;]\s*([^\[\]]+?)\s*([\[\]])\s*$", text)
+    if mo and (mo.group(1) == "]" or mo.group(4) == "["):
+        lopen, ropen = mo.group(1) == "]", mo.group(4) == "["
+        text = text[:mo.start()] + f"[{mo.group(2)}, {mo.group(3)}]"
     body, var_name, lo, hi = extract_range(text)
     if lo is None or not re.search(r"\[|\]", text):
         return False
@@ -6047,15 +6270,17 @@ def _interval_solve(text, res):
     if expr.free_symbols - {x}:
         return False
     shown = make_relation(parse_display(r[0]), "=", parse_display(r[2]))
-    res.interpretation(rf"{tex(shown)},\quad {tex(x)} \in \left[{tex(a)},\, {tex(b)}\right]",
-                       f"{r[0]} = {r[2]}, {x} ∈ [{lo}, {hi}]")
+    lb, rb = "]" if lopen else "[", "[" if ropen else "]"
+    res.interpretation(rf"{tex(shown)},\quad {tex(x)} \in \left{lb}{tex(a)},\, {tex(b)}\right{rb}",
+                       f"{r[0]} = {r[2]}, {x} ∈ {lb}{lo}, {hi}{rb}")
     found = {}
+    keep = lambda v: not ((lopen and abs(v - float(a)) < 1e-9) or (ropen and abs(v - float(b)) < 1e-9))
 
     def solutions():
         ss = None
         try:
             with time_limit(5):
-                ss = sp.solveset(expr, x, sp.Interval(a, b))
+                ss = sp.solveset(expr, x, sp.Interval(a, b, lopen, ropen))
         except Exception:
             ss = None
         if isinstance(ss, sp.FiniteSet) and all(v.is_real for v in ss):
@@ -6065,7 +6290,7 @@ def _interval_solve(text, res):
         if ss is S.EmptySet:
             found["x"] = []
             return note(T("Aucune solution sur cet intervalle."))
-        roots = _roots_in_interval(expr, x, float(a), float(b))
+        roots = [v for v in _roots_in_interval(expr, x, float(a), float(b)) if keep(v)]
         found["x"] = roots
         if not roots:
             return note(T("Aucune solution trouvée numériquement sur cet intervalle."))
@@ -6458,7 +6683,8 @@ _RAD_WORD = r"(?:radians?|rad)"
 
 def handle_angle_conversion(q, res):
     """45 degrés en radians -> pi/4 ; pi/3 rad en degrés -> 60°."""
-    m = re.match(rf"^(?:convert(?:ir|is|issez)?\s+)?(?P<v>.+?)\s*(?P<src>{_DEG_WORD}|{_RAD_WORD})\s+"
+    m = re.match(rf"^(?:convert(?:ir|is|issez)?\s+)?(?:(?:un\s+|l'\s*|an\s+|the\s+)?angle\s+(?:de\s+|of\s+)?)?"
+                 rf"(?P<v>.+?)\s*(?P<src>{_DEG_WORD}|{_RAD_WORD})\s+"
                  rf"(?:en|to|in|into)\s+(?P<dst>{_DEG_WORD}|{_RAD_WORD})$", q, re.I)
     if not m:
         return False
@@ -7382,7 +7608,9 @@ def _variation_table(f, x):
     if df.is_rational_function(x):
         df = sp.factor(sp.cancel(sp.together(df)))
     crit = sp.solveset(df, x, dom)
-    if not isinstance(crit, sp.FiniteSet) or len(crit) > 8:
+    if crit is S.EmptySet:          # FiniteSet() evaluates to EmptySet
+        crit = []
+    elif not isinstance(crit, sp.FiniteSet) or len(crit) > 8:
         return None
     pieces = list(dom.args) if isinstance(dom, sp.Union) else [dom]
     if not all(isinstance(p, sp.Interval) for p in pieces) or len(pieces) > 4:
@@ -7466,12 +7694,14 @@ def handle_variations(q, res):
     if r:
         _, inc, dec, df = r
         out = []
+        # « croissante sur I et sur J », not I ∪ J: a function can increase on each piece without increasing on the union
+        also = T("et sur")
         if inc:
-            out.append(item(latex=r"\text{" + T("croissante sur") + "}\\ " + r" \cup ".join(tex(i) for i in inc),
-                            text=T("croissante sur") + " " + " ∪ ".join(_set_text(i) for i in inc)))
+            out.append(item(latex=r"\text{" + T("croissante sur") + "}\\ " + (r"\ \text{" + also + r"}\ ").join(tex(i) for i in inc),
+                            text=T("croissante sur") + " " + f" {also} ".join(_set_text(i) for i in inc)))
         if dec:
-            out.append(item(latex=r"\text{" + T("décroissante sur") + "}\\ " + r" \cup ".join(tex(i) for i in dec),
-                            text=T("décroissante sur") + " " + " ∪ ".join(_set_text(i) for i in dec)))
+            out.append(item(latex=r"\text{" + T("décroissante sur") + "}\\ " + (r"\ \text{" + also + r"}\ ").join(tex(i) for i in dec),
+                            text=T("décroissante sur") + " " + f" {also} ".join(_set_text(i) for i in dec)))
         res.add(T("Sens de variation"), out)
         res.add(T("Dérivée"), item(latex=rf"f'({tex(x)}) = {tex(df)}", text=f"f'({x}) = {txt(df)}"))
     res.pod(T("Tracé"), lambda: plotting.line_plot(x, [(shown, f)]))
@@ -9310,7 +9540,7 @@ _MATH_CONSTANTS = [
               item(latex=r"\lim_{n\to\infty} \frac{F_{n+1}}{F_n} = \varphi", text="lim F(n+1)/F(n) = φ",
                    caption=T("Suite de Fibonacci"))]),
     (r"(?:la\s+)?constante\s+d'euler(?:[- ]mascheroni)?|euler[- ]mascheroni(?:\s+constant)?|(?:the\s+)?euler's\s+constant|"
-     r"euler\s+constant|gamma\s+d'euler",
+     r"(?:the\s+)?euler(?:[- ]gamma)?\s+constant|(?:le\s+)?gamma\s+d'euler|euler[- ]?gamma",
      lambda: T("Constante d'Euler-Mascheroni"), sp.EulerGamma, r"\gamma",
      lambda: [item(latex=r"\gamma = \lim_{n\to\infty}\left(\sum_{k=1}^{n} \frac{1}{k} - \ln n\right)",
                    text="γ = lim (1 + 1/2 + … + 1/n − ln n)", caption=T("Définition")),
@@ -11159,7 +11389,7 @@ def handle_line_tools(q, res):
 # ================================================================== p5: analysis extras
 
 def handle_full_study(q, res):
-    m = re.match(r"^(?:[eé]tudier|[eé]tudie|[eé]tude(?:\s+compl[eè]te)?\s+(?:de\s+)?|study|analy[sz]e|analyse\s+de)\s+"
+    m = re.match(r"^(?:[eé]tudier|[eé]tudie|[eé]tude(?:\s+compl[eè]te)?(?:\s+de)?|study|analy[sz]e|analyse\s+de)\s+"
                  r"(?:(?:la|une|the)\s+)?(?:fonction\s+|function\s+)?(?:f\s*:\s*x\s*(?:↦|->|→)\s*)?(.+)$", q, re.I)
     if not m:
         return False
@@ -11725,7 +11955,8 @@ def handle_sequences(q, res):
         name = T("géométrique") if geo else T("arithmétique")
         res.interpretation(T(r"\text{suite %(k)s : } %(u)s_{%(s)s} = %(a)s,\ %(q)s = %(r)s", k=name, u=letter, s=start, a=tex(u0),
                              q="q" if geo else "r", r=tex(r)),
-                           T("suite %(k)s, %(u)s%(s)s = %(a)s, raison %(r)s", k=name, u=letter, s=start, a=u0, r=r))
+                           (T("suite géométrique, %(u)s%(s)s = %(a)s, raison %(r)s", u=letter, s=start, a=u0, r=r) if geo else
+                            T("suite arithmétique, %(u)s%(s)s = %(a)s, raison %(r)s", u=letter, s=start, a=u0, r=r)))
         if geo:
             formula = rf"{letter}_n = {letter}_{{{start}}} \times q^{{{tex(n - start)}}}"
             ftext = f"{letter}_n = {letter}_{start} × q^" + ("n" if start == 0 else f"(n − {start})")
@@ -11745,8 +11976,11 @@ def handle_sequences(q, res):
                 kq = start + kq - 1
             if kq < start or kq > 10 ** 6:
                 raise ParseError(T("Indice hors limites."))
-            res.add(T("Terme demandé"), item(latex=rf"{letter}_{{{kq}}} = {tex(sp.simplify(un.subs(n, kq)))}",
-                                             text=f"{letter}_{kq} = {txt(sp.simplify(un.subs(n, kq)))}", caption=caption), primary=True)
+            vq = sp.simplify(un.subs(n, kq))
+            approx_ = "" if vq.is_Integer or not vq.is_number or (vq.is_Rational and vq.q < 1000) else f"{float(vq):.10g}"
+            res.add(T("Terme demandé"), item(latex=rf"{letter}_{{{kq}}} = {tex(vq)}" + (rf" \approx {approx_}" if approx_ else ""),
+                                             text=f"{letter}_{kq} = {txt(vq)}" + (f" ≈ {approx_}" if approx_ else ""),
+                                             caption=caption), primary=True)
         terms = [un.subs(n, k) for k in range(start, start + 10)]
         res.add(T("Premiers termes"), item(latex=", ".join(tex(t) for t in terms) + r",\ \ldots",
                                            text=", ".join(txt(t) for t in terms) + ", …"))
@@ -11821,7 +12055,12 @@ def handle_sequences(q, res):
             verdict = T("La suite est décroissante.")
         else:
             verdict = T("La suite n'est pas monotone.")
-        res.add(T("Sens de variation"), note(verdict), primary=True)
+            last = max(k for k, v in enumerate(vals) if v != 0 and (v < 0) != (vals[-1] < 0)) + start + 1
+            if last < start + 150:
+                verdict = [note(verdict),
+                           note(T("Elle est strictement croissante à partir du rang %(k)s.", k=last) if vals[-1] > 0 else
+                                T("Elle est strictement décroissante à partir du rang %(k)s.", k=last))]
+        res.add(T("Sens de variation"), verdict if isinstance(verdict, list) else note(verdict), primary=True)
         res.add(T("Différence de deux termes consécutifs"), item(latex=rf"u_{{n+1}} - u_n = {tex(d)}", text=f"u(n+1) - u(n) = {txt(d)}"))
         lim = sp.limit(u, n, oo)
         res.add(T("Limite"), item(latex=rf"\lim_{{n\to\infty}} u_n = {tex(lim)}", text=f"lim u_n = {txt(lim)}"))
@@ -12171,6 +12410,8 @@ _EVENT = r"([A-Z](?:\s*(?:∩|∪|\||et|ou|and|or|inter|union)\s*[A-Z])?|[A-Z]\s
 
 def _event_key(e):
     e = re.sub(r"\s+", " ", e.strip())
+    e = re.sub(r"\b(?:non|not)\s*([A-Z])\b|([A-Z])\u0304|\\bar\s*\{?([A-Z])\}?|([A-Z])\s*barre", lambda m_: "¬" + next(g for g in m_.groups() if g), e)
+    e = e.replace("Ā", "¬A").replace("B̄", "¬B")
     e = re.sub(r"\s*(?:∩|\bet\b|\band\b|\binter\b)\s*", "∩", e)
     e = re.sub(r"\s*(?:∪|\bou\b|\bor\b|\bunion\b)\s*", "∪", e)
     e = re.sub(r"\s*\|\s*", "|", e)
@@ -12188,15 +12429,29 @@ def handle_probability_extras(q, res):
                                                 text="P(B) = P(B|A) P(A) + P(B|Ā) P(Ā)"))
         res.add(T("Probabilité conditionnelle"), item(latex=r"P(A \mid B) = \frac{P(A \cap B)}{P(B)}", text="P(A|B) = P(A∩B) / P(B)"))
         return True
-    # P(target) with P(...) = value, ...
-    if re.search(r"\bP\s*\(", q) and re.search(r"\b(?:avec|with|sachant\s+que|given|si|if)\b", q, re.I):
+    # P(target) with P(...) = value, ...; also « P(A) = 0,3, P(B) = 0,5, A et B indépendants, calculer P(A ∩ B) »
+    q = re.sub(r"\bP_\{?([A-Z¬]+|non\s*[A-Z])\}?\s*\(([^()]+)\)", lambda m_: f"P({m_.group(2)}|{m_.group(1)})", q)   # P_A(B) = P(B|A)
+    indep = bool(re.search(r"\bind[ée]pendants?\b|\bindependent\b", q, re.I))
+    total = bool(re.search(r"probabilit[ée]s\s+totales|total\s+probability", q, re.I))
+    if re.search(r"\bP\s*\(", q) and (re.search(r"\b(?:avec|with|sachant(?:\s+que)?|given|si|if)\b", q, re.I) or indep or total
+                                       or re.search(r"\bP\s*\([^()=]+\)\s*=.*,.*\bP\s*\([^()=]+\)\s*$", q)):
         mt = re.match(r"^(?:(?:la\s+)?probabilit[eé]\s+(?:conditionnelle\s+)?|(?:the\s+)?(?:conditional\s+)?probability\s+)?"
-                      r"P\s*\(([^()=]+)\)\s*(?:avec|with|sachant\s+que|given|si|if)\s+(.+)$", q, re.I)
-        if not mt:
-            return False
-        target = _event_key(mt.group(1))
+                      r"P\s*\(([^()=]+)\)\s*(?:avec|with|sachant(?:\s+que)?|given|si|if)\s+(.+)$", q, re.I)
+        if mt:
+            target, given = _event_key(mt.group(1)), mt.group(2)
+        else:
+            asked = [m_ for m_ in re.finditer(r"\bP\s*\(([^()=]+)\)(?!\s*=)", q)]
+            if asked:
+                target, given = _event_key(asked[-1].group(1)), q[:asked[-1].start()] + q[asked[-1].end():]
+            elif total:
+                conds = re.findall(r"P\s*\(\s*([A-Z])\s*\|", q)
+                if not conds:
+                    return False
+                target, given = conds[0], q
+            else:
+                return False
         known = {}
-        for k, v in re.findall(r"P\s*\(([^()=]+)\)\s*=\s*(\d*[.,]?\d+(?:\s*/\s*\d+)?\s*%?)", mt.group(2)):
+        for k, v in re.findall(r"P\s*\(([^()=]+)\)\s*=\s*(\d*[.,]?\d+(?:\s*/\s*\d+)?\s*%?)", given):
             val = v.replace(",", ".").strip()
             known[_event_key(k)] = sp.nsimplify(parse_math(val.rstrip("%")) / (100 if val.endswith("%") else 1), rational=True)
         if not known:
@@ -12209,15 +12464,23 @@ def handle_probability_extras(q, res):
         known = {alias.get(key, key): v for key, v in known.items()}
         target = alias.get(target, target)
         AB, AuB, AgB, BgA = f"{A}∩{B}", f"{A}∪{B}", f"{A}|{B}", f"{B}|{A}"
+        BgnA, nA = f"{B}|¬{A}", f"¬{A}"
         k = dict(known)
         made = {}
 
         def put(key, val, latex, deps):
             if key not in k:
                 k[key] = sp.nsimplify(val)
-                made[key] = (item(latex=latex + f" = {tex(k[key])}", text=f"P({key}) = {k[key]}"), deps)
+                made[key] = (item(latex=latex + f" = {tex(k[key])}", text=f"P({key}) = {txt(k[key])}"), deps)
 
         for _ in range(4):
+            if A in k and nA not in k and BgnA in k:
+                put(nA, 1 - k[A], rf"P(\bar {A}) = 1 - P({A})", (A,))
+            if B not in k and BgA in k and A in k and BgnA in k:
+                put(B, k[A] * k[BgA] + (1 - k[A]) * k[BgnA],
+                    rf"P({B}) = P({A})\,P({B} \mid {A}) + P(\bar {A})\,P({B} \mid \bar {A})", (A, BgA, BgnA))
+            if AB not in k and indep and A in k and B in k:
+                put(AB, k[A] * k[B], rf"P({A} \cap {B}) = P({A})\,P({B})", (A, B))
             if AB not in k:
                 if AgB in k and B in k:
                     put(AB, k[AgB] * k[B], rf"P({A} \cap {B}) = P({A} \mid {B})\,P({B})", (AgB, B))
@@ -12248,10 +12511,10 @@ def handle_probability_extras(q, res):
                 needed.add(key)
                 todo.extend(made[key][1])
         steps = [made[key][0] for key in made if key in needed]
-        res.interpretation(rf"P({target.replace('∩', r' \cap ').replace('∪', r' \cup ').replace('|', r' \mid ')})",
+        res.interpretation(rf"P({target.replace('∩', r' \cap ').replace('∪', r' \cup ').replace('|', r' \mid ').replace('¬', r'\bar ')})",
                            f"P({target})")
         v = k[target]
-        res.add(T("Résultat"), item(latex=rf"P({target.replace('∩', r' \cap ').replace('∪', r' \cup ').replace('|', r' \mid ')}) = {tex(v)}"
+        res.add(T("Résultat"), item(latex=rf"P({target.replace('∩', r' \cap ').replace('∪', r' \cup ').replace('|', r' \mid ').replace('¬', r'\bar ')}) = {tex(v)}"
                                           + ("" if v.is_Integer or len(str(v)) < 6 and v.q in (2, 4, 5, 10, 20, 25, 50, 100)
                                              else rf" \approx {num_str(v, 6)[0]}"),
                                     text=f"P({target}) = {v}"), primary=True)
@@ -12373,10 +12636,11 @@ def handle_probability_extras(q, res):
         sigma = parse_math(m.group(4)) if m.group(4) else S.One
         z = sp.sqrt(2) * sp.erfinv(2 * p - 1)
         zv = sp.N(z, 12)
-        res.interpretation(rf"q_{{{tex(p)}}},\quad X \sim \mathcal{{N}}({tex(mu)},\ {tex(sigma)}^2)", f"q({p}), X ~ N({mu}, {sigma}²)")
+        ps = f"{float(p):g}"            # the order as typed (0.95), not 19/20
+        res.interpretation(rf"q_{{{ps}}},\quad X \sim \mathcal{{N}}({tex(mu)},\ {tex(sigma)}^2)", f"q({ps}), X ~ N({txt(mu)}, {txt(sigma)}²)")
         val = sp.N(mu + sigma * z, 12)
         res.add(T("Quantile"), item(latex=rf"q \approx {num_str(val, 8)[0]}", text=f"≈ {num_str(val, 8)[0]}",
-                                    caption=T("P(X ≤ q) = %(p)s", p=p)), primary=True)
+                                    caption=T("P(X ≤ q) = %(p)s", p=ps)), primary=True)
         if mu != 0 or sigma != 1:
             res.add(T("Quantile de la loi normale centrée réduite"), item(latex=rf"z \approx {num_str(zv, 8)[0]},\quad q = \mu + \sigma z",
                                                                          text=f"z ≈ {num_str(zv, 8)[0]}"))
@@ -13462,7 +13726,7 @@ def handle_number_theory_extras(q, res):
     # Möbius
     m = (re.match(r"^(?:la\s+)?fonction\s+(?:de\s+)?m[oö]bius\s+(?:de\s+)?(\d+)$", low)
          or re.match(r"^(?:the\s+)?m[oö]bius\s+(?:function\s+)?(?:of\s+)?(\d+)$", low)
-         or re.match(r"^(?:mu|μ)\s*\(\s*(\d+)\s*\)$", low))
+         or re.match(r"^(?:mu|μ|m[oö]e?bius)\s*\(\s*(\d+)\s*\)$", low))
     if m:
         n = _bounded_int(m.group(1), 1, 10**15)
         v = sp.mobius(n)
@@ -15803,12 +16067,743 @@ def handle_round10(q, res):
 
 
 
+# ================================================================== round 11: textbook exercises (lycée, first year)
+
+def _r11_tuples(text):
+    """Every (a, b) or (a, b, c) in ``text`` as a column vector, or None if one does not parse."""
+    out = []
+    for m in re.finditer(r"\(([^()]*)\)", text):
+        parts = [p.strip() for p in re.split(r"[,;]", m.group(1))]
+        if len(parts) in (2, 3) and all(parts):
+            try:
+                out.append(sp.Matrix([sp.nsimplify(parse_math(p)) for p in parts]))
+            except ParseError:
+                return None
+    return out
+
+
+def _vt(v):
+    return r"\left(" + ", ".join(tex(c) for c in v) + r"\right)", "(" + ", ".join(txt(c) for c in v) + ")"
+
+
+def _r11_collinear(u, v):
+    """(collinear?, latex, text) of the criterion: the cross product in space, the determinant in the plane."""
+    if len(u) == 3:
+        c = u.cross(v)
+        lt, tt = _vt(c)
+        return c == sp.zeros(3, 1), rf"\vec u \wedge \vec v = {lt}", f"u ∧ v = {tt}"
+    d = u[0] * v[1] - u[1] * v[0]
+    return d == 0, rf"\det(\vec u, \vec v) = {tex(u[0])} \times {paren_tex(v[1])} - {paren_tex(u[1])} \times {paren_tex(v[0])} = {tex(d)}", \
+        f"det(u, v) = {txt(d)}"
+
+
+def _r11_vectors(q, low, res):
+    m = (re.match(r"^(?:les\s+)?(?:vecteurs\s+)?(.+?)\s+(?:sont-ils\s+|sont\s+ils\s+|sont\s+)?(colin[ée]aires|orthogonaux|perpendiculaires)$", low)
+         or re.match(r"^(?:are\s+)?(?:the\s+)?(?:vectors\s+)?(.+?)\s+(?:are\s+)?(collinear|colinear|parallel|orthogonal|perpendicular)$", low))
+    if m and m.group(1).count("(") == 2:
+        vs = _r11_tuples(m.group(1))
+        if not vs or len(vs) != 2 or len(vs[0]) != len(vs[1]):
+            raise ParseError(T("Deux vecteurs de même dimension sont attendus, par ex. « (1, 2, 3) et (2, 4, 6) »."))
+        u, v = vs
+        (ul, ut), (vl, vt) = _vt(u), _vt(v)
+        res.interpretation(rf"\vec u = {ul},\quad \vec v = {vl}", f"u = {ut}, v = {vt}")
+        if re.match(r"colin|collin|parallel", m.group(2)):
+            ok, lt, tt = _r11_collinear(u, v)
+            if ok:
+                k = next((v[i] / u[i] for i in range(len(u)) if u[i] != 0), None)
+                res.add(T("Résultat"), note(T("Oui : les vecteurs sont colinéaires.")), primary=True)
+                if k is not None:
+                    res.add(T("Relation"), item(latex=rf"\vec v = {tex(k)}\,\vec u", text=f"v = {txt(k)} u"))
+            else:
+                res.add(T("Résultat"), note(T("Non : les vecteurs ne sont pas colinéaires.")), primary=True)
+            res.add(T("Critère"), item(latex=lt, text=tt, caption=T("nul si et seulement si les vecteurs sont colinéaires")))
+        else:
+            d = u.dot(v)
+            res.add(T("Résultat"), note(T("Oui : les vecteurs sont orthogonaux.") if d == 0 else
+                                        T("Non : les vecteurs ne sont pas orthogonaux.")), primary=True)
+            res.add(T("Produit scalaire"), item(latex=r"\vec u \cdot \vec v = " + " + ".join(f"{paren_tex(a)} \\times {paren_tex(b)}" for a, b in zip(u, v))
+                                                + f" = {tex(d)}", text=f"u · v = {txt(d)}",
+                                                caption=T("nul si et seulement si les vecteurs sont orthogonaux")))
+        return True
+    m = (re.match(r"^(?:les\s+)?points\s+(.+?)\s+(?:sont-ils|sont\s+ils|sont)\s+align[ée]s$", low)
+         or re.match(r"^(?:are\s+)?(?:the\s+)?points\s+(.+?)\s+(?:are\s+)?(?:collinear|colinear|aligned)$", low))
+    if m:
+        ps = _r11_tuples(m.group(1))
+        if not ps or len(ps) != 3 or len({len(p) for p in ps}) != 1:
+            raise ParseError(T("Trois points de même dimension sont attendus, par ex. « (1, 2, 3), (2, 3, 4), (3, 4, 5) »."))
+        A, B, C = ps
+        res.interpretation(", ".join(_vt(p)[0] for p in ps), ", ".join(_vt(p)[1] for p in ps))
+        ok, lt, tt = _r11_collinear(B - A, C - A)
+        res.add(T("Résultat"), note(T("Oui : les trois points sont alignés.") if ok else T("Non : les trois points ne sont pas alignés.")),
+                primary=True)
+        res.add(T("Vecteurs"), [item(latex=rf"\vec u = \overrightarrow{{AB}} = {_vt(B - A)[0]}", text=f"AB = {_vt(B - A)[1]}"),
+                                item(latex=rf"\vec v = \overrightarrow{{AC}} = {_vt(C - A)[0]}", text=f"AC = {_vt(C - A)[1]}")])
+        res.add(T("Critère"), item(latex=lt, text=tt, caption=T("A, B, C alignés si et seulement si AB et AC sont colinéaires")))
+        return True
+    return False
+
+
+def _r11_planes(q, low, res):
+    m = (re.match(r"^(?:(?:l'|une\s+)?[ée]quation\s+(?:cart[ée]sienne\s+)?(?:du|d'un)\s+)?plan\s+passant\s+par\s+(?:le\s+point\s+)?(.+?)\s+"
+                  r"(?:de|et\s+de|ayant\s+pour|admettant\s+pour|et\s+orthogonal\s+au)\s+(?:vecteur\s+)?normal\s*(?:le\s+vecteur\s+)?(.+)$", low)
+         or re.match(r"^(?:(?:the\s+)?equation\s+of\s+)?(?:the\s+|a\s+)?plane\s+(?:through|passing\s+through|containing)\s+(?:the\s+point\s+)?(.+?)\s+"
+                     r"(?:with|and)\s+(?:the\s+)?normal(?:\s+vector)?\s+(.+)$", low))
+    if m:
+        P, N = _r11_tuples(m.group(1)), _r11_tuples(m.group(2))
+        if not P or not N or len(P[0]) != 3 or len(N[0]) != 3 or N[0] == sp.zeros(3, 1):
+            raise ParseError(T("Un point et un vecteur normal non nul de l'espace sont attendus, par ex. « (1, 0, 0) » et « (1, 2, 3) »."))
+        P, N = P[0], N[0]
+        x, y, z = sp.symbols("x y z")
+        lhs = N[0] * x + N[1] * y + N[2] * z
+        d = N.dot(P)
+        res.interpretation(T(r"\text{plan passant par } %(p)s \text{ de vecteur normal } %(n)s", p=_vt(P)[0], n=_vt(N)[0]),
+                           T("plan passant par %(p)s de vecteur normal %(n)s", p=_vt(P)[1], n=_vt(N)[1]))
+        res.add(T("Équation cartésienne"), item(latex=f"{tex(lhs)} = {tex(d)}", text=f"{txt(lhs)} = {txt(d)}"), primary=True)
+        res.add(T("Méthode"), [item(latex=r"M(x, y, z) \in \mathcal{P} \iff \overrightarrow{AM} \cdot \vec n = 0",
+                                    text="M ∈ P ⟺ AM · n = 0"),
+                               item(latex=rf"{tex(N[0])}(x - {paren_tex(P[0])}) + {paren_tex(N[1])}(y - {paren_tex(P[1])}) + "
+                                          rf"{paren_tex(N[2])}(z - {paren_tex(P[2])}) = 0",
+                                    text=f"{txt(N[0])}(x - {txt(P[0])}) + {txt(N[1])}(y - {txt(P[1])}) + {txt(N[2])}(z - {txt(P[2])}) = 0")])
+        return True
+    m = (re.match(r"^(?:l'\s*)?intersection\s+(?:de\s+la\s+droite|entre\s+la\s+droite)\s+(.+?)\s+(?:avec|et)\s+(?:le\s+plan\s+)(.+)$", low)
+         or re.match(r"^(?:the\s+)?intersection\s+of\s+the\s+line\s+(.+?)\s+(?:with|and)\s+the\s+plane\s+(.+)$", low))
+    if m:
+        x, y, z = sp.symbols("x y z")
+        param = {}
+        for part in split_top(m.group(1), (",", ";")):
+            mp = re.match(r"^\s*([xyz])\s*=\s*(.+)$", part.strip())
+            if not mp:
+                return False
+            param[Symbol(mp.group(1))] = parse_math(mp.group(2))
+        if set(param) != {x, y, z}:
+            return False
+        ts = set().union(*(e.free_symbols for e in param.values())) - {x, y, z}
+        if len(ts) != 1:
+            raise ParseError(T("La droite doit dépendre d'un seul paramètre, par ex. « x = 1 + t, y = 2t, z = 3 - t »."))
+        t, = ts
+        rel = split_relation(m.group(2))
+        if not rel or rel[1] != "=":
+            return False
+        plane = parse_math(rel[0]) - parse_math(rel[2])
+        eq_t = sp.expand(plane.subs(param))
+        res.interpretation(T(r"\text{droite } %(d)s \text{ et plan } %(p)s", d=r",\ ".join(f"{tex(k)} = {tex(v)}" for k, v in param.items()),
+                             p=f"{tex(parse_display(rel[0]))} = {tex(parse_display(rel[2]))}"),
+                           T("droite %(d)s et plan %(p)s", d=", ".join(f"{k} = {txt(v)}" for k, v in param.items()), p=m.group(2)))
+        res.add(T("Méthode"), item(latex=rf"{tex(eq_t)} = 0", text=f"{txt(eq_t)} = 0",
+                                   caption=T("on remplace x, y, z par leurs expressions en %(t)s dans l'équation du plan", t=t)))
+        if not eq_t.has(t):
+            res.add(T("Résultat"), note(T("La droite est contenue dans le plan.") if eq_t == 0 else
+                                        T("La droite est parallèle au plan, sans point commun.")), primary=True)
+            return True
+        sols = sp.solve(eq_t, t)
+        if len(sols) != 1:
+            return False
+        pt = sp.Matrix([sp.simplify(param[v].subs(t, sols[0])) for v in (x, y, z)])
+        res.add(T("Point d'intersection"), [item(latex=_vt(pt)[0], text=_vt(pt)[1]),
+                                            item(latex=f"{tex(t)} = {tex(sols[0])}", text=f"{t} = {txt(sols[0])}")], primary=True)
+        return True
+    return False
+
+
+def _r11_complex_locus(q, low, res):
+    m = (re.match(r"^(?:l')?ensemble\s+des\s+points\s+(?:m\s+)?(?:d'affixe\s+z\s+)?(?:du\s+plan\s+)?(?:tels?\s+que|v[ée]rifiant)\s+(.+)$", q, re.I)
+         or re.match(r"^(?:the\s+)?(?:set|locus)\s+of\s+(?:the\s+)?points\s+(?:z\s+|m\s+)?(?:such\s+that|satisfying|with)\s+(.+)$", q, re.I))
+    if not m:
+        return False
+    rel = split_relation(m.group(1))
+    if not rel or rel[1] != "=" or "|" not in m.group(1):
+        return False
+    xr, yr = Symbol("x", real=True), Symbol("y", real=True)
+    zs = Symbol("z")
+
+    def square(side):
+        e0 = parse_math(side)
+        modulus = isinstance(e0, sp.Abs)
+        e = (e0.args[0] if modulus else e0).subs(zs, xr + sp.I * yr)
+        if not (e.free_symbols <= {xr, yr}) or (e.free_symbols and not modulus):
+            raise ParseError(T("La condition doit porter sur z, par ex. « |z - 1| = 2 »."))
+        return sp.expand(sp.re(e) ** 2 + sp.im(e) ** 2) if modulus else sp.expand(e ** 2)
+
+    F = sp.expand(square(rel[0]) - square(rel[2]))
+    if not F.free_symbols:
+        return False
+    x, y = Symbol("x"), Symbol("y")
+    F = F.subs({xr: x, yr: y})
+    res.interpretation(rf"\{{ M(z) : {tex(parse_display(rel[0]))} = {tex(parse_display(rel[2]))} \}}", f"{{M(z) : {m.group(1)}}}")
+    res.add(T("Méthode"), item(latex=r"z = x + i y,\quad " + rf"{tex(F)} = 0", text=f"z = x + iy{colon()}{txt(F)} = 0",
+                               caption=T("on élève au carré les deux modules, positifs")))
+    P = sp.Poly(F, x, y)
+    a, b = P.coeff_monomial(x ** 2), P.coeff_monomial(y ** 2)
+    if P.total_degree() == 2 and a == b and a != 0 and P.coeff_monomial(x * y) == 0:
+        cx, cy = -P.coeff_monomial(x) / (2 * a), -P.coeff_monomial(y) / (2 * a)
+        r2 = cx ** 2 + cy ** 2 - P.coeff_monomial(1) / a
+        if r2 < 0:
+            res.add(T("Résultat"), note(T("L'ensemble est vide.")), primary=True)
+            return True
+        r, w = sp.sqrt(r2), cx + sp.I * cy
+        if r2 == 0:
+            res.add(T("Résultat"), note(T("L'ensemble est réduit au point d'affixe %(w)s.", w=txt(w))), primary=True)
+            return True
+        sq = [sp.Pow(v_ - c_, 2, evaluate=False) if c_ != 0 else v_ ** 2 for v_, c_ in ((x, cx), (y, cy))]
+        res.add(T("Résultat"), [note(T("Cercle de centre le point d'affixe %(w)s et de rayon %(r)s.", w=txt(w), r=txt(r))),
+                                item(latex=rf"{tex(sq[0])} + {tex(sq[1])} = {tex(r2)}",
+                                     text=f"{txt(sq[0])} + {txt(sq[1])} = {txt(r2)}")], primary=True)
+    elif P.total_degree() == 1:
+        G = P.primitive()[1].as_expr()
+        G = -G if sp.Poly(G, x, y).coeffs()[0] < 0 else G
+        res.add(T("Résultat"), [note(T("Droite (médiatrice du segment joignant les deux points).")),
+                                item(latex=rf"{tex(G)} = 0", text=f"{txt(G)} = 0")], primary=True)
+    else:
+        res.add(T("Résultat"), item(latex=rf"{tex(F)} = 0", text=f"{txt(F)} = 0"), primary=True)
+    win = _implicit_window([("", F)], x, y)
+    res.pod(T("Tracé"), lambda: plotting.grid_plot(x, y, [(tex(F) + " = 0", F)], "implicit", win, win), budget=6)
+    return True
+
+
+def _r11_integrals(q, low, res):
+    m = (re.match(r"^(?:la\s+|une\s+)?primitive\s+(?:([A-Z])\s+)?(?:de\s+|d')(?:la\s+fonction\s+)?(?:[a-z]\s*\(\s*x\s*\)\s*=\s*)?(.+?)\s*,?\s+"
+                  r"(?:telle\s+que|qui\s+v[ée]rifie|v[ée]rifiant|avec)\s+[A-Z]\s*\(\s*([^()]+?)\s*\)\s*=\s*(.+)$", q, re.I)
+         or re.match(r"^(?:the\s+|an\s+)?antiderivative\s+(?:([A-Z])\s+)?of\s+(?:[a-z]\s*\(\s*x\s*\)\s*=\s*)?(.+?)\s*,?\s+"
+                     r"(?:such\s+that|with|satisfying|where)\s+[A-Z]\s*\(\s*([^()]+?)\s*\)\s*=\s*(.+)$", q, re.I))
+    m0 = (re.match(r"^(?:la\s+|une\s+)?primitive\s+(?:([A-Z])\s+)?(?:de\s+|d')(?:la\s+fonction\s+)?(?:[a-z]\s*\(\s*x\s*\)\s*=\s*)?(.+?)\s+"
+                   r"qui\s+s'annule\s+en\s+(.+)$", q, re.I)
+          or re.match(r"^(?:the\s+)?antiderivative\s+(?:([A-Z])\s+)?of\s+(.+?)\s+(?:that\s+)?(?:vanishing|vanishes|which\s+vanishes)\s+at\s+(.+)$", q, re.I))
+    if m or m0:
+        name = (m or m0).group(1) or "F"
+        f = parse_math((m or m0).group(2))
+        a = parse_math((m or m0).group(3))
+        b = parse_math(m.group(4)) if m else S.Zero
+        x = pick_var(f)
+        F0 = sp.integrate(f, x)
+        if F0.has(sp.Integral):
+            raise ParseError(T("Pas de primitive explicite trouvée."))
+        C = sp.simplify(b - F0.subs(x, a))
+        F = F0 + C
+        res.interpretation(rf"{name}' = {tex(f)},\quad {name}({tex(a)}) = {tex(b)}", f"{name}' = {txt(f)}, {name}({txt(a)}) = {txt(b)}")
+        res.add(T("Résultat"), item(latex=rf"{name}({tex(x)}) = {tex(F)}", text=f"{name}({x}) = {txt(F)}"), primary=True)
+        res.add(T("Méthode"), [item(latex=rf"{name}({tex(x)}) = {tex(F0)} + C", text=f"{name}({x}) = {txt(F0)} + C",
+                                    caption=T("les primitives")),
+                               item(latex=rf"{name}({tex(a)}) = {tex(F0.subs(x, a))} + C = {tex(b)} \iff C = {tex(C)}",
+                                    text=f"{name}({txt(a)}) = {txt(F0.subs(x, a))} + C = {txt(b)} ⟺ C = {txt(C)}")])
+        return True
+    m = (re.match(r"^(?:effectuer\s+le\s+|faire\s+le\s+|avec\s+le\s+|par\s+le\s+)?changement\s+de\s+variable\s+([a-z])\s*=\s*(.+?)\s+(?:dans|pour)\s+"
+                  r"(?:l'\s*)?int[ée]grale\s+(?:(?:de|from)\s+(\S+)\s+(?:à|a|to)\s+(\S+)\s+)?(?:de\s+|d')?(.+?)(?:\s*d([a-z]))?$", q, re.I)
+         or re.match(r"^(?:use\s+the\s+|using\s+the\s+)?substitution\s+([a-z])\s*=\s*(.+?)\s+(?:in|for)\s+(?:the\s+)?integral\s+"
+                     r"(?:from\s+(\S+)\s+to\s+(\S+)\s+)?(?:of\s+)?(.+?)(?:\s*d([a-z]))?$", q, re.I))
+    if m:
+        un, g_text, lo, hi, body, dv = m.groups()
+        f = parse_math(body)
+        x = Symbol(dv) if dv else pick_var(f)
+        u = Symbol(un, positive=True)
+        g = parse_math(g_text)
+        inv = [s_ for s_ in sp.solve(sp.Eq(u, g), x) if not s_.has(sp.I)]
+        if not inv:
+            raise ParseError(T("Impossible d'exprimer %(x)s en fonction de %(u)s.", x=x, u=un))
+        phi = inv[0]
+        dphi = sp.simplify(sp.diff(phi, u))
+        h = sp.simplify(f.subs(x, phi) * dphi)
+        lines = [item(latex=rf"{un} = {tex(g)} \iff {tex(x)} = {tex(phi)},\quad d{tex(x)} = {tex(dphi)}\,d{un}",
+                      text=f"{un} = {txt(g)} ⟺ {x} = {txt(phi)}, d{x} = {txt(dphi)} d{un}")]
+        if lo is not None:
+            a, b = parse_math(lo), parse_math(hi)
+            ua, ub = sp.simplify(g.subs(x, a)), sp.simplify(g.subs(x, b))
+            val = sp.simplify(sp.integrate(h, (u, ua, ub)))
+            lines.append(item(latex=rf"\int_{{{tex(a)}}}^{{{tex(b)}}} {tex(f)}\,d{tex(x)} = \int_{{{tex(ua)}}}^{{{tex(ub)}}} {tex(h)}\,d{un}",
+                              text=f"∫[{txt(a)}, {txt(b)}] {txt(f)} d{x} = ∫[{txt(ua)}, {txt(ub)}] {txt(h)} d{un}",
+                              caption=T("les bornes deviennent %(a)s et %(b)s", a=txt(ua), b=txt(ub))))
+            res.interpretation(rf"\int_{{{tex(a)}}}^{{{tex(b)}}} {tex(f)}\,d{tex(x)},\quad {un} = {tex(g)}", f"∫[{txt(a)}, {txt(b)}] {txt(f)} d{x}, {un} = {txt(g)}")
+            res.add(T("Résultat"), eq_item(sp.Integral(f, (x, a, b)), val), primary=True)
+        else:
+            H = sp.integrate(h, u)
+            if H.has(sp.Integral):
+                raise ParseError(T("Pas de primitive explicite trouvée après le changement de variable."))
+            back = sp.simplify(H.subs(u, g))
+            if sp.simplify(sp.diff(back, x) - f) != 0 and abs(complex((sp.diff(back, x) - f).subs(x, sp.Rational(7, 3)))) > 1e-9:
+                raise ParseError(T("Le changement de variable ne s'applique pas ici."))
+            lines += [item(latex=rf"\int {tex(f)}\,d{tex(x)} = \int {tex(h)}\,d{un} = {tex(H)} + C",
+                           text=f"∫ {txt(f)} d{x} = ∫ {txt(h)} d{un} = {txt(H)} + C"),
+                      item(latex=rf"= {tex(back)} + C", text=f"= {txt(back)} + C", caption=T("on revient à %(x)s", x=x))]
+            res.interpretation(rf"\int {tex(f)}\,d{tex(x)},\quad {un} = {tex(g)}", f"∫ {txt(f)} d{x}, {un} = {txt(g)}")
+            res.add(T("Résultat"), item(latex=rf"\int {tex(f)}\,d{tex(x)} = {tex(back)} + C", text=f"∫ {txt(f)} d{x} = {txt(back)} + C"),
+                    primary=True)
+        res.add(T("Changement de variable"), lines)
+        return True
+    return False
+
+
+def _r11_sums(q, low, res):
+    m = (re.match(r"^(?:la\s+)?somme\s+de\s+la\s+s[ée]rie\s+(?:de\s+terme\s+g[ée]n[ée]ral\s+)?(?:[a-z]_?\{?n\}?\s*=\s*)?(.+?)"
+                  r"(?:\s*,?\s+(?:pour\s+)?n\s*(?:≥|>=)\s*(\d+))?$", q, re.I)
+         or re.match(r"^(?:the\s+)?sum\s+of\s+the\s+series\s+(?:with\s+general\s+term\s+)?(.+?)(?:\s*,?\s+(?:for\s+)?n\s*(?:≥|>=)\s*(\d+))?$", q, re.I))
+    if m:
+        body = m.group(1)
+        if m.group(2):
+            start = int(m.group(2))
+        else:
+            n = Symbol("n")
+            try:
+                v0 = parse_math(body).subs(n, 0)
+                start = 0 if v0.is_finite and not v0.has(sp.zoo, sp.nan) else 1
+            except (ParseError, ZeroDivisionError, TypeError):
+                start = 1
+        return handle_sum(f"somme de {body} pour n de {start} à oo", res)
+    m = re.match(r"^(?:(?:la\s+)?somme|sum|(?:the\s+)?sum\s+of)?\s*:?\s*(-?[\d\s+/^*().-]+?)\s*\+\s*(?:\.\.\.|…|⋯)\s*\+\s*([\d^()*/+\s.-]+)$", q, re.I)
+    if m:
+        terms = [t_.strip() for t_ in split_top(m.group(1), ("+",)) if t_.strip()]
+        if len(terms) < 2:
+            return False
+        vals = [sp.nsimplify(parse_math(t_)) for t_ in terms]
+        last = sp.nsimplify(parse_math(m.group(2)))
+        if not all(v.is_Rational for v in vals + [last]):
+            return False
+        g = _guess_sequence(vals) if len(vals) >= 3 else {"kind": "arith", "u": vals[0] + (vals[1] - vals[0]) * Symbol("n", integer=True, nonnegative=True)}
+        if not g or g.get("u") is None or g["kind"] not in ("arith", "geo", "poly"):
+            raise ParseError(T("Je ne reconnais pas de règle simple pour la suite %(s)s.", s=", ".join(txt(v) for v in vals)))
+        u = g["u"]
+        n = next(iter(u.free_symbols))
+        N = None
+        for k in range(len(vals) - 1, 10 ** 5):
+            if u.subs(n, k) == last:
+                N = k
+                break
+            if g["kind"] != "poly" and abs(u.subs(n, k)) > abs(last) * 10 + 10:
+                break
+        if N is None:
+            raise ParseError(T("Le dernier terme %(l)s n'appartient pas à la suite %(s)s.", l=txt(last), s=", ".join(txt(v) for v in vals)))
+        total = sp.summation(u, (n, 0, N))
+        res.interpretation(" + ".join(tex(v) for v in vals) + r" + \cdots + " + tex(last), " + ".join(txt(v) for v in vals) + f" + … + {txt(last)}")
+        res.add(T("Résultat"), item(sp.Integer(total) if total.is_Integer else total), primary=True)
+        kind_txt = {"arith": T("arithmétique"), "geo": T("géométrique")}.get(g["kind"])
+        res.add(T("Méthode"), [note(g.get("why") or ""),
+                               item(latex=rf"\sum_{{k=0}}^{{{N}}} {paren_tex(u.subs(n, Symbol('k')))} = {tex(total)}",
+                                    text=f"Σ(k=0..{N}) {('(%s)' if u.is_Add else '%s') % txt(u.subs(n, Symbol('k')))} = {txt(total)}",
+                                    caption=T("%(c)s termes", c=N + 1))]
+                + ([note(T("Somme des termes d'une suite %(k)s : nombre de termes × (premier + dernier) / 2.", k=kind_txt))]
+                   if g["kind"] == "arith" else
+                   [note(T("Somme des termes d'une suite %(k)s : premier terme × (1 − q^nombre de termes) / (1 − q).", k=kind_txt))]
+                   if g["kind"] == "geo" else []))
+        return True
+    return False
+
+
+def _r11_numbers(q, low, res):
+    m = (re.match(r"^(\d+)\s+est-il\s+premier\s+avec\s+(\d+)$", low)
+         or re.match(r"^(\d+)\s+et\s+(\d+)\s+sont-ils\s+premiers\s+entre\s+eux$", low)
+         or re.match(r"^(?:are\s+)?(\d+)\s+and\s+(\d+)\s+(?:are\s+)?(?:coprime|relatively\s+prime)$", low)
+         or re.match(r"^(?:is\s+)?(\d+)\s+(?:is\s+)?(?:coprime|relatively\s+prime)\s+(?:to|with)\s+(\d+)$", low))
+    if not m:
+        return False
+    a, b = int(m.group(1)), int(m.group(2))
+    d = sp.gcd(a, b)
+    res.interpretation(rf"\gcd({a}, {b})", f"gcd({a}, {b})")
+    res.add(T("Résultat"), note(T("Oui : %(a)s et %(b)s sont premiers entre eux.", a=a, b=b) if d == 1 else
+                                T("Non : %(a)s et %(b)s ont %(d)s comme diviseur commun.", a=a, b=b, d=d)), primary=True)
+    res.add(T("PGCD"), item(latex=rf"\operatorname{{pgcd}}({a}, {b}) = {d}" if _lang_is_fr() else rf"\gcd({a}, {b}) = {d}",
+                            text=f"{pick('pgcd', 'gcd')}({a}, {b}) = {d}"))
+    return True
+
+
+def _lang_is_fr():
+    return pick(True, False)
+
+
+_CARD_KIND = [(r"as|aces?", 4, 4), (r"rois?|kings?", 4, 4), (r"dames?|reines?|queens?", 4, 4), (r"valets?|jacks?", 4, 4),
+              (r"c(?:oe|œ)urs?|hearts?|piques?|spades?|carreaux|diamonds?|tr[èe]fles?|clubs?", 13, 8),
+              (r"figures?|face\s+cards?", 12, 12), (r"cartes\s+rouges|red\s+cards|cartes\s+noires|black\s+cards", 26, 16)]
+
+
+def _r11_counting(q, low, res):
+    m = (re.match(r"^(?:le\s+)?nombre\s+de\s+mains\s+de\s+(\d+)\s+cartes\s+(?:\(?\s*(?:parmi|d'un\s+jeu\s+de|dans\s+un\s+jeu\s+de)\s+(32|52)\s+cartes\s*\)?\s+)?"
+                  r"(?:contenant|avec|ayant|comportant|qui\s+contiennent)\s+exactement\s+(\d+)\s+(.+?)$", low)
+         or re.match(r"^(?:the\s+)?number\s+of\s+(\d+)[- ]card\s+hands\s+(?:from\s+a\s+(32|52)[- ]card\s+deck\s+)?(?:with|containing|having)\s+exactly\s+"
+                     r"(\d+)\s+(.+?)$", low))
+    if m:
+        n_, deck, k_, what = int(m.group(1)), int(m.group(2) or 52), int(m.group(3)), m.group(4).strip()
+        kind = next(((K52 if deck == 52 else K32) for pat, K52, K32 in _CARD_KIND if re.fullmatch(pat, what)), None)
+        if kind is None or n_ > deck or k_ > n_:
+            return False
+        ways = sp.binomial(kind, k_) * sp.binomial(deck - kind, n_ - k_)
+        total = sp.binomial(deck, n_)
+        res.interpretation(T(r"\text{mains de %(n)s cartes (jeu de %(d)s) avec exactement %(k)s %(w)s}", n=n_, d=deck, k=k_, w=what),
+                           T("mains de %(n)s cartes (jeu de %(d)s) avec exactement %(k)s %(w)s", n=n_, d=deck, k=k_, w=what))
+        res.add(T("Résultat"), item(sp.Integer(ways)), primary=True)
+        res.add(T("Formule"), item(latex=rf"\binom{{{kind}}}{{{k_}}} \binom{{{deck - kind}}}{{{n_ - k_}}} = {sp.binomial(kind, k_)} \times "
+                                         rf"{sp.binomial(deck - kind, n_ - k_)} = {ways}",
+                                   text=f"C({kind}, {k_}) × C({deck - kind}, {n_ - k_}) = {ways}",
+                                   caption=T("%(k)s cartes parmi les %(K)s voulues, les autres parmi les %(R)s restantes", k=k_, K=kind, R=deck - kind)))
+        res.add(T("Probabilité"), eq_item(Symbol("P"), ways / total, caption=T("sur %(t)s mains possibles", t=total)))
+        return True
+    m = (re.match(r"^(?:le\s+)?nombre\s+de\s+mots\s+de\s+(\d+)\s+lettres(\s+distinctes)?\s+(?:avec|sur|form[ée]s\s+avec|[àa]\s+partir\s+de|dans)\s+"
+                  r"(?:l'|un\s+)?alphabet\s+(?:de\s+|à\s+)?(\d+)\s+lettres(\s+sans\s+r[ée]p[ée]tition)?$", low)
+         or re.match(r"^(?:the\s+)?number\s+of\s+(\d+)[- ]letter\s+words(\s+with\s+distinct\s+letters)?\s+(?:from|over|with|using)\s+(?:an?\s+|the\s+)?"
+                     r"(\d+)[- ]letter\s+alphabet(\s+without\s+repetition)?$", low))
+    if m:
+        k_, n_ = int(m.group(1)), int(m.group(3))
+        distinct = bool(m.group(2) or m.group(4))
+        if k_ > 1000 or (distinct and k_ > n_):
+            return False
+        v = sp.ff(n_, k_) if distinct else sp.Integer(n_) ** k_
+        res.interpretation(T(r"\text{mots de %(k)s lettres sur un alphabet de %(n)s lettres}", k=k_, n=n_),
+                           T("mots de %(k)s lettres sur un alphabet de %(n)s lettres", k=k_, n=n_))
+        res.add(T("Résultat"), item(sp.Integer(v)), primary=True)
+        res.add(T("Formule"), item(latex=rf"A_{{{n_}}}^{{{k_}}} = \frac{{{n_}!}}{{{n_ - k_}!}} = {v}" if distinct else rf"{n_}^{{{k_}}} = {v}",
+                                   text=f"{n_}!/{n_ - k_}! = {v}" if distinct else f"{n_}^{k_} = {v}",
+                                   caption=T("lettres toutes différentes : arrangements") if distinct else
+                                   T("chaque lettre se choisit librement : %(n)s possibilités par position", n=n_)))
+        return True
+    m = (re.match(r"^(?:le\s+)?nombre\s+de\s+fa[cç]ons\s+(?:de\s+ranger|d'ordonner|de\s+placer|d'aligner|d'asseoir|de\s+disposer)\s+(\d+)\s+(\w+)"
+                  r"(\s+(?:sur\s+une\s+[ée]tag[èe]re|en\s+ligne|c[oô]te\s+[àa]\s+c[oô]te|dans\s+une\s+file|sur\s+un\s+banc|"
+                  r"autour\s+d'une\s+table(?:\s+ronde)?))?$", low)
+         or re.match(r"^(?:the\s+)?number\s+of\s+ways\s+to\s+(?:arrange|order|line\s+up|seat)\s+(\d+)\s+(\w+)"
+                     r"(\s+(?:on\s+a\s+shelf|in\s+a\s+(?:row|line)|around\s+a\s+(?:round\s+)?table))?$", low))
+    if m:
+        n_ = int(m.group(1))
+        if n_ > 1000:
+            return False
+        circle = bool(m.group(3) and re.search(r"table|around", m.group(3)))
+        v = sp.factorial(n_ - 1) if circle else sp.factorial(n_)
+        res.interpretation(rf"{n_ - 1}!" if circle else rf"{n_}!", f"{n_ - 1}!" if circle else f"{n_}!")
+        res.add(T("Résultat"), item(sp.Integer(v)), primary=True)
+        res.add(T("Formule"), note(T("Autour d'une table ronde, seules les positions relatives comptent : (n − 1)! = %(v)s.", v=v) if circle else
+                                   T("Permutations de %(n)s objets : %(n)s! = %(v)s.", n=n_, v=v)))
+        return True
+    m = (re.match(r"^(?:le\s+)?nombre\s+de\s+tirages\s+(successifs\s+|simultan[ée]s\s+)?de\s+(\d+)\s+(?:boules|jetons|cartes|objets|[ée]l[ée]ments)\s+"
+                  r"parmi\s+(\d+)\s*,?\s*(.*)$", low)
+         or re.match(r"^(?:the\s+)?number\s+of\s+(successive\s+|simultaneous\s+)?draws\s+of\s+(\d+)\s+(?:balls|tokens|cards|objects|items)\s+"
+                     r"(?:from|among|out\s+of)\s+(\d+)\s*,?\s*(.*)$", low))
+    if m:
+        k_, n_, how = int(m.group(2)), int(m.group(3)), (m.group(1) or "") + " " + m.group(4)
+        if k_ > 1000 or n_ > 10 ** 6:
+            return False
+        repl = bool(re.search(r"avec\s+remise|with\s+replacement", how))
+        ordered = bool(re.search(r"avec\s+ordre|ordonn|successi|with\s+order|ordered", how)) and not re.search(r"sans\s+ordre|without\s+order", how)
+        if re.search(r"simultan", how) or re.search(r"sans\s+ordre|without\s+order|unordered", how):
+            ordered = False
+        if repl:
+            v, lt, tt, cap = sp.Integer(n_) ** k_, rf"{n_}^{{{k_}}}", f"{n_}^{k_}", T("avec remise : %(k)s-listes", k=k_)
+        elif ordered:
+            v, lt, tt, cap = sp.ff(n_, k_), rf"A_{{{n_}}}^{{{k_}}} = \frac{{{n_}!}}{{{n_ - k_}!}}", f"{n_}!/{n_ - k_}!", T("sans remise, avec ordre : arrangements")
+        else:
+            v, lt, tt, cap = sp.binomial(n_, k_), rf"\binom{{{n_}}}{{{k_}}}", f"C({n_}, {k_})", T("sans remise et sans ordre : combinaisons")
+        if k_ > n_ and not repl:
+            return False
+        res.interpretation(tt, tt)
+        res.add(T("Résultat"), item(sp.Integer(v)), primary=True)
+        res.add(T("Formule"), item(latex=f"{lt} = {v}", text=f"{tt} = {v}", caption=cap))
+        return True
+    return False
+
+
+def _r11_probability(q, low, res):
+    m = (re.match(r"^(?:le\s+)?nombre\s+(?:minimal\s+)?de\s+(?:tirages|lancers|essais|r[ée]p[ée]titions|parties)\s+(?:n[ée]cessaires?\s+)?pour\s+que\s+"
+                  r"(?:la\s+)?(?:p\s*\(\s*au\s+moins\s+un\s+succ[èe]s\s*\)|probabilit[ée]\s+d'(?:avoir|obtenir)\s+au\s+moins\s+un\s+succ[èe]s)\s*"
+                  r"(?:>|≥|>=|d[ée]passe|soit\s+sup[ée]rieure\s+[àa])\s*([\d.]+)\s*(%?)\s*,?\s*(?:avec|sachant\s+que|si|quand)\s+p\s*=\s*([\d.]+)$", low)
+         or re.match(r"^(?:the\s+)?(?:minimum\s+)?number\s+of\s+(?:trials|draws|tosses|attempts)\s+(?:needed\s+)?(?:so\s+that|for)\s+"
+                     r"(?:the\s+)?(?:p\s*\(\s*at\s+least\s+one\s+success\s*\)|probability\s+of\s+at\s+least\s+one\s+success)\s*"
+                     r"(?:>|≥|>=|exceeds|to\s+exceed|is\s+above)\s*([\d.]+)\s*(%?)\s*,?\s*(?:with|if|when)\s+p\s*=\s*([\d.]+)$", low))
+    if m:
+        s_ = sp.nsimplify(m.group(1)) / (100 if m.group(2) else 1)
+        p = sp.nsimplify(m.group(3))
+        if not (0 < s_ < 1 and 0 < p < 1):
+            return False
+        bound = sp.log(1 - s_) / sp.log(1 - p)
+        n_ = int(sp.floor(bound)) + 1
+        res.interpretation(rf"1 - (1 - {tex(p)})^n > {tex(s_)}", f"1 - (1 - {txt(p)})^n > {txt(s_)}")
+        res.add(T("Résultat"), item(latex=rf"n \geq {n_}", text=f"n ≥ {n_}"), primary=True)
+        res.add(T("Méthode"), [item(latex=rf"P(\text{{{T('au moins un succès')}}}) = 1 - (1 - p)^n", text=f"P = 1 - (1 - p)^n",
+                                    caption=T("événement contraire : aucun succès")),
+                               item(latex=rf"(1 - {tex(p)})^n < 1 - {tex(s_)} \iff n > \frac{{\ln(1 - {tex(s_)})}}{{\ln(1 - {tex(p)})}} \approx {float(bound):.6g}",
+                                    text=f"(1 - {txt(p)})^n < {txt(1 - s_)} ⟺ n > ln({txt(1 - s_)})/ln({txt(1 - p)}) ≈ {float(bound):.6g}",
+                                    caption=T("ln(1 − p) < 0 : le sens de l'inégalité change"))])
+        return True
+    m = (re.match(r"^x\s+(?:uniforme|suit\s+(?:la|une)\s+loi\s+uniforme|est\s+uniforme)\s+sur\s+\{\s*(-?\d+)\s*,\s*(?:\.\.\.|…)\s*,\s*(-?\d+)\s*\}\s*,?\s*"
+                  r"(?:calculer\s+)?(e|v|esp[ée]rance\s+de|variance\s+de)\s*\(?\s*(.+?)\s*\)?$", q, re.I)
+         or re.match(r"^x\s+(?:is\s+)?uniform(?:ly\s+distributed)?\s+on\s+\{\s*(-?\d+)\s*,\s*(?:\.\.\.|…)\s*,\s*(-?\d+)\s*\}\s*,?\s*(?:find\s+)?"
+                     r"(e|v|mean\s+of|variance\s+of)\s*\(?\s*(.+?)\s*\)?$", q, re.I))
+    if m:
+        a, b = int(m.group(1)), int(m.group(2))
+        if not a <= b or b - a > 10 ** 4:
+            return False
+        X = Symbol("X")
+        g = parse_math(m.group(4), local={"X": X})
+        if g.free_symbols - {X}:
+            return False
+        vals = [g.subs(X, k) for k in range(a, b + 1)]
+        mean = sp.nsimplify(sum(vals, S.Zero) / len(vals))
+        is_var = m.group(3).lower().startswith("v")
+        if is_var:
+            mean = sp.nsimplify(sum(((v - mean) ** 2 for v in vals), S.Zero) / len(vals))
+        lbl = rf"V({tex(g)})" if is_var else rf"E({tex(g)})"
+        res.interpretation(rf"X \sim \mathcal{{U}}(\{{{a}, \ldots, {b}\}}),\quad {lbl}", f"X ~ U({{{a}, …, {b}}}), {'V' if is_var else 'E'}({txt(g)})")
+        res.add(T("Résultat"), eq_item(lbl, mean, label=f"{'V' if is_var else 'E'}({txt(g)})"), primary=True)
+        if not is_var:
+            res.add(T("Calcul"), item(latex=rf"\frac{{1}}{{{b - a + 1}}} \sum_{{k={a}}}^{{{b}}} {tex(g.subs(X, Symbol('k')))}",
+                                      text=f"(1/{b - a + 1}) Σ(k={a}..{b}) {txt(g.subs(X, Symbol('k')))}",
+                                      caption=T("transfert : chaque valeur a la probabilité 1/%(n)s", n=b - a + 1)))
+        return True
+    m = (re.match(r"^(?:la\s+)?covariance\s+de\s+X\s+et\s+(?:de\s+)?Y\s+(?:si|sachant\s+que|avec|lorsque)\s+(.+)$", q, re.I)
+         or re.match(r"^(?:the\s+)?covariance\s+of\s+X\s+and\s+Y\s+(?:if|given|with|when)\s+(.+)$", q, re.I))
+    if m:
+        vals = {re.sub(r"\s+", "", k).upper(): sp.nsimplify(parse_math(v)) for k, v in
+                re.findall(r"E\s*\(\s*([XY]\s*\*?\s*[XY]?)\s*\)\s*=\s*(-?[\d./]+)", m.group(1))}
+        vals = {k.replace("*", ""): v for k, v in vals.items()}
+        if "YX" in vals:
+            vals["XY"] = vals.pop("YX")
+        if not {"XY", "X", "Y"} <= set(vals):
+            raise ParseError(T("Donnez E(XY), E(X) et E(Y), par ex. « E(XY) = 3, E(X) = 1, E(Y) = 2 »."))
+        c = vals["XY"] - vals["X"] * vals["Y"]
+        res.interpretation(r"\operatorname{Cov}(X, Y)", "Cov(X, Y)")
+        res.add(T("Résultat"), item(latex=rf"\operatorname{{Cov}}(X, Y) = {tex(c)}", text=f"Cov(X, Y) = {txt(c)}"), primary=True)
+        res.add(T("Formule"), item(latex=rf"\operatorname{{Cov}}(X, Y) = E(XY) - E(X)\,E(Y) = {tex(vals['XY'])} - {paren_tex(vals['X'])} \times {paren_tex(vals['Y'])}",
+                                   text=f"Cov(X, Y) = E(XY) - E(X) E(Y) = {txt(vals['XY'])} - {txt(vals['X'])} × {txt(vals['Y'])}"))
+        if c != 0:
+            res.add(T("Remarque"), note(T("Une covariance non nulle montre que X et Y ne sont pas indépendantes.")))
+        return True
+    m = (re.match(r"^(?:l')?in[ée]galit[ée]\s+de\s+bienaym[ée][- ]tch[ée]bych(?:e|ev)f?\s+(?:avec|pour|si)\s+(.+)$", low)
+         or re.match(r"^(?:the\s+)?(?:bienaym[ée][- ])?chebyshev(?:'s)?\s+inequality\s+(?:with|for|if)\s+(.+)$", low))
+    if m:
+        txt_ = m.group(1)
+        mv = re.search(r"(?:v\s*\(\s*x\s*\)|var\s*\(\s*x\s*\)|variance)\s*=\s*([\d./]+)", txt_)
+        ms = re.search(r"(?:σ|sigma|[ée]cart[- ]type|standard\s+deviation)\s*=\s*([\d./]+)", txt_)
+        ma = re.search(r"(?:\ba|\bt|\bε|epsilon|\bk)\s*=\s*([\d./]+)", txt_)
+        me = re.search(r"(?:e\s*\(\s*x\s*\)|esp[ée]rance|mean|μ|mu)\s*=\s*(-?[\d./]+)", txt_)
+        if not (mv or ms) or not ma:
+            raise ParseError(T("Donnez la variance et l'écart a, par ex. « V(X) = 4 et a = 3 »."))
+        V = sp.nsimplify(mv.group(1)) if mv else sp.nsimplify(ms.group(1)) ** 2
+        a = sp.nsimplify(ma.group(1))
+        if a <= 0:
+            return False
+        mu = me.group(1) if me else "E(X)"
+        res.interpretation(rf"P(|X - {mu}| \geq {tex(a)})", f"P(|X - {mu}| ≥ {txt(a)})")
+        bound = V / a ** 2
+        res.add(T("Résultat"), item(latex=rf"P(|X - {mu}| \geq {tex(a)}) \leq \frac{{V(X)}}{{a^2}} = {tex(bound)}" +
+                                          ("" if bound.is_Integer else rf" \approx {float(bound):.4g}"),
+                                    text=f"P(|X - {mu}| ≥ {txt(a)}) ≤ V(X)/a² = {txt(bound)}" + ("" if bound.is_Integer else f" ≈ {float(bound):.4g}")),
+                primary=True)
+        if bound >= 1:
+            res.add(T("Remarque"), note(T("La borne vaut au moins 1 : l'inégalité n'apprend rien ici.")))
+        else:
+            res.add(T("Conséquence"), item(latex=rf"P(|X - {mu}| < {tex(a)}) \geq {tex(1 - bound)}", text=f"P(|X - {mu}| < {txt(a)}) ≥ {txt(1 - bound)}"))
+        return True
+    return False
+
+
+def _r11_rates(q, low, res):
+    up = r"(hausse|augmentation|baisse|diminution|remise|r[ée]duction|increase|rise|decrease|drop|discount)"
+    m = (re.match(r"^(?:le\s+)?taux\s+(?:d'[ée]volution\s+)?moyen(?:\s+annuel|\s+mensuel)?\s+(?:pour|correspondant\s+[àa]|d'|de)\s*(?:une\s+)?" + up +
+                  r"\s+(?:globale\s+|totale\s+)?de\s+([\d.]+)\s*%\s+en\s+(\d+)\s+(ans|ann[ée]es|mois|jours|semaines|p[ée]riodes)$", low)
+         or re.match(r"^(?:the\s+)?average\s+(?:annual\s+|monthly\s+)?(?:growth\s+)?rate\s+(?:for|of)\s+(?:an?\s+)?(?:overall\s+)?(?:([\d.]+)\s*%\s+" + up +
+                     r"|" + up + r"\s+of\s+([\d.]+)\s*%)\s+(?:over|in)\s+(\d+)\s+(years|months|days|weeks|periods)$", low))
+    if m:
+        g = [x_ for x_ in m.groups() if x_]
+        word = next(x_ for x_ in g if re.fullmatch(up, x_))
+        pct = sp.nsimplify(next(x_ for x_ in g if re.fullmatch(r"[\d.]+", x_) and x_ != g[-2]))
+        n_ = int(g[-2])
+        sign = -1 if re.match(r"baisse|diminution|remise|r[ée]duction|decrease|drop|discount", word) else 1
+        cm = 1 + sign * pct / 100
+        t = cm ** sp.Rational(1, n_) - 1
+        res.interpretation(rf"\left({tex(cm)}\right)^{{1/{n_}}} - 1", f"({txt(cm)})^(1/{n_}) - 1")
+        res.add(T("Résultat"), item(latex=rf"t \approx {float(t) * 100:.4g}\ \%", text=f"t ≈ {float(t) * 100:.4g} %"), primary=True)
+        res.add(T("Méthode"), [item(latex=rf"(1 + t)^{{{n_}}} = {tex(cm)}", text=f"(1 + t)^{n_} = {txt(cm)}",
+                                    caption=T("même coefficient multiplicateur à chaque période")),
+                               item(latex=rf"t = {paren_tex(cm)}^{{1/{n_}}} - 1", text=f"t = ({txt(cm)})^(1/{n_}) - 1")])
+        return True
+    m = (re.match(r"^(?:le\s+)?coefficient\s+multiplicateur\s+(?:associ[ée]\s+[àa]\s+|d'|de\s+|pour\s+|correspondant\s+[àa]\s+)?(?:une\s+)?" + up +
+                  r"\s+de\s+([\d.]+)\s*%$", low)
+         or re.match(r"^(?:the\s+)?multiplier\s+(?:for|of)\s+(?:an?\s+)?(?:([\d.]+)\s*%\s+" + up + r"|" + up + r"\s+of\s+([\d.]+)\s*%)$", low))
+    if m:
+        g = [x_ for x_ in m.groups() if x_]
+        word = next(x_ for x_ in g if re.fullmatch(up, x_))
+        pct = sp.nsimplify(next(x_ for x_ in g if re.fullmatch(r"[\d.]+", x_)))
+        sign = -1 if re.match(r"baisse|diminution|remise|r[ée]duction|decrease|drop|discount", word) else 1
+        cm = 1 + sign * pct / 100
+        res.interpretation(rf"1 {'-' if sign < 0 else '+'} \frac{{{tex(pct)}}}{{100}}", f"1 {'-' if sign < 0 else '+'} {txt(pct)}/100")
+        res.add(T("Résultat"), item(latex=_decimal(cm)[1], text=_decimal(cm)[1]), primary=True)
+        return True
+    m = (re.match(r"^(?:le\s+|la\s+)?(?:prix|valeur|montant)\s+(?:initial|initiale|de\s+d[ée]part|avant)\s+(?:si|sachant\s+que|quand)\s+(?:le\s+|la\s+)?"
+                  r"(?:prix|valeur|montant)\s+apr[èe]s\s+(?:une\s+)?" + up + r"\s+de\s+([\d.]+)\s*%\s+(?:est\s+de|est|vaut)\s+([\d.]+)\s*(€|\$|euros?)?$", low)
+         or re.match(r"^(?:the\s+)?(?:original|initial)\s+(?:price|value|amount)\s+(?:if|when|given\s+that)\s+(?:the\s+)?(?:price|value|amount)\s+after\s+"
+                     r"(?:an?\s+)?([\d.]+)\s*%\s+" + up + r"\s+is\s+\$?([\d.]+)\s*(\$|€|dollars?|euros?)?$", low))
+    if m:
+        g = list(m.groups())
+        if re.fullmatch(r"[\d.]+", g[0]):          # English order: percent, word, value
+            pct, word, final, unit = g[0], g[1], g[2], g[3]
+        else:
+            word, pct, final, unit = g[0], g[1], g[2], g[3]
+        pct, final = sp.nsimplify(pct), sp.nsimplify(final)
+        sign = -1 if re.match(r"baisse|diminution|remise|r[ée]duction|decrease|drop|discount", word) else 1
+        cm = 1 + sign * pct / 100
+        v0 = final / cm
+        u = f" {unit}" if unit else ""
+        res.interpretation(rf"\frac{{{tex(final)}}}{{{_decimal(cm)[1]}}}", f"{txt(final)} / {_decimal(cm)[1]}")
+        res.add(T("Résultat"), item(latex=f"{_decimal(v0)[1]}{u}", text=f"{_decimal(v0)[1]}{u}"), primary=True)
+        res.add(T("Méthode"), note(T("On divise par le coefficient multiplicateur %(c)s (et non on retire %(p)s %%).", c=_decimal(cm)[1], p=txt(pct))))
+        return True
+    return False
+
+
+def _r11_factor_over(q, low, res):
+    m = re.match(r"^(?:factori[sz]e[rz]?|factor)\s+(.+?)\s+(?:dans|sur|over|in)\s+(?:the\s+)?(ℝ|r|ℂ|c|reals|real\s+numbers|complex(?:es|\s+numbers)?)$", q, re.I)
+    if not m:
+        return False
+    f = parse_math(m.group(1))
+    if len(f.free_symbols) != 1 or not f.is_polynomial():
+        return False
+    x = next(iter(f.free_symbols))
+    real = m.group(2).lower() in ("ℝ", "r", "reals", "real numbers")
+    P = sp.Poly(f, x)
+    rts = sp.roots(P)
+    if sum(rts.values()) != P.degree():
+        raise ParseError(T("Les racines de ce polynôme ne s'expriment pas simplement."))
+    factors, done = [], set()
+    for r, k in rts.items():
+        if r in done:
+            continue
+        if real and not r.is_real:
+            c = sp.conjugate(r)
+            done |= {r, c}
+            quad = sp.expand(x ** 2 - sp.radsimp(2 * sp.re(r)) * x + sp.radsimp(sp.expand(sp.re(r) ** 2 + sp.im(r) ** 2)))
+            factors.append(quad if k == 1 else sp.Pow(quad, k, evaluate=False))
+        else:
+            done.add(r)
+            lin = x - r
+            factors.append(lin if k == 1 else sp.Pow(lin, k, evaluate=False))
+    lc = P.LC()
+    prod = sp.Mul(*([lc] if lc != 1 else []), *factors, evaluate=False)
+    if sp.expand(sp.Mul(*([lc] if lc != 1 else []), *factors) - f) != 0:
+        raise ParseError(T("Les racines de ce polynôme ne s'expriment pas simplement."))
+    res.interpretation(rf"{tex(f)}\quad ({pick('dans', 'over')}\ {'\\mathbb{R}' if real else '\\mathbb{C}'})", f"{txt(f)} ({'ℝ' if real else 'ℂ'})")
+    res.add(T("Factorisation"), item(latex=f"{tex(f)} = {tex(prod)}", text=f"{txt(f)} = {txt(prod)}"), primary=True)
+    res.add(T("Racines"), [eq_item(x, r_, caption=T("multiplicité %(k)s", k=k) if k > 1 else None) for r_, k in rts.items()])
+    if real:
+        res.add(T("Méthode"), note(T("Dans ℝ, chaque paire de racines complexes conjuguées r, r̄ donne le facteur x² − 2 Re(r) x + |r|², sans racine réelle.")))
+    return True
+
+
+def _r11_approx_root(q, low, res):
+    m = (re.match(r"^(?:une\s+|donner\s+une\s+)?valeur\s+approch[ée]e\s+(?:de\s+la\s+solution|des\s+solutions|de\s+la\s+racine|des\s+racines|du\s+r[ée]el\s+\w+)"
+                  r"\s+(?:de\s+(?:l'\s*[ée]quation\s+)?|d'\s*)(.+?=.+?)(?:\s+(?:à|a)\s+(.+?)\s+pr[èe]s)?$", q, re.I)
+         or re.match(r"^(?:approximate|an\s+approximate\s+value\s+of)\s+(?:the\s+)?(?:solutions?|roots?)\s+of\s+(.+?=.+?)"
+                     r"(?:\s+(?:to\s+within|within|to\s+an\s+accuracy\s+of)\s+(.+))?$", q, re.I))
+    if not m:
+        return False
+    rel = split_relation(m.group(1))
+    if not rel or rel[1] != "=":
+        return False
+    e = parse_math(rel[0]) - parse_math(rel[2])
+    if len(e.free_symbols) != 1:
+        return False
+    x = next(iter(e.free_symbols))
+    eps = sp.nsimplify(parse_math(m.group(2))) if m.group(2) else sp.Rational(1, 1000)
+    if not (0 < eps < 1):
+        return False
+    k = max(0, int(sp.ceiling(-sp.log(eps, 10))))
+    if e.is_polynomial(x):
+        roots = [sp.N(r_, 30) for r_ in sp.Poly(e, x).real_roots()]
+    else:
+        roots = sorted({round(float(r_), 12) for r_ in _numeric_roots_list(e, x)})
+        roots = [sp.Float(r_, 15) for r_ in roots]
+    if not roots:
+        res.interpretation(rf"{tex(parse_display(rel[0]))} = {tex(parse_display(rel[2]))}", m.group(1))
+        res.add(T("Résultat"), note(T("Aucune solution réelle trouvée.")), primary=True)
+        return True
+    res.interpretation(rf"{tex(parse_display(rel[0]))} = {tex(parse_display(rel[2]))}", m.group(1))
+    out = []
+    for r_ in roots:
+        lo = sp.floor(r_ * 10 ** k) / sp.Integer(10) ** k
+        hi = lo + sp.Rational(1, 10 ** k)
+        fmt = lambda v: f"{float(v):.{k}f}"
+        out.append(item(latex=rf"{fmt(lo)} < {tex(x)} < {fmt(hi)}", text=f"{fmt(lo)} < {x} < {fmt(hi)}",
+                        caption=f"{x} ≈ {float(r_):.{k + 3}g}"))
+    res.add(T("Encadrement"), out, primary=True)
+    res.add(T("Méthode"), note(T("Encadrement d'amplitude %(e)s obtenu par balayage ou dichotomie : la fonction change de signe entre les deux bornes.",
+                                 e=txt(eps))))
+    return True
+
+
+def _numeric_roots_list(e, x):
+    f = sp.lambdify(x, e, "math")
+    out = []
+    grid = [i / 10 for i in range(-1000, 1001)]
+    prev = None
+    for a in grid:
+        try:
+            v = f(a)
+        except (ValueError, ZeroDivisionError, OverflowError):
+            prev = None
+            continue
+        if prev is not None and (v == 0 or (prev[1] < 0) != (v < 0)):
+            try:
+                out.append(sp.nsolve(e, x, (prev[0], a), solver="bisect"))
+            except (ValueError, ZeroDivisionError, TypeError):
+                pass
+        prev = (a, v)
+    return out
+
+
+def _r11_aux_sequence(q, low, res):
+    """« v_n = u_n - 4 avec u_{n+1} = 0,5 u_n + 2 : montrer que v est géométrique » (or arithmetic)."""
+    m = re.match(r"^(?:soit\s+)?([a-z])_?\{?n\}?\s*=\s*(.+?)\s*(?:,|avec|où|where|with)\s+(?:la\s+suite\s+)?([a-z])_?\{?n\s*\+\s*1\}?\s*=\s*(.+?)\s*"
+                 r"[,.;]?\s*(?:montrer\s+que|d[ée]montrer\s+que|prouver\s+que|show\s+that|prove\s+that)\s+(?:la\s+suite\s+)?\(?\1(?:_?n)?\)?\s+"
+                 r"(?:est|is)\s+(?:une\s+suite\s+|an?\s+)?(g[ée]om[ée]trique|arithm[ée]tique|geometric|arithmetic)(?:\s+sequence)?$",
+                 _subscripts_to_text(q), re.I)
+    if not m:
+        return False
+    vname, vexpr, uname, rec, kind = m.groups()
+    U, V = Symbol(uname), Symbol(vname)
+    loc = {uname: U, vname: V}
+    exact = lambda e_: e_.xreplace({fl: sp.nsimplify(fl, rational=True) for fl in e_.atoms(sp.Float)})
+    vu = exact(parse_math(re.sub(rf"\b{uname}_?n\b", uname, vexpr), local=loc))          # v in terms of u
+    g = exact(parse_math(re.sub(rf"\b{uname}_?n\b", uname, rec), local=loc))            # u_{n+1} in terms of u_n
+    if vu.free_symbols - {U} or g.free_symbols - {U}:
+        return False
+    v_next = sp.simplify(vu.subs(U, g))                   # v_{n+1} = vu(g(u_n))
+    geo = kind.lower().startswith(("g",))
+    res.interpretation(rf"{vname}_n = {tex(vu.subs(U, Symbol(uname + '_n')))},\quad {uname}_{{n+1}} = {tex(g.subs(U, Symbol(uname + '_n')))}",
+                       f"{vname}_n = {txt(vu.subs(U, Symbol(uname + '_n')))}, {uname}_(n+1) = {txt(g.subs(U, Symbol(uname + '_n')))}")
+    steps = [item(latex=rf"{vname}_{{n+1}} = {tex(vu.subs(U, Symbol(uname + '_{n+1}')))} = {tex(sp.expand(vu.subs(U, g)).subs(U, Symbol(uname + '_n')))}",
+                  text=f"{vname}_(n+1) = {txt(sp.expand(vu.subs(U, g)).subs(U, Symbol(uname + '_n')))}")]
+    if geo:
+        ratio = sp.simplify(v_next / vu)
+        if ratio.has(U):
+            res.add(T("Résultat"), note(T("La suite %(v)s n'est pas géométrique : le quotient %(v)s_(n+1) / %(v)s_n = %(e)s dépend de n.",
+                                          v=vname, e=txt(ratio.subs(U, Symbol(uname + '_n'))))), primary=True)
+            return True
+        steps.append(item(latex=rf"= {tex(ratio)}\,{vname}_n", text=f"= {txt(ratio)} {vname}_n"))
+        res.add(T("Résultat"), note(T("La suite %(v)s est géométrique de raison %(q)s.", v=vname, q=txt(ratio))), primary=True)
+    else:
+        diff_ = sp.simplify(v_next - vu)
+        if diff_.has(U):
+            res.add(T("Résultat"), note(T("La suite %(v)s n'est pas arithmétique : %(v)s_(n+1) − %(v)s_n = %(e)s dépend de n.",
+                                          v=vname, e=txt(diff_.subs(U, Symbol(uname + '_n'))))), primary=True)
+            return True
+        steps.append(item(latex=rf"= {vname}_n + {paren_tex(diff_)}", text=f"= {vname}_n + {txt(diff_)}"))
+        res.add(T("Résultat"), note(T("La suite %(v)s est arithmétique de raison %(r)s.", v=vname, r=txt(diff_))), primary=True)
+    res.add(T("Démonstration"), steps)
+    return True
+
+
+def _subscripts_to_text(q):
+    """u_{n+1} -> u_n+1 written as « u_{n+1} » kept, u(n) -> u_n: one spelling for the regexes above."""
+    q = re.sub(r"(?<![A-Za-z_])([a-z])\s*\(\s*n\s*\+\s*1\s*\)", r"\1_{n+1}", q)
+    return re.sub(r"(?<![A-Za-z_])([a-z])\s*\(\s*n\s*\)", r"\1_n", q)
+
+
+def handle_round11(q, res):
+    low = q.lower().replace("’", "'").strip()
+    return bool(_r11_vectors(q, low, res) or _r11_planes(q, low, res) or _r11_complex_locus(q, low, res) or _r11_integrals(q, low, res)
+                or _r11_sums(q, low, res) or _r11_numbers(q, low, res) or _r11_counting(q, low, res) or _r11_probability(q, low, res)
+                or _r11_rates(q, low, res) or _r11_factor_over(q, low, res) or _r11_approx_root(q, low, res)
+                or _r11_aux_sequence(q, low, res))
+
+
 HANDLERS = [
     handle_temperature,
     handle_greeting,
     handle_geography,
     handle_out_of_scope,
     handle_round10,
+    handle_round11,
     handle_number_theory_extras,
     handle_counting_extras,
     handle_statistics_more,
@@ -15978,6 +16973,121 @@ def _suffix_command(q):
     return q
 
 
+def _run_handlers(q, res):
+    """Run the handlers on ``q``; returns the error, hint or warning to report (empty if none)."""
+    status = {}
+    try:
+        with time_limit(TOTAL_BUDGET):
+            for handler in HANDLERS:
+                if handler(q, res):
+                    break
+    except ParseError as exc:
+        status["error"] = str(exc)
+        status["hint"] = examples_hint()
+    except Timeout:
+        status["warning"] = T("Le calcul a été interrompu car il prenait trop de temps.")
+    except RecursionError:
+        status["error"] = T("Expression trop complexe.")
+    except Exception as exc:  # pragma: no cover - last resort
+        status["error"] = T("Erreur interne : %(e)s", e=type(exc).__name__)
+        status["hint"] = examples_hint()
+    return status
+
+
+def _has_result(res):
+    return any(p["title"] != T("Interprétation") for p in res.pods)
+
+
+# Textbook wording, tried only when the query as typed is not understood. Order matters: each rule sees the previous ones' output.
+_EXERCISE_RULES = [
+    # « Soit f la fonction définie sur R par f(x) = … », « Soit (u_n) la suite définie par … », « Soit f(x) = … »
+    (r"^soit\s+(?:la\s+fonction\s+)?[a-z]\s+(?:la\s+fonction\s+)?d[ée]finie\s+(?:sur\s+\S+\s+)?par\s*:?\s*", ""),
+    (r"^soit\s+(?:la\s+suite\s+)?\(?\s*[a-z]\s*(?:_\s*\{?\s*n\s*\}?|\(\s*n\s*\))\s*\)?\s+(?:la\s+suite\s+)?d[ée]finie\s+"
+     r"(?:pour\s+tout\s+(?:entier\s+)?(?:naturel\s+)?n\s+)?(?:par\s*)?:?\s*", ""),
+    (r"^soit\s+", ""),
+    # « … . Calculer f'(x) » -> « …, f'(x) »
+    (r"^(.+?=.+?)\s*[.;]\s+(?:(?:calcule[rz]?|d[ée]termine[rz]?|donne[rz]?|en\s+d[ée]duire|compute|find)\s+)?"
+     r"(?:la\s+|le\s+|les\s+|the\s+)?(.+)$", r"\1, \2"),
+    # « u_0 = 1 et u_{n+1} = … »
+    (r"\s+(?:et|and)\s+(?=[a-zA-Z](?:_\{?[\w+\-]+\}?|\s*\([^()]*\))\s*=)", ", "),
+    (r"\s+(?:with|avec)\s+(?=[a-z]'*\s*\(\s*-?\d)", ", "),
+    # « résoudre dans R l'équation … » -> « résoudre … dans R »
+    (r"^(r[ée]soudre|solve|factori[sz]e[rz]?|factor)\s+(?:dans|sur|over|in)\s+(ℝ|ℂ|ℤ|ℕ|R|C|Z|N)\b\s*:?\s*(.+)$", r"\1 \3 dans \2"),
+    (r"^(r[ée]soudre|solve|factori[sz]e[rz]?|factor|d[ée]velopper|expand|simplifier|simplify|d[ée]river|differentiate)\s+"
+     r"(?:l'\s*(?:[ée]quation|in[ée]quation|expression)|le\s+(?:trin[ôo]me|polyn[ôo]me)|la\s+fonction|"
+     r"the\s+(?:equation|inequality|polynomial|expression|function))\s*:?\s*", r"\1 "),
+    (r"\b(de|of)\s+(?:la\s+matrice|the\s+matrix)\s+", r"\1 "),
+    (r"\bdu\s+(?:vecteur|trin[ôo]me|polyn[ôo]me)\s+", "de "),
+    # leading verbs and articles
+    (r"^(?:d[ée]termine[rz]?|dresse[rz]?|donne[rz]?|calcule[rz]?|trouve[rz]?|[ée]tablir|exprime[rz]?|"
+     r"find|determine|compute|evaluate|calculate|give)\s+", ""),
+    (r"^[ée]tudie[rz]?\s+(?=(?:la\s+|les\s+|le\s+|l')?(?:variations?|convexit|signe|parit|sens|limite|d[ée]riv|continuit))", ""),
+    (r"^(?:(?:la|le|les|une?|des|the|an?|all(?:\s+the)?)\s+|l'\s*)", ""),
+    (r"^montre[rz]?\s+que\s+(?:la\s+fonction\s+)?(?:[a-z]\s*\(\s*x\s*\)\s*=\s*)?(.+?)\s+est\s+(?:strictement\s+)?"
+     r"(?:croissante|d[ée]croissante|monotone)(?:\s+sur\s+.+)?$", r"variations de \1"),
+    # « dérivée de f(x) = … », « variations de f définie sur R par f(x) = … »
+    (r"^((?:d[ée]riv[ée]e|d[ée]river|derivative|differentiate|primitive|antiderivative|int[ée]grale|integral|limite|limit|"
+     r"variations|tableau\s+de\s+variations|convexit[ée]|racines|roots|z[ée]ros|zeros|sens\s+de\s+variation|signe|"
+     r"(?:ensemble|domaine)\s+de\s+d[ée]finition|domain|range|parit[ée]|p[ée]riode|period|(?:fonction\s+)?r[ée]ciproque|inverse|"
+     r"maximum|minimum|extrema|extremums?|critical\s+points|points\s+critiques|inflection\s+points|points?\s+d'inflexion)"
+     r"(?:\s+(?:de|of|d'))?)\s*(?:la\s+fonction\s+|the\s+function\s+)?[a-z]\s*\(\s*x\s*\)\s*=\s*", r"\1 "),
+    (r"\b[a-z]\s+(?:la\s+fonction\s+)?d[ée]finie\s+(?:sur\s+\S+\s+)?par\s+[a-z]\s*\(\s*x\s*\)\s*=\s*", ""),
+    (r"\s+(?:selon|suivant|en\s+fonction\s+de)\s+les\s+valeurs\s+de\s+[a-z]$", ""),
+    (r"\s+avec\s+les\s+formules\s+d'euler$", ""),
+    # « sur ]-π, π] »: the interval solver reads brackets the usual way
+    (r"\b(sur|dans|on|in|over)\s+\]\s*", r"\1 ["),
+    (r"(\[[^\[\]]+)\[\s*$", r"\1]"),
+    # integrals
+    (r"^int[ée]grale\s+impropre\b", "intégrale"),
+    (r"^(int[ée]grale\s+.+?)\s+converge(?:-t-elle)?$", r"\1"),
+    (r"^int[ée]gration\s+par\s+parties\s+(?:de\s+|d')?(.+)$", r"primitive de \1 étape par étape"),
+    # sequences
+    (r"^([a-z])_?\{?n\}?\s*=\s*(.+?)\s*,\s*(?:limite|limit)$", r"limite de \2 quand n tend vers oo"),
+    (r"^([a-z])_?\{?n\}?\s*=\s*(.+?)\s*,\s*(?:sens\s+de\s+variation|variations?|monotonie)$", r"la suite \1_n = \2 est-elle croissante"),
+    (r"^somme\s+des\s+entiers(?:\s+naturels)?\s+de\s+(\S+)\s+(?:à|a)\s+(\S+)$", r"somme de k pour k de \1 à \2"),
+    (r"^somme\s+des\s+(\S+)\s+premiers\s+entiers(?:\s+naturels)?(?:\s+non\s+nuls)?$", r"somme de k pour k de 1 à \1"),
+    (r"^sum\s+of\s+(?:the\s+)?integers\s+from\s+(\S+)\s+to\s+(\S+)$", r"sum of k for k from \1 to \2"),
+    # probability and statistics
+    (r"^on\s+lance\s+(\d+)\s+fois\s+une\s+pi[èe]ce(?:\s+(?:de\s+monnaie|[ée]quilibr[ée]e))*\s*,?\s*(?:quelle\s+est\s+la\s+)?"
+     r"probabilit[ée]\s+d'obtenir\s+(?:exactement\s+)?(\d+)\s+(piles?|faces?)$", r"probabilité d'obtenir \2 \3 sur \1 lancers"),
+    (r"^(?:esp[ée]rance|variance|[ée]cart[- ]type|mean|expected\s+value|standard\s+deviation)\s+(?:de\s+|of\s+)"
+     r"(?:la\s+loi\s+(?:binomiale|normale|de\s+poisson|g[ée]om[ée]trique)\s+|(?:the\s+)?(?:binomial|normal|poisson)\s+(?:distribution\s+)?)?"
+     r"(?:X\s*~\s*)?([BNPG])\s*(\(.+\))$", r"X ~ \1\2"),
+    (r"^ajustement\s+affine\s+(?:par\s+(?:la\s+m[ée]thode\s+des\s+)?moindres\s+carr[ée]s\s+)?(?:de|des\s+points)\s+", "régression linéaire de "),
+    # algebra
+    (r"^produit\s+(?=\[\[)", ""),
+    (r"^base\s+de\s+l'image\s+de\s+", "image de "),
+    (r"^formule\s+du\s+bin[ôo]me\s+(?:pour|de)\s+", "développer "),
+    (r"^ant[ée]c[ée]dents?\s+de\s+(.+?)\s+par\s+(?:la\s+fonction\s+)?(?:[a-z]\s*\(\s*x\s*\)\s*=\s*)?(.+)$", r"résoudre \2 = \1"),
+    (r"^valeur\s+approch[ée]e\s+(?:de\s+la\s+solution|des\s+solutions|de\s+la\s+racine)\s+(?:de\s+|d')(.+?=.+?)"
+     r"(?:\s+(?:à|a)\s+.+?\s+pr[èe]s)?$", r"résoudre numériquement \1"),
+    (r"^(?:à|a)\s+partir\s+de\s+quel(?:le)?\s+(?:rang|entier|valeur\s+de\s+n|n)\s*(?:n\s*)?,?\s*(?:a-t-on\s+)?(.+)$", r"résoudre \1"),
+    (r"^(?:solutions?|roots?|zeros?)\s+of\s+(.+)$", r"solve \1"),
+    (r"^(?:une\s+)?repr[ée]sentation\s+param[ée]trique\s+(?:de\s+la\s+|d'une\s+)droite\b", "droite"),
+    (r"^(?:a\s+)?parametric\s+(?:equations?|representation)\s+(?:of\s+)?(?:the\s+)?line\b", "line"),
+    (r"^pour\s+quelles\s+valeurs\s+de\s+([a-z])\s*,?\s*(?:l'\s*[ée]quation\s+)?(.+?=.+?)\s+(?:a-t-elle|admet-elle|poss[èe]de-t-elle|"
+     r"a|admet|poss[èe]de)\s+.*$", r"\2 selon \1"),
+    (r"^for\s+which\s+values\s+of\s+([a-z])\s+does\s+(?:the\s+equation\s+)?(.+?=.+?)\s+have\s+.*$", r"\2 depending on \1"),
+    (r"^gcd\s+of\s+(\d+)\s+and\s+(\d+)\s+and\s+(?:the\s+)?b[ée]zout\s+coefficients$", r"bezout coefficients of \1 and \2"),
+]
+_GEOMETRY_WORDS = re.compile(r"vecteur|vector|scalaire|vectoriel|colin[ée]aire|orthogon|align|plan\b|plane\b|droite|line\b|"
+                             r"point|distance|milieu|midpoint|norme|norm\b|t[ée]tra[èe]dre|triangle|angle|projet|project", re.I)
+
+
+def _exercise_rewrite(q):
+    """« Résoudre dans R l'équation x^2 = 4 » -> « résoudre x^2 = 4 dans R », and similar textbook wordings."""
+    s = q
+    for _ in range(4):
+        before = s
+        for pat, rep_ in _EXERCISE_RULES:
+            s = re.sub(pat, rep_, s, flags=re.I).strip()
+        if _GEOMETRY_WORDS.search(s):          # u(1, 2, -1), A(1, 0, 0): named vectors and points
+            s = re.sub(r"(?<![A-Za-z_])[A-Za-z](?:_?\d)?\s*(?=\(\s*-?[\d.]+(?:\s*[,;]\s*-?[\d./]+){1,2}\s*\))", "", s)
+        if s == before:
+            break
+    return s
+
+
 def _answer(query: str) -> dict:
     t0 = time.monotonic()
     q = clean_query(query or "")
@@ -15992,22 +17102,21 @@ def _answer(query: str) -> dict:
         return out
     res = Result()
     res.numeric = numeric
-    q = _suffix_command(q)
-    try:
-        with time_limit(TOTAL_BUDGET):
-            for handler in HANDLERS:
-                if handler(q, res):
-                    break
-    except ParseError as exc:
-        out["error"] = str(exc)
-        out["hint"] = examples_hint()
-    except Timeout:
-        out["warning"] = T("Le calcul a été interrompu car il prenait trop de temps.")
-    except RecursionError:
-        out["error"] = T("Expression trop complexe.")
-    except Exception as exc:  # pragma: no cover - last resort
-        out["error"] = T("Erreur interne : %(e)s", e=type(exc).__name__)
-        out["hint"] = examples_hint()
+    status = _run_handlers(_suffix_command(q), res)
+    if status.get("error") or (not status.get("warning") and not _has_result(res)):
+        # textbook wording (« Résoudre dans R l'équation … », « Soit f(x) = … . Calculer f'(x) »): a second try, reworded
+        q2 = _exercise_rewrite(q)
+        if q2 != q:
+            q2, steps2 = split_steps_request(q2)
+            q2, numeric2 = split_numeric_request(q2)
+            res2 = Result()
+            res2.numeric = numeric or numeric2
+            status2 = _run_handlers(_suffix_command(clean_query(q2)), res2)
+            if not status2.get("error") and _has_result(res2):
+                res, status = res2, status2
+                if steps2:
+                    out["show_steps"] = True
+    out.update(status)
     out["pods"] = res.pods
     if res.volatile:
         out["volatile"] = True
