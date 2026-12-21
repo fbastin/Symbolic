@@ -523,6 +523,9 @@ class AdvancedTests(unittest.TestCase):
         self.assertIn("R² = 8/11", texts(p["Qualité de l'ajustement"]))
         _, p = pods("régression quadratique de (0,1),(1,0),(2,1),(3,4)")
         self.assertIn("x^2 - 2*x + 1", texts(p["Modèle"]))
+        out, p = pods("x = [1, 2, 3, 4], y = [2, 4, 5, 8]")          # the data alone: a linear fit
+        self.assertEqual(texts(p["Droite de régression"]), "y = 19*x/10")
+        self.assertIn("Les équations matricielles", pods("x = [1, 2], y = [2, 4, 6]")[0]["error"])
 
     def test_dice(self):
         cases = {"somme de deux dés égale à 7": "P = 1/6", "probability that the sum of 3 dice is at least 15": "P = 5/54",

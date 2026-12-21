@@ -30,7 +30,7 @@ that, a query waits 10 s and then gets “server busy”), `--sandbox auto|requi
 
 Online: <https://www.slashbin.net/symbolic/> (see *Hosting on slashbin.net*).
 
-Tests: `python3 -m unittest -v`
+Tests: `python3 -m unittest -v`; the README examples: `python3 tools/check_readme.py`
 
 ## What it can do
 
@@ -70,7 +70,7 @@ Tests: `python3 -m unittest -v`
 | Statistics | `statistics of 2, 4, 4, 4, 5, 5, 7, 9`, `mean, median and standard deviation of 4, 8, 15, 16, 23, 42`, `quartiles of 1, 2, 3, 4, 5, 6, 7, 8, 100` (three conventions, outliers), `five number summary of 2, 5, 7, 8, 9, 11, 14`, `95% confidence interval mean 10 sd 2 n = 25` (Student or normal, proportions), `z-score of 85 with mean 70 and standard deviation 10` |
 | Regression | `linear regression of (1, 2), (2, 4), (3, 5), (4, 4), (5, 6)`, `least squares regression line for (1, 2), (2, 3), (3, 5), (4, 4), (5, 6)`, `correlation coefficient of (1, 2), (2, 4), (3, 5), (4, 4), (5, 5)` → exact model, r, R², residuals, plot |
 | Dice and cards | `probability of rolling 7 with two dice`, `at least one six in 4 rolls`, `probability of drawing 2 aces from a deck without replacement`, `number of 5-card hands with exactly 2 aces`, `probability of a full house in poker` |
-| Probability | `P(X = 3) for X ~ B(10, 0.5)`, `P(X < 1.96) for X ~ N(0, 1)`, `X ~ N(100, 15), P(X > 130)` (the second parameter is read as the standard deviation, as in R or SciPy, with a warning that gives the other reading; `N(100, σ² = 225)` or `N(100, 15^2)` for the variance), `normal distribution with mean 100 and sd 15, P(X > 130)`, `90th percentile of N(100, 15)`, `binomial n = 10, p = 0.3, P(X ≤ 2)`, `probability the first success is on the 4th trial with p = 0.2`, `expected value of X with values 0, 1, 2 and probabilities 0.2, 0.5, 0.3`, `P(A\|B) with P(A and B) = 0.2 and P(B) = 0.5`, `are A and B independent if P(A) = 0.5, P(B) = 0.4, P(A and B) = 0.2`, `birthday problem 23 people` |
+| Probability | `P(X = 3) for X ~ B(10, 0.5)`, `P(X < 1.96) for X ~ N(0, 1)`, `X ~ N(100, 15), P(X > 130)` (the second parameter is read as the standard deviation, as in R or SciPy, with a warning that gives the other reading; `X ~ N(100, σ² = 225)` or `X ~ N(100, 15^2)` for the variance), `normal distribution with mean 100 and sd 15, P(X > 130)`, `90th percentile of N(100, 15)`, `binomial n = 10, p = 0.3, P(X ≤ 2)`, `probability the first success is on the 4th trial with p = 0.2`, `expected value of X with values 0, 1, 2 and probabilities 0.2, 0.5, 0.3`, `P(A\|B) with P(A and B) = 0.2 and P(B) = 0.5`, `are A and B independent if P(A) = 0.5, P(B) = 0.4, P(A and B) = 0.2`, `birthday problem 23 people` |
 | Counting | `10 choose 3`, `10P3`, `how many ways to arrange the letters of MISSISSIPPI` |
 | Numbers | `360`, `is 97 prime`, `22/7`, `pi to 100 digits`, `2^64 + 1`, `MMXXVI`, `15th fibonacci number`, `pascal's triangle 6`, `0.1666...` → fraction, `express 0.3 recurring as a fraction`, `write 0.00045 in standard form`, `write 3.2 × 10^5 as an ordinary number`, `convert 255 to base 16`, `0b1011 xor 0b0110`, `two's complement of -5 in 8 bits`, `golden ratio` |
 | Arithmetic | `highest common factor of 84 and 120`, `lowest common multiple of 12 and 18`, `write 360 as a product of prime factors`, `euler totient of 100`, `bezout coefficients for 240 and 46`, `remainder of 2^100 divided by 7` |
@@ -171,6 +171,7 @@ symbolic/
   server.py     HTTP server (stdlib) + isolated execution of the queries
   static/       web interface (index.html, i18n.js, app.js, plot.js, style.css)
 tests/          end-to-end tests of the engine, the confinement and the translations
+tools/          check_readme.py: runs every example of both READMEs through the engine
 deploy/         hosting on slashbin.net (systemd service, script), synchronization with Earth
 ```
 

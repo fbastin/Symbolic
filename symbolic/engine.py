@@ -4666,11 +4666,15 @@ def _regression_data(text):
 
 def handle_regression(q, res):
     m = _lead_cmd(q, _REGRESSION)
-    if not m:
+    if m:
+        head, body = q[:m.start(1)], m.group(1)
+    elif re.fullmatch(r"\s*x\s*[=:]\s*[\[{(][^\]})]*[\]})]\s*(?:,|;|\bet\b|\band\b)?\s*y\s*[=:]\s*[\[{(][^\]})]*[\]})]\s*", q) \
+            and _regression_data(q):
+        head, body = "", q           # « x = [1, 2, 3], y = [2, 4, 6] »: data alone, a linear fit
+    else:
         return False
-    head = q[:m.start(1)]
-    mk = re.match(r"^\s*(?:" + _REG_KIND + r")\b", m.group(1), re.I)
-    rest = m.group(1)[mk.end():] if mk else m.group(1)
+    mk = re.match(r"^\s*(?:" + _REG_KIND + r")\b", body, re.I)
+    rest = body[mk.end():] if mk else body
     kind_text = (mk.group(0) if mk else re.match(r"^\s*(\w*)", head).group(1)).strip().lower()
     if kind_text.startswith(("r", "f", "a", "l", "m", "d", "c", "t")) and not kind_text.startswith(("lin", "quad")):
         kind_text = ""
@@ -6431,7 +6435,10 @@ def _interval_solve(text, res):
         return False
     if r[1] not in ("=", "=="):
         return _interval_inequality(r, var_name, lo, hi, res)
-    expr = parse_math(r[0]) - parse_math(r[2])
+    sides = parse_math(r[0]), parse_math(r[2])
+    if not all(isinstance(v, sp.Expr) for v in sides):
+        return False
+    expr = sides[0] - sides[1]
     a, b = parse_math(lo), parse_math(hi)
     if not (a.is_real and b.is_real and a.is_number and b.is_number and a < b):
         raise ParseError(T("Intervalle invalide."))
