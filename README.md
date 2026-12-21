@@ -276,3 +276,13 @@ aucune des formes ci-dessus, ni les sommes qui ne sont ni géométriques, ni pol
 télescopiques ; le bouton **Étapes** n'apparaît alors pas. Le rendu des
 formules charge KaTeX depuis un CDN : hors ligne, les formules s'affichent en
 LaTeX brut.
+
+## Licence
+
+Le code et les textes de Symbolic sont sous licence MIT : voir [LICENSE](LICENSE).
+
+Elle ne couvre pas les données recopiées d'Earth, `symbolic/data/earth/` et
+`symbolic/static/world.json` : elles gardent les licences de leurs sources,
+citées plus haut (section *Données géographiques*) ; celles sous CC BY
+demandent d'en citer la source. KaTeX, chargé depuis un CDN, n'est pas
+distribué avec Symbolic.
