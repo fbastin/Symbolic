@@ -226,7 +226,9 @@ QUERIES = [
     "is 21 a triangular number", "is 30 a triangular number", "probability of drawing 2 aces",
     "probability of drawing 1 heart in 5 cards", "mean of 1, 2 and 3", "1 ton in pounds", "2 cups in mL",
     "100 days after December 20 2026", "most populous countries in Africa", "richest countries in the Americas",
-    "compare the population of France and Germany", "area of Brazil", "derivative of", "highest mountain in the world",
+    "compare the population of France and Germany", "area of Brazil", "population density of Japan in 2050",
+    "largest countries", "smallest countries in Europe", "most densely populated countries", "area of the Earth",
+    "density of Africa", "compare the area of Canada and Russia", "Japan's population density", "area of Paris", "derivative of", "highest mountain in the world",
 ]
 
 

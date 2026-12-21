@@ -170,3 +170,48 @@ EN = {
     "Pas de données pour cet indicateur et ce lieu.": "No data for this indicator and this place.",
     "Pas de valeur pour %(y)s dans les données.": "No value for %(y)s in the data.",
 }
+
+# ------------------------------------------------------------ land areas and density (Earth's « superficies »)
+EN.update({
+    "habitants par km²": "people per km²",
+    "habitants par km": "people per km",
+    "superficie": "area",
+    "densité de population": "population density",
+    "Terre": "Earth",
+    "Superficie des terres": "Land area",
+    "Superficie des terres : %(v)s.": "Land area: %(v)s.",
+    "Densité (%(y)s)": "Density (%(y)s)",
+    "Densité (%(y)s) : %(v)s.": "Density (%(y)s): %(v)s.",
+    "Surface de la Terre": "Surface of the Earth",
+    "Terres émergées, sans l'Antarctique": "Land, without Antarctica",
+    "Part des terres émergées": "Share of the land",
+    "terres, sans les lacs ni les fleuves (FAO, %(y)s)": "land, without lakes and rivers (FAO, %(y)s)",
+    "océans compris, pour un rayon moyen R = %(r)s km": "oceans included, for a mean radius R = %(r)s km",
+    "somme de %(n)s pays et territoires (FAO, %(y)s)": "sum of %(n)s countries and territories (FAO, %(y)s)",
+    "%(p)s %% des terres émergées, sans l'Antarctique.": "%(p)s%% of the land, without Antarctica.",
+    "%(k)s sur %(n)s pays et territoires, du plus vaste au plus petit.":
+        "%(k)s of %(n)s countries and territories, from largest to smallest.",
+    "%(k)s sur %(n)s pays et territoires, du plus dense au moins dense.":
+        "%(k)s of %(n)s countries and territories, from most to least dense.",
+    "%(m)s milles carrés.": "%(m)s square miles.",
+    "Fourchette à 80 %% : de %(a)s à %(b)s.": "80%% range: from %(a)s to %(b)s.",
+    "Habitants par km² de %(a)s à %(b)s": "People per km² from %(a)s to %(b)s",
+    "Habitants divisés par la superficie des terres, sans les lacs ni les fleuves. Une moyenne cache de grands écarts "
+    "entre villes et campagnes.":
+        "Inhabitants divided by the land area, without lakes and rivers. An average hides large contrasts between cities "
+        "and countryside.",
+    "Pas de superficie dans les données pour %(p)s.": "No land area in the data for %(p)s.",
+    "Sans superficie dans les données : %(l)s.": "No land area in the data: %(l)s.",
+    "Sans superficie dans les données : %(l)s et %(n)s autres.": "No land area in the data: %(l)s and %(n)s others.",
+    "Les superficies ne sont connues que pour les pays et territoires (FAO), pas pour les villes comme %(c)s.":
+        "Land areas are known only for countries and territories (FAO), not for cities such as %(c)s.",
+    "Pays les plus vastes (%(y)s)": "Largest countries (%(y)s)",
+    "Pays et territoires les plus petits (%(y)s)": "Smallest countries and territories (%(y)s)",
+    "Pays et territoires les plus densément peuplés (%(y)s)": "Most densely populated countries and territories (%(y)s)",
+    "Pays et territoires les moins densément peuplés (%(y)s)": "Least densely populated countries and territories (%(y)s)",
+    "Superficie des terres, sans les lacs ni les fleuves (FAO).": "Land area, without lakes and rivers (FAO).",
+    "Habitants par km² de terres, sans les lacs ni les fleuves.": "People per km² of land, without lakes and rivers.",
+    "Superficie des terres, sans les lacs ni les fleuves : FAO, via la Banque mondiale et Our World in Data (CC BY 4.0), "
+    "valeurs de %(y)s.":
+        "Land area, without lakes and rivers: FAO, via the World Bank and Our World in Data (CC BY 4.0), %(y)s values.",
+})

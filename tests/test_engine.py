@@ -1236,6 +1236,32 @@ class NinthRoundTests(unittest.TestCase):
         self.assertIn(r"3\,\left(- x", latex("polynôme de degré 2 passant par (0,1), (1,3), (2,7)", "Forme de Lagrange"))
         self.assertIn(r"\left(-1\right)\,", latex("coordonnées de (3,5) dans la base (1,1), (1,-1)", "Vérification"))
 
+    def test_land_area_and_density(self):
+        """Land areas come from Earth (FAO, via Our World in Data); density divides Earth's population by them."""
+        p = pods("superficie de la France")[1]
+        self.assertEqual(texts(p["Superficie des terres"]), "538\u202f950 km²")
+        self.assertIn("des terres émergées", texts(p["Rang mondial"]))
+        d = pods("densité de population du Japon en 2050")[1]
+        self.assertRegex(texts(d["Densité (2050)"]), r"^\d{3} habitants par km²")
+        self.assertIn("Fourchette à 80 %", texts(d["Densité (2050)"]))
+        self.assertIn("du plus dense au moins dense", texts(d["Comparaison"]))
+        r = pods("pays les plus vastes")[1]
+        title = next(t for t in r if t.startswith("Pays les plus vastes"))
+        self.assertTrue(texts(r[title]).startswith("1. Russie"))
+        r = pods("les plus petits pays d'Europe")[1]
+        title = next(t for t in r if t.startswith("Pays et territoires les plus petits — Europe"))
+        self.assertTrue(texts(r[title]).startswith("1. Monaco"))
+        self.assertIn("Cité du Vatican", texts(r[title]), "the Vatican lacks an area: the ranking says so")
+        self.assertIn("Surface de la Terre", pods("surface de la Terre")[1])
+        self.assertIn("pas pour les villes", answer("superficie de Paris")["error"])
+        self.assertIn("Pas de superficie", answer("superficie de Taïwan")["error"])
+        self.assertIn("Japon : 2,", texts(pods("comparer la densité de la France et du Japon")[1]["Rapport"]))
+        self.assertIn("Superficie des terres", texts(pods("Brésil")[1]["Indicateurs"]))
+        en = answer_pods("most densely populated countries in Asia", "en")
+        self.assertTrue(any(t.startswith("Most densely populated") for t in en))
+        self.assertEqual(texts(answer_pods("area of Canada", "en")["Land area"]), "8,788,700 km²")
+        self.assertIn("Valeur", pods("densité de l'eau")[1])                 # water, not a place
+
     def test_dates_and_geography(self):
         self.assertIn("30 mars 2027", texts(pods("100 jours après le 20 décembre 2026")[1]["Date"]))
         self.assertIn("30 mars 2027", texts(pods("20 décembre 2026 + 100 jours")[1]["Date"]))
@@ -1244,7 +1270,7 @@ class NinthRoundTests(unittest.TestCase):
         title = next(t for t in p if t.startswith("Pays les plus peuplés — Afrique"))
         self.assertTrue(texts(p[title]).startswith("1. Nigeria"))
         self.assertIn("Comparaison (", " ".join(pods("comparer la population de la France et de l'Allemagne")[1]))
-        self.assertIn("superficies", answer("superficie du Brésil")["error"])
+        self.assertIn("Superficie des terres", pods("superficie du Brésil")[1])
         self.assertIn("Formule", pods("aire du cercle de rayon 2")[1])               # a circle, not a place
         self.assertIn("moteur de calcul", answer("plus haut sommet du monde")["error"])
         from symbolic import geo

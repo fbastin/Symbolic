@@ -135,10 +135,6 @@ EN.update({
     # geography
     "Comparaison (%(y)s)": "Comparison (%(y)s)", "Rapport": "Ratio", "Écart : %(d)s.": "Difference: %(d)s.",
     "%(a)s : %(r)s fois %(b)s.": "%(a)s: %(r)s times %(b)s.", "Pas de valeur dans les données pour %(p)s.": "No value in the data for %(p)s.",
-    "Les données géographiques de Symbolic (celles d'Earth) ne contiennent pas les superficies : pas de superficie ni de densité de "
-    "population. Population, PIB par habitant, villes et distances sont disponibles.":
-        "Symbolic's geographic data (from Earth) has no land areas: no area and no population density. Population, GDP per capita, "
-        "cities and distances are available.",
 })
 
 EN["Parenthèses non équilibrées dans « %(t)s » : %(a)s « %(o)s » pour %(b)s « %(c)s »."] = \

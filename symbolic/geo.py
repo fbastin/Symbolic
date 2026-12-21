@@ -419,6 +419,27 @@ def indicator(row: int | None, key: str):
     return (ind["debut"], vals) if vals else None
 
 
+def land_areas():
+    """Earth's land areas (indicateurs.json, « superficies »): km² without inland waters, FAO via the World Bank."""
+    return _load("indicateurs.json").get("superficies") or {}
+
+
+def area(row: int | None):
+    """Land area in km² of a country row (None: the world), or None when the data has none."""
+    a = land_areas()
+    if row is None:
+        return a.get("monde")
+    if not has_national_figures(row):
+        return None
+    return a.get("pays", {}).get(iso_of(row))
+
+
+def density(row: int | None, year: int, key: str = "pop"):
+    """People per km² of land in ``year`` (``key`` pop_bas or pop_haut for the 80% range), or None."""
+    p, s = value(row, key, year), area(row)
+    return p * 1000 / s if p and s else None
+
+
 def latest(start: int, values, year: int | None = None):
     """(year, value) for ``year``, or the last year with a value."""
     if year is not None:

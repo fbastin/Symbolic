@@ -203,7 +203,8 @@
       ["Géographie (données d'Earth)", ["capitale de l'Australie", "population du Nigeria en 2050", "distance entre Paris et Tokyo",
         "plus grandes villes du Brésil", "espérance de vie au Japon", "PIB par habitant de l'Allemagne", "pays les plus peuplés",
         "où se trouve Tombouctou", "Canada", "pays les plus peuplés d'Afrique",
-        "comparer la population de la France et de l'Allemagne"]],
+        "comparer la population de la France et de l'Allemagne", "superficie du Canada",
+        "densité de population du Japon en 2050", "pays les plus densément peuplés", "les plus grands pays d'Afrique"]],
     ],
     en: [
       ["Calculus", ["derivative of x^2 sin x", "integrate sin(x)^2 from 0 to pi", "limit of (1+1/n)^n as n -> oo",
@@ -279,7 +280,8 @@
       ["Geography (Earth data)", ["capital of Australia", "population of Nigeria in 2050", "distance from Paris to Tokyo",
         "largest cities in Brazil", "life expectancy in Japan", "GDP per capita of Germany", "most populous countries",
         "where is Timbuktu", "Canada", "most populous countries in Africa",
-        "compare the population of France and Germany"]],
+        "compare the population of France and Germany", "area of Canada",
+        "population density of Japan in 2050", "most densely populated countries", "largest countries in Africa"]],
     ],
   };
 
