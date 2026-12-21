@@ -45,7 +45,8 @@ sinh cosh tanh coth sech csch asinh acosh atanh acoth asech acsch
 exp log sqrt cbrt root real_root Abs sign floor ceiling frac re im arg conjugate
 factorial factorial2 binomial gamma loggamma lowergamma uppergamma beta zeta
 erf erfc erfi erfinv Ei Si Ci Shi Chi li polygamma digamma
-besselj bessely besseli besselk airyai airybi LambertW
+besselj bessely besseli besselk airyai airybi LambertW elliptic_k elliptic_e
+chebyshevt chebyshevu legendre hermite laguerre
 fibonacci lucas catalan bernoulli harmonic prime primepi totient mobius
 divisor_sigma divisor_count gcd lcm Max Min Mod Heaviside DiracDelta KroneckerDelta
 Piecewise Sum Product Integral Derivative Limit
@@ -78,6 +79,7 @@ ALIASES: dict = {
     "tg": sympy.tan, "cotan": sympy.cot,
     "abs": sympy.Abs, "sgn": sympy.sign, "arg": sympy.arg, "max": sympy.Max, "min": sympy.Min,
     "pgcd": sympy.gcd, "ppcm": sympy.lcm,
+    "lambertw": sympy.LambertW, "ellipk": sympy.elliptic_k, "ellipe": sympy.elliptic_e,
     "inf": oo, "infinity": oo, "infini": oo,
     "C": Symbol("C"), "S": Symbol("S"), "N": Symbol("N"), "O": Symbol("O"), "Q": Symbol("Q"),
 }
@@ -389,7 +391,8 @@ def split_top(s: str, seps=(",",)) -> list[str]:
     return [p for p in parts if p]
 
 
-_REL_OPS = ["<=", ">=", "!=", "==", "=", "<", ">"]
+_REL_OPS = ["<=", ">=", "!=", "==", "=", "<", ">", "≤", "≥", "≠"]
+_ASCII_OP = {"≤": "<=", "≥": ">=", "≠": "!="}
 
 
 def split_relation(s: str):
@@ -403,7 +406,7 @@ def split_relation(s: str):
         elif depth == 0:
             for op in _REL_OPS:
                 if s.startswith(op, k):
-                    return s[:k].strip(), op, s[k + len(op):].strip()
+                    return s[:k].strip(), _ASCII_OP.get(op, op), s[k + len(op):].strip()
     return None
 
 

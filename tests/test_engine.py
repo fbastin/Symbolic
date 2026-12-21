@@ -783,7 +783,7 @@ class FifthRoundTests(unittest.TestCase):
         self.assertIn("1/13", texts(pods("probabilité de tirer un as dans un jeu de 52 cartes")[1]["Probabilité"]))
         self.assertIn("763/3888", texts(pods("probabilité d'obtenir au moins 2 six en 5 lancers")[1]["Probabilité"]))
         self.assertIn("13983816", texts(pods("nombre de combinaisons au loto 6 parmi 49")[1]["Nombre de combinaisons"]))
-        self.assertIn("3: 3 (50 %)", texts(pods("fréquences de 1, 2, 2, 3, 3, 3")[1]["Tableau des fréquences"]))
+        self.assertIn("3 : 3 (50 %)", texts(pods("fréquences de 1, 2, 2, 3, 3, 3")[1]["Tableau des fréquences"]))
         self.assertEqual(texts(pods("étendue de 3, 8, 1, 9")[1]["Résultat"]), "étendue = 8")
         self.assertIn("cos(1), sin(1)", texts(pods("exponentielle de [[0,1],[-1,0]]")[1]["Exponentielle de la matrice"]))
         self.assertEqual(texts(pods("[[1,2],[3,4]] * (1,1)")[1]["Résultat"]), "[3, 7]")
@@ -1328,6 +1328,72 @@ class NonlinearOdeTests(unittest.TestCase):
 
 def answer_pods(query, lang):
     return {p["title"]: p for p in answer(query, lang)["pods"]}
+
+
+
+class TenthRoundTests(unittest.TestCase):
+    """Round 10: sequences from their terms, special functions, counting, quantiles and χ² tests, bits, planes and spheres,
+    line integrals, regions and contour plots."""
+
+    def test_sequences(self):
+        self.assertEqual(texts(pods("terme suivant de 1, 1, 2, 3, 5, 8")[1]["Termes suivants"]), "13, 21, 34, …")
+        self.assertIn("2^n - 1", texts(pods("1, 3, 7, 15, 31, ...")[1]["Terme général"]).replace("**", "^"))
+        self.assertEqual(texts(pods("next terms of 2, 3, 5, 7, 11")[1]["Termes suivants"]), "13, 17, 19, …")
+        self.assertEqual(texts(pods("suite géométrique 2, 6, 18, terme 10")[1]["Terme demandé"]), "u_10 = 118098")
+        self.assertEqual(texts(pods("suite géométrique 2, 6, 18, 10e terme")[1]["Terme demandé"]), "u_9 = 39366")
+        self.assertEqual(texts(answer_pods("geometric sequence 2, 6, 18, 10th term", "en")["Requested term"]), "a_10 = 39366")
+        self.assertIn("59048", texts(pods("somme des 10 premiers termes de 2, 6, 18")[1]["Résultat"]))
+        self.assertIn("83", texts(pods("suite arithmétique de premier terme 3 et de raison 4, terme 20")[1]["Terme demandé"]))
+
+    def test_special_functions_and_counting(self):
+        self.assertIn("16*x^5 - 20*x^3 + 5*x", texts(pods("polynôme de Tchebychev T5")[1]["Polynôme"]))
+        self.assertIn("0.5671432904", texts(pods("W de Lambert de 1")[1]["Approximation décimale"]))
+        self.assertIn("1.854074677", texts(pods("elliptic_k(1/2)")[1]["Approximation décimale"]))
+        self.assertIn("0.5204998778", texts(pods("erf(0,5)")[1]["Résultat"]))
+        self.assertIn("150", texts(pods("nombre de surjections de 5 éléments sur 3")[1]["Résultat"]))
+        self.assertIn("35", texts(pods("combinaisons avec répétition de 3 parmi 5")[1]["Résultat"]))
+
+    def test_statistics(self):
+        self.assertEqual(texts(pods("quantile 0,975 de la loi de Student à 10 degrés de liberté")[1]["Quantile"]), "≈ 2.2281389")
+        self.assertEqual(texts(pods("quantile 0,975 de la loi de Student à 10 degrés")[1]["Quantile"]), "≈ 2.2281389")
+        self.assertIn("18.307038", texts(pods("quantile 0,95 de la loi du khi-deux à 10 degrés de liberté")[1]["Quantile"]))
+        self.assertIn("13.919928", texts(pods("quantile 0,975 de la loi normale de moyenne 10 et d'écart type 2")[1]["Quantile"]))
+        self.assertIn("1.959964", texts(pods("quantile 0,975 de la loi normale")[1]["Quantile"]))
+        self.assertEqual(texts(pods("test du khi-deux sur 10, 20, 30 contre 20, 20, 20")[1]["Statistique du khi-deux"]), "χ² = 10")
+        self.assertIn("5/9", texts(pods("test du khi-deux sur 10, 20, 30 contre 0.2, 0.3, 0.5")[1]["Statistique du khi-deux"]))
+        p = pods("test du khi-deux [[10, 20], [30, 40]]")[1]
+        self.assertIn("0.793651", texts(p["Résultat"]))
+        self.assertEqual(texts(p["Effectifs attendus"]), "12, 18 ; 28, 42")
+        self.assertIn("p ≥ 0,05", texts(p["Conclusion"]))
+
+    def test_calendar_and_bits(self):
+        self.assertEqual(texts(pods("combien de vendredis 13 en 2026")[1]["Nombre"]), "3")
+        self.assertIn("13", texts(pods("0b1011 xor 0b0110")[1]["Résultat"]))
+        self.assertIn("11111011", texts(pods("complément à deux de -5 sur 8 bits")[1]["Résultat"]))
+        self.assertIn("100 (base 16)", texts(pods("FF + 1 en hexadécimal")[1]["Résultat"]))
+
+    def test_geometry_and_line_integrals(self):
+        self.assertIn("5/2", texts(pods("intersection des plans x + y + z = 6, x - y = 0, z = 1")[1]["Intersection"]))
+        self.assertIn("(x - 1)^2", texts(pods("sphère de centre (1,2,3) et de rayon 2")[1]["Équation"]).replace("**", "^"))
+        p = pods("intégrale curviligne de y dx + x dy sur le segment de (0,0) à (1,2)")[1]
+        self.assertEqual(texts(p["Résultat"]), "I = 2")
+        self.assertIn("φ = x*y", texts(p["Champ conservatif"]))
+        self.assertIn("2*pi", texts(pods("intégrale curviligne de -y dx + x dy sur le cercle unité")[1]["Résultat"]))
+        self.assertIn("5*sqrt(5)/12", texts(pods("intégrale curviligne de x ds sur y = x^2 de x = 0 à 1")[1]["Résultat"]))
+        self.assertIn("= 1/2", texts(pods("produit infini de (1 - 1/n^2) pour n de 2 à oo")[1]["Résultat"]))
+
+    def test_regions_and_contours(self):
+        out, p = pods("tracer x^2 + y^2 < 4 et y > 0")
+        plot = p["Région"]["plot"]
+        self.assertEqual(plot["type"], "region")
+        self.assertEqual(len(plot["layers"]), 1)
+        out, p = pods("courbes de niveau de x^2 - y^2")
+        plot = p["Courbes de niveau"]["plot"]
+        self.assertEqual(plot["type"], "contour")
+        self.assertIn(0, plot["levels"])
+        self.assertIn("Contour plot", answer_pods("contour plot of x^2 - y^2", "en"))
+        self.assertIn("Region", answer_pods("plot region y > x^2", "en"))
+        self.assertEqual(texts(pods("maximiser x + 2y sous x + y ≤ 4, x ≥ 0, y ≥ 0")[1]["Optimum"]), "max = 8 | x = 0, y = 4")
 
 
 if __name__ == "__main__":

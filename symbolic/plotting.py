@@ -254,11 +254,24 @@ def parametric_surface(uvar, vvar, comps, urange, vrange, n=41):
     }
 
 
+def _round_levels(lo, hi, count=8):
+    """About ``count`` round values strictly between lo and hi (steps of 1, 2, 2.5 or 5 times a power of ten)."""
+    if not (math.isfinite(lo) and math.isfinite(hi)) or hi <= lo:
+        return []
+    raw = (hi - lo) / count
+    p = 10 ** math.floor(math.log10(raw))
+    step = next(m * p for m in (1, 2, 2.5, 5, 10) if m * p >= raw)
+    first = math.floor(lo / step) + 1
+    return [round(k * step, 12) for k in range(first, first + count + 2) if lo < k * step < hi]
+
+
 def grid_plot(xvar, yvar, exprs, kind="density", xrange=(-4, 4), yrange=(-4, 4), n=110):
     """Sample f(x, y) on a grid.
 
     kind='density': one expression, colour map of its values.
     kind='implicit': one or more expressions whose zero contour is drawn.
+    kind='region': one or more expressions; the region where all are positive is shaded (their minimum is sent).
+    kind='contour': one expression; its level curves at round values ("levels") are drawn.
     """
     if not isinstance(exprs, (list, tuple)):
         exprs = [("", exprs)]
@@ -280,7 +293,17 @@ def grid_plot(xvar, yvar, exprs, kind="density", xrange=(-4, 4), yrange=(-4, 4),
         })
     if not layers:
         return None
-    return {
+    extra = {}
+    if kind == "region" and len(layers) > 1:
+        zs = [np.array([np.nan if v is None else v for v in layer["z"]], dtype=float) for layer in layers]
+        Z = np.minimum.reduce(zs)
+        finite = Z[np.isfinite(Z)]
+        layers = [{"label": r",\quad ".join(layer["label"] for layer in layers), "z": _clean(Z),
+                   "zrange": [float(np.percentile(finite, 2)), float(np.percentile(finite, 98))] if finite.size else [0.0, 1.0]}]
+    if kind == "contour":
+        lo, hi = layers[0]["zrange"]
+        extra["levels"] = _round_levels(lo, hi)
+    return {**extra,
         "type": kind,
         "xlabel": sympy.latex(xvar),
         "ylabel": sympy.latex(yvar),

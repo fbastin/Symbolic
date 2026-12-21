@@ -370,6 +370,77 @@
     hit.addEventListener("pointerleave", () => tip.hide());
   }
 
+  /* region of the plane where z > 0 (inequalities), shaded, with its boundary */
+  function regionPlot(container, p) {
+    const layer = p.layers[0], c = color(0);
+    const f = frame(container, { xr: p.xrange, yr: p.yrange, square: true, aria: L("regionPlot") });
+    const img = document.createElement("canvas");
+    img.width = p.nx; img.height = p.ny;
+    const ctx = img.getContext("2d");
+    ctx.fillStyle = c;
+    ctx.globalAlpha = 0.3;
+    for (let j = 0; j < p.ny; j++) {
+      let run = -1;
+      for (let i = 0; i <= p.nx; i++) {
+        const z = i < p.nx ? layer.z[j * p.nx + i] : null;
+        const inside = z !== null && z > 0;
+        if (inside && run < 0) run = i;
+        if (!inside && run >= 0) { ctx.fillRect(run, p.ny - 1 - j, i - run, 1); run = -1; }
+      }
+    }
+    const image = el("image", { x: f.m.l, y: f.m.t, width: f.W, height: f.H, preserveAspectRatio: "none", href: img.toDataURL() });
+    f.body.insertBefore(image, f.body.firstChild);
+    el("path", { d: contourPath(layer, p, f), class: "contour", stroke: c }, f.body);
+    markPoints(f, p);
+    const tip = tooltip(f.box);
+    const hit = el("rect", { x: f.m.l, y: f.m.t, width: f.W, height: f.H, fill: "transparent" }, f.svg);
+    hit.addEventListener("pointermove", (evt) => {
+      const pt = svgPoint(f.svg, evt);
+      const X = f.ix(pt.x), Y = f.iy(pt.y);
+      const i = Math.round((X - p.xrange[0]) / (p.xrange[1] - p.xrange[0]) * (p.nx - 1));
+      const j = Math.round((Y - p.yrange[0]) / (p.yrange[1] - p.yrange[0]) * (p.ny - 1));
+      const z = layer.z[j * p.nx + i];
+      tip.show(`<div>${texHTML(p.xlabel)} = <b>${fmt(X)}</b>, ${texHTML(p.ylabel)} = <b>${fmt(Y)}</b></div>` +
+               `<div>${z !== null && z > 0 ? L("inRegion") : L("outRegion")}</div>`, pt.x, pt.y);
+    });
+    hit.addEventListener("pointerleave", () => tip.hide());
+  }
+
+  /* level curves f = c of one sampled function, coloured from low (light) to high (dark) */
+  function contourPlot(container, p) {
+    const layer = p.layers[0], levels = p.levels || [];
+    const scale = densityScale(layer.zrange);
+    const f = frame(container, { xr: p.xrange, yr: p.yrange, square: true, aria: L("contourPlot") });
+    // the lightest 35 % of the ramp would vanish on the page: lines start darker; the zero level of a signed function is grey
+    const shade = (c) => {
+      if (scale.lo < 0 && scale.hi > 0) {
+        if (Math.abs(c) < 1e-12 * scale.hi) return [128, 128, 128];
+        return scale.rgb(Math.sign(c) * (0.35 + 0.65 * Math.abs(c) / scale.hi) * scale.hi);
+      }
+      return scale.rgb(scale.lo + (0.35 + 0.65 * (c - scale.lo) / (scale.hi - scale.lo || 1)) * (scale.hi - scale.lo));
+    };
+    levels.forEach((c) => {
+      const [r, g, b] = shade(c);
+      const shifted = { z: layer.z.map((v) => (v === null ? null : v - c)), zrange: layer.zrange };
+      el("path", { d: contourPath(shifted, p, f), class: "contour", stroke: `rgb(${r},${g},${b})` }, f.body);
+    });
+    const bar = document.createElement("div");
+    bar.className = "colorbar";
+    bar.innerHTML = `<span>${fmt(scale.lo)}</span><span class="bar" style="background:${scale.gradient}"></span><span>${fmt(scale.hi)}</span>`;
+    container.appendChild(bar);
+    const tip = tooltip(f.box);
+    const hit = el("rect", { x: f.m.l, y: f.m.t, width: f.W, height: f.H, fill: "transparent" }, f.svg);
+    hit.addEventListener("pointermove", (evt) => {
+      const pt = svgPoint(f.svg, evt);
+      const X = f.ix(pt.x), Y = f.iy(pt.y);
+      const i = Math.round((X - p.xrange[0]) / (p.xrange[1] - p.xrange[0]) * (p.nx - 1));
+      const j = Math.round((Y - p.yrange[0]) / (p.yrange[1] - p.yrange[0]) * (p.ny - 1));
+      const z = layer.z[j * p.nx + i];
+      tip.show(`<div>${texHTML(p.xlabel)} = <b>${fmt(X)}</b>, ${texHTML(p.ylabel)} = <b>${fmt(Y)}</b></div><div>f = <b>${z === null ? L("undefined") : fmt(z)}</b></div>`, pt.x, pt.y);
+    });
+    hit.addEventListener("pointerleave", () => tip.hide());
+  }
+
   /* marked points with labels (geometry, intersections) */
   function markPoints(f, p) {
     if (!p.points) return;
@@ -729,6 +800,8 @@
         if (p.type === "points") return pointsPlot(container, p);
         if (p.type === "density") return densityPlot(container, p);
         if (p.type === "implicit") return implicitPlot(container, p);
+        if (p.type === "region") return regionPlot(container, p);
+        if (p.type === "contour") return contourPlot(container, p);
         if (p.type === "curve") return curvePlot(container, p);
         if (p.type === "surface") return surfacePlot(container, p);
         if (p.type === "field") return fieldPlot(container, p);

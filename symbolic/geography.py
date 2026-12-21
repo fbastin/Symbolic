@@ -253,7 +253,7 @@ def _source(res, *kinds, indicator=None):
                              "(scénario de long terme) ; fourchette à 80 %% tirée des erreurs passées des prévisions "
                              "du FMI (projet pib-mondial).", e=edition)))
     if indicator:
-        items.append(_note(T("Indicateur : Our World in Data (CC BY 4.0), d'après %(s)s.", s=indicator["source"])))
+        items.append(_note(T("Indicateur : Our World in Data (CC BY 4.0), d'après %(s)s.", s=pick(re.sub(r"\s*;\s*", " ; ", indicator["source"]), indicator["source"]))))
     if "area" in kinds:
         items.append(_note(T("Superficie des terres, sans les lacs ni les fleuves : FAO, via la Banque mondiale et "
                              "Our World in Data (CC BY 4.0), valeurs de %(y)s.", y=geo.land_areas().get("annee", ""))))
