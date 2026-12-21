@@ -1469,7 +1469,6 @@ class EleventhRoundTests(unittest.TestCase):
         self.assertEqual(texts(pods("P_A(B) sachant P(A ∩ B) = 0,12 et P(A) = 0,4")[1]["Résultat"]), "P(B|A) = 3/10 = 0.3")
         self.assertEqual(texts(pods("P(A|B) avec P(A) = 0.3, P(B|A) = 0.9, P(B|non A) = 0.2")[1]["Résultat"]), "P(A|B) = 27/41 ≈ 0.658537")
         self.assertIn("671/1296", texts(pods("probabilité d'obtenir au moins un 6 en lançant 4 dés")[1]["Probabilité"]))
-        self.assertIn("Convention", pods("X suit une loi normale N(10, 4), P(X < 12)")[1])
         self.assertEqual(texts(pods("nombre de mains de 5 cartes avec exactement 2 as")[1]["Résultat"]), "103776")
         self.assertEqual(texts(answer_pods("number of ways to arrange 6 people around a round table", "en")["Result"]), "120")
         self.assertEqual(texts(pods("nombre de tirages pour que P(au moins un succès) > 0,99 avec p = 0,05")[1]["Résultat"]), "n ≥ 90")
@@ -1569,6 +1568,37 @@ class InductionTests(unittest.TestCase):
         p = answer_pods("show by induction that 7^n - 1 is divisible by 6", "en")
         self.assertIn("there is an integer k", texts(p["Inductive step"]))
         self.assertIn("monotone convergence theorem", texts(answer_pods("u_0 = 2, u_{n+1} = sqrt(u_n + 6), limit", "en")["Limit"]))
+
+
+class NormalConventionTests(unittest.TestCase):
+    """N(a, b): b is the standard deviation (R, SciPy, Excel), with a warning that gives the other reading."""
+
+    WARN = "Avertissement : N(μ, σ) ou N(μ, σ²) ?"
+
+    def test_bare_parameter_is_the_standard_deviation(self):
+        out, p = pods("X suit une loi normale N(10, 4), P(X < 12)")
+        self.assertIn("≈ 0.69146", texts(p["Probabilité"]))
+        self.assertTrue(p[self.WARN].get("warn"))
+        self.assertIn("l'écart type vaut 2 et P(X < 12) ≈ 0.8413", texts(p[self.WARN]))
+        self.assertIn("√15 ≈ 3.873", texts(pods("X ~ N(100, 15), P(X > 130)")[1][self.WARN]))
+        self.assertIn("q ≈ 106.37", texts(pods("quantile à 95 % de N(100, 15)")[1][self.WARN]))
+        en = answer_pods("90th percentile of N(100, 15)", "en")
+        self.assertIn("as in R, SciPy, Excel or Mathematica", texts(en["Warning: N(μ, σ) or N(μ, σ²)?"]))
+        self.assertIn("≈ 0.40129", texts(answer_pods("normal distribution N(50, 16), P(X < 46)", "en")["Probability"]))
+
+    def test_explicit_forms(self):
+        for q in ["X ~ N(50, σ = 4), P(X < 46)", "X ~ N(μ = 50, σ² = 16), P(X < 46)", "X ~ N(50, sigma^2 = 16), P(X < 46)",
+                  "loi normale d'espérance 50 et de variance 16, P(X < 46)"]:
+            out, p = pods(q)
+            self.assertIn("≈ 0.15865", texts(p["Probabilité"]), q)
+            self.assertNotIn(self.WARN, p, q)
+        self.assertNotIn(self.WARN, pods("X ~ N(0, 1), P(X < 1.96)")[1])
+        self.assertNotIn(self.WARN, pods("loi normale de moyenne 100 et d'écart-type 15, P(X > 130)")[1])
+
+    def test_square_is_the_variance(self):
+        out, p = pods("X ~ N(100, 15^2), P(X > 130)")
+        self.assertIn("≈ 0.02275", texts(p["Probabilité"]))
+        self.assertIn("Lu comme l'écart type σ = 225, il donnerait P(X > 130) ≈ 0.447", texts(p[self.WARN]))
 
 
 class HomeworkTests(unittest.TestCase):

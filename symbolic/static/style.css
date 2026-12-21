@@ -15,6 +15,9 @@
   --series-2: #f47230;
   --series-3: #00b894;
   --danger: #c23b3b;
+  --warn: #f2a600;
+  --warn-ink: #8a5a00;
+  --warn-soft: #fdf3dc;
   --shadow: 0 1px 2px rgba(0,0,0,.04), 0 2px 8px rgba(0,0,0,.04);
   --radius: 10px;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -38,6 +41,9 @@
     --series-2: #e76624;
     --series-3: #00a888;
     --danger: #eb6263;
+    --warn: #d99500;
+    --warn-ink: #f2c45c;
+    --warn-soft: #2c2412;
     --shadow: none;
   }
 }
@@ -135,6 +141,10 @@ code { font-family: var(--mono); font-size: .92em; background: var(--surface-2);
 .pod.primary { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
 .pod.primary > header { background: var(--accent-soft); }
 .pod.primary h2 { color: var(--accent-ink); }
+.pod.warn { border-left: 4px solid var(--warn); }
+.pod.warn > header { background: var(--warn-soft); }
+.pod.warn h2 { color: var(--warn-ink); }
+.pod.warn h2::before { content: "⚠\FE0E  "; }
 .pod-actions { display: flex; gap: 4px; }
 .pod-actions button {
   border: 1px solid transparent; background: transparent; color: var(--text-secondary);
@@ -187,7 +197,7 @@ code { font-family: var(--mono); font-size: .92em; background: var(--surface-2);
   background: var(--surface-1); border: 1px solid var(--border); border-left: 4px solid var(--danger);
   border-radius: var(--radius); padding: 14px 18px;
 }
-.message.warn { border-left-color: #f2a600; }
+.message.warn { border-left-color: var(--warn); }
 .message p { margin: 4px 0; }
 .message .hint { color: var(--text-secondary); font-size: 14px; }
 .meta { color: var(--text-secondary); font-size: 12px; text-align: right; margin-top: -4px; }

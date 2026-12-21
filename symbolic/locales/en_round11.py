@@ -1,11 +1,7 @@
 """English for round 11: textbook exercises (lycée and first year), exercise wording, sequences, probability."""
 
 EN = {
-    # normal law convention, integer values of an inequality, variations
-    "Le second paramètre est lu comme l'écart type σ = %(b)s. Si c'est la variance σ² (notation N(μ, σ²)), "
-    "l'écart type vaut %(s)s : écrivez N(%(a)s, %(s)s).":
-        "The second parameter is read as the standard deviation σ = %(b)s. If it is the variance σ² (notation N(μ, σ²)), "
-        "the standard deviation is %(s)s: write N(%(a)s, %(s)s).",
+    # integer values of an inequality, variations
     "Valeurs entières": "Integer values",
     "Plus petit entier : %(k)s": "Smallest integer: %(k)s",
     "Plus grand entier : %(k)s": "Largest integer: %(k)s",

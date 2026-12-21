@@ -132,7 +132,7 @@
   /* ------------------------------------------------------------ pods */
   function podNode(pod) {
     const sec = document.createElement("section");
-    sec.className = "pod" + (pod.primary ? " primary" : "");
+    sec.className = "pod" + (pod.primary ? " primary" : "") + (pod.warn ? " warn" : "");
     const head = document.createElement("header");
     const h = document.createElement("h2");
     h.textContent = pod.title;

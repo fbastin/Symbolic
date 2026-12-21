@@ -266,10 +266,12 @@ class Result:
         self.volatile = False         # depends on today's date: never cached
         self.start = time.monotonic()
 
-    def add(self, title, content, primary=False):
+    def add(self, title, content, primary=False, warn=False):
         if content is None or content == [] or content == {}:
             return None
         pod = {"title": title, "items": [], "primary": primary}
+        if warn:
+            pod["warn"] = True          # shown as a warning (orange border)
         if isinstance(content, dict) and "type" in content:      # a plot
             pod["plot"] = content
         elif isinstance(content, dict) and ("latex" in content or "plain" in content):
@@ -2381,9 +2383,74 @@ def _exact(text):
     return sp.nsimplify(v) if v.is_Float else v
 
 
+_VAR_NAME = r"(?:σ\s*(?:²|\^\s*2|\*\*\s*2)|sigma\s*(?:²|\^\s*2|\*\*\s*2)|variance|var)"
+_SD_NAME = r"(?:σ|sigma|sd|std|[eé]cart[- ]type|standard\s+deviation)"
+_MU_NAME = r"(?:μ|mu|mean|moyenne|esp[eé]rance)"
+
+
+def _normal_scale(text):
+    """Second parameter of N(μ, ·) -> (σ, how): how is "sd" or "var" when it is named (« σ = 4 », « σ² = 16 »),
+    "square" when it is written as a square (« 4² », read as the variance), "" when it is bare (read as σ)."""
+    t = text.strip()
+    m = re.fullmatch(_VAR_NAME + r"\s*(?:=|:)?\s*(.+)", t, re.I)
+    if m:
+        return sp.sqrt(_exact(m.group(1))), "var"
+    m = re.fullmatch(_SD_NAME + r"\s*(?:=|:)?\s*(.+)", t, re.I)
+    if m:
+        return _exact(m.group(1)), "sd"
+    m = re.fullmatch(r"(\d+(?:[.,]\d+)?|\(\s*[^()]+\s*\))\s*(?:²|\^\s*2|\*\*\s*2)", t)
+    if m:
+        return abs(_exact(m.group(1).strip("() "))), "square"
+    return _exact(t), ""
+
+
+def _normal_pair(text):
+    """« (50, 16) », « (μ = 50, σ² = 16) » -> (μ, σ, how, second parameter as written), or None."""
+    inner = re.search(r"\(([^()]*(?:\([^()]*\)[^()]*)*)\)", text or "")
+    parts = split_top(inner.group(1), (",", ";")) if inner else []
+    if len(parts) != 2:
+        return None
+    first, second = (x.strip() for x in parts)
+    if re.match(_VAR_NAME + "|" + _SD_NAME, first, re.I) and not re.match(_MU_NAME, first, re.I):
+        first, second = second, first            # « N(σ = 2, μ = 10) »
+    first = re.sub(r"^" + _MU_NAME + r"\s*(?:=|:)\s*", "", first, flags=re.I)
+    sigma, how = _normal_scale(second)
+    return _exact(first), sigma, how, second
+
+
+def _normal_convention(res, mu_text, sigma, how, second, alternative=None):
+    """Warn that N(μ, b) reads b as the standard deviation (the convention of R, SciPy, Excel, Mathematica), and give
+    the other reading; « 4² » is read as the variance. ``alternative(σ)`` gives the result for another σ, as text."""
+    if how == "square":
+        msg = T("Le second paramètre est écrit comme un carré, %(b)s : il est lu comme la variance σ² (notation N(μ, σ²)), "
+                "donc σ = %(s)s.", b=second, s=txt(sigma))
+        other = sigma ** 2
+        if alternative:
+            msg += " " + T("Lu comme l'écart type σ = %(o)s, il donnerait %(r)s.", o=txt(other), r=alternative(other))
+        res.add(T("Avertissement : N(μ, σ) ou N(μ, σ²) ?"), note(msg), warn=True)
+        return
+    if how or sigma == 1:
+        return
+    other = sp.sqrt(sigma)
+    shown = txt(other) if other.is_Rational else f"√{txt(sigma)} ≈ {num_str(sp.N(other, 12), 4)[0]}"
+    msg = T("Le second paramètre est lu comme l'écart type σ = %(b)s, comme dans R, SciPy, Excel ou Mathematica. "
+            "Beaucoup de manuels écrivent au contraire N(μ, σ²) : si %(b)s est la variance, l'écart type vaut %(s)s",
+            b=second, s=shown)
+    msg += (T(" et %(r)s.", r=alternative(other)) if alternative else ".") + " "
+    msg += T("Pour lever l'ambiguïté, écrivez N(%(a)s, σ = %(b)s) ou N(%(a)s, σ² = %(b)s).", a=mu_text, b=second)
+    res.add(T("Avertissement : N(μ, σ) ou N(μ, σ²) ?"), note(msg), warn=True)
+
+
 def _dist_params(kind, text):
     """Parameters from "(10, 0.5)", "n = 10, p = 0.5", "de paramètres 10 et 0.5", "mean 100 sd 15"…"""
     named = {}
+    if kind == "normal":
+        pair = _normal_pair(text)
+        if pair:
+            return list(pair[:2])
+        for val in re.findall(r"(?<![A-Za-zÀ-ÿ])" + _VAR_NAME + r"\s*(?:=|:|of)?\s*(" + _NUM + ")", text, re.I):
+            named["sigma"] = sp.sqrt(_exact(val))
+        text = re.sub(r"(?<![A-Za-zÀ-ÿ])" + _VAR_NAME + r"\s*(?:=|:|of)?\s*" + _NUM, " ", text, flags=re.I)
     for key, val in re.findall(r"(?<![A-Za-zÀ-ÿ])(n|p|mu|μ|sigma|σ|lambda|λ|a|b|mean|moyenne|sd|std|rate|taux|[eé]cart[- ]type|"
                                r"esp[eé]rance)\s*(?:=|:)?\s*(" + _NUM + ")", text, re.I):
         key = {"μ": "mu", "mean": "mu", "moyenne": "mu", "espérance": "mu", "esperance": "mu", "σ": "sigma",
@@ -2478,7 +2545,7 @@ def handle_probability(q, res):
         m = re.search(r"(?:^|\s)(" + _DIST_WORDS + r")(?=\s|\(|$)((?:\s*(?:\([^()]*\)|de\s+param[eè]tres?|with|"
                       r"avec|parameters?|param[eè]tre|et|and|,|de|du|d['’]|of|sur|on|over|rate|taux|"
                       r"\[\s*" + _NUM + r"\s*[,;]\s*" + _NUM + r"\s*\]|(?:n|p|mu|μ|sigma|σ|lambda|λ|a|b|mean|moyenne|sd|std|"
-                      r"rate|taux|[eé]cart[- ]type|esp[eé]rance)\s*(?:=|:)?\s*" + _NUM + r"|" + _NUM + r"))*)", q, re.I)
+                      r"rate|taux|[eé]cart[- ]type|esp[eé]rance|variance|σ\s*²|sigma\s*²)\s*(?:=|:|of)?\s*" + _NUM + r"|" + _NUM + r"))*)", q, re.I)
         if not m or len(m.group(1)) < 3 or not (re.search(r"\b(?:loi|distribution)\b", q, re.I)
                                                  or re.search(r"(?<![A-Za-z])P\s*\(\s*[A-Z]\b", q)):
             return False
@@ -2492,17 +2559,18 @@ def handle_probability(q, res):
     if event:
         shown += rf",\quad P\left({event[1]}\right)"
     res.interpretation(shown, f"{name} ~ {dist_txt}" + (f", P({ev.group(1).strip()})" if ev else ""))
-    mpos = re.fullmatch(r"\s*\(\s*([^,()=]+?)\s*[,;]\s*([^,()=]+?)\s*\)\s*", ptext or "")
-    if kind == "normal" and mpos:        # N(10, 4): σ = 4 here, but N(μ, σ²) is the usual notation in textbooks
-        try:
-            second = parse_math(mpos.group(2))
-        except ParseError:
-            second = None
-        if second is not None and second.is_positive and second != 1:
-            res.add(T("Convention"), note(T("Le second paramètre est lu comme l'écart type σ = %(b)s. Si c'est la variance σ² "
-                                            "(notation N(μ, σ²)), l'écart type vaut %(s)s : écrivez N(%(a)s, %(s)s).",
-                                            a=mpos.group(1).strip(), b=mpos.group(2).strip(), s=txt(sp.sqrt(second)))))
     import sympy.stats as ss
+    pair = _normal_pair(ptext) if kind == "normal" else None
+    if pair:                # N(10, 4): σ = 4 here, but N(μ, σ²) is the usual notation in textbooks
+        mu_text = re.split(r"[,;]", re.search(r"\(([^()]*)", ptext).group(1))[0].strip()
+        mu_text = re.sub(r"^" + _MU_NAME + r"\s*(?:=|:)\s*", "", mu_text, flags=re.I)
+
+        def alternative(sig):
+            if not event:
+                return None
+            v = ss.P(event[0].xreplace({X: ss.Normal(name, pair[0], sig)}))
+            return f"P({ev.group(1).strip()}) ≈ {num_str(sp.N(v, 12), 4)[0]}"
+        _normal_convention(res, mu_text, pair[1], pair[2], pair[3], alternative if event else None)
     if event:
         def prob():
             v = sp.simplify(ss.P(event[0]))
@@ -12889,13 +12957,18 @@ def handle_probability_extras(q, res):
             raise ParseError(T("L'ordre du quantile doit être strictement entre 0 et 1."))
         g3 = m.group(3) or (m.group(5) if m.lastindex and m.lastindex >= 5 else None)
         g4 = m.group(4) or (m.group(6) if m.lastindex and m.lastindex >= 6 else None)
-        mu = parse_math(g3) if g3 else S.Zero
-        sigma = parse_math(g4) if g4 else S.One
+        mu = parse_math(re.sub(r"^" + _MU_NAME + r"\s*(?:=|:)\s*", "", g3.strip(), flags=re.I)) if g3 else S.Zero
+        sigma, how = _normal_scale(g4) if g4 else (S.One, "sd")
+        if m.group(4) is None:          # « with mean 100 and sd 15 »: named
+            how = "sd"
         z = sp.sqrt(2) * sp.erfinv(2 * p - 1)
         zv = sp.N(z, 12)
         ps = f"{float(p):g}"            # the order as typed (0.95), not 19/20
         res.interpretation(rf"q_{{{ps}}},\quad X \sim \mathcal{{N}}({tex(mu)},\ {tex(sigma)}^2)", f"q({ps}), X ~ N({txt(mu)}, {txt(sigma)}²)")
         val = sp.N(mu + sigma * z, 12)
+        if g4:
+            _normal_convention(res, g3.strip(), sigma, how, g4.strip(),
+                               lambda sig: "q ≈ " + num_str(sp.N(mu + sig * z, 12), 6)[0])
         res.add(T("Quantile"), item(latex=rf"q \approx {num_str(val, 8)[0]}", text=f"≈ {num_str(val, 8)[0]}",
                                     caption=T("P(X ≤ q) = %(p)s", p=ps)), primary=True)
         if mu != 0 or sigma != 1:
@@ -19699,6 +19772,7 @@ _HOMEWORK_RULES = [
     (r"^(?:(?:the\s+)?(?:mean|median|mode|range|standard\s+deviation|variance|sd|iqr)\s*(?:,\s*(?:and\s+)?|\s+and\s+))+(?:the\s+)?(?:mean|median|mode|range|standard\s+deviation|"
      r"variance|sd|iqr)\s+(?:of\s+)?(?:the\s+data\s+(?:set\s+)?)?", "statistics of "),
     (r"(\d+(?:\.\d+)?)(?:st|nd|rd|th)\s+percentile\s+of\s+(?:X\s*~\s*)?N\s*\(", r"\1th percentile of the normal distribution N("),
+    (r"\b(quantile|percentile)\s+of\s+(?:X\s*~\s*)?N\s*\(", r"\1 of the normal distribution N("),
     (r"^(?:the\s+)?(\d+(?:\.\d+)?)(?:st|nd|rd|th)\s+percentile\s+of\s+(?:a|the)\s+normal\s+distribution\s+with\s+(?:a\s+)?mean\s+(?:of\s+)?(-?[\d.]+)\s*,?\s*"
      r"(?:and\s+)?(?:a\s+)?(?:sd|standard\s+deviation|σ)\s+(?:of\s+)?([\d.]+)$", r"\1th percentile of the normal distribution N(\2, \3)"),
     (r"\bnormal\s+distribution\s+with\s+mean\s+([\d.]+)\s+and\s+(?:standard\s+deviation|sd|σ)\s+([\d.]+)", r"normal distribution N(\1, \2)"),

@@ -233,4 +233,16 @@ EN = {
     "%(s)s, simplifié (sin² + cos² = 1)": "%(s)s, simplified (sin² + cos² = 1)",
     "%(s)s, simplifié": "%(s)s, simplified",
     "asymptote verticale": "vertical asymptote",
+    "Avertissement : N(μ, σ) ou N(μ, σ²) ?": "Warning: N(μ, σ) or N(μ, σ²)?",
+    "Le second paramètre est écrit comme un carré, %(b)s : il est lu comme la variance σ² (notation N(μ, σ²)), "
+    "donc σ = %(s)s.": "The second parameter is written as a square, %(b)s: it is read as the variance σ² "
+                       "(notation N(μ, σ²)), so σ = %(s)s.",
+    "Lu comme l'écart type σ = %(o)s, il donnerait %(r)s.": "Read as the standard deviation σ = %(o)s, it would give %(r)s.",
+    "Le second paramètre est lu comme l'écart type σ = %(b)s, comme dans R, SciPy, Excel ou Mathematica. "
+    "Beaucoup de manuels écrivent au contraire N(μ, σ²) : si %(b)s est la variance, l'écart type vaut %(s)s":
+        "The second parameter is read as the standard deviation σ = %(b)s, as in R, SciPy, Excel or Mathematica. "
+        "Many textbooks write N(μ, σ²) instead: if %(b)s is the variance, the standard deviation is %(s)s",
+    " et %(r)s.": " and %(r)s.",
+    "Pour lever l'ambiguïté, écrivez N(%(a)s, σ = %(b)s) ou N(%(a)s, σ² = %(b)s).":
+        "To remove the ambiguity, write N(%(a)s, σ = %(b)s) or N(%(a)s, σ² = %(b)s).",
 }
