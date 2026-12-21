@@ -300,7 +300,7 @@ _ELEMENTARY = (r"arcsin|arccos|arctan|asin|acos|atan|sinh|cosh|tanh|sin|cos|tan|
 _NEXT_FUNCTION = re.compile(rf"\b({_ELEMENTARY})\s+([^\s()+\-*/,;=<>]+)\s+(?=(?:{_ELEMENTARY})\b)")
 
 
-_FUNC_POWER = re.compile(r"\b(sinh|cosh|tanh|sin|cos|tan|cot|sec|csc|ln|log)\s*\^\s*\{?(\d+)\}?\s*")
+_FUNC_POWER = re.compile(r"(?<![A-Za-z_])(sinh|cosh|tanh|sin|cos|tan|cot|sec|csc|ln|log)\s*\^\s*\{?(\d+)\}?\s*")
 
 
 def _function_powers(s: str) -> str:

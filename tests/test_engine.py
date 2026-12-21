@@ -1504,5 +1504,151 @@ class EleventhRoundTests(unittest.TestCase):
         self.assertEqual(texts(pods("prix initial si le prix après une hausse de 20 % est de 60 €")[1]["Résultat"]), "50 €")
 
 
+
+class InductionTests(unittest.TestCase):
+    """Round 12: proofs by induction (sums, divisibility, inequalities in n, recurrent sequences), fixed-point limits."""
+
+    def test_sums(self):
+        p = pods("Montrer par récurrence que pour tout n ≥ 1, 1 + 2 + ... + n = n(n+1)/2")[1]
+        self.assertEqual(texts(p["Résultat"]), "La propriété P(n) est vraie pour tout entier n ≥ 1.")
+        self.assertEqual(texts(p["Initialisation"]), "n = 1 : 1 = 1")
+        self.assertIn("(n + 1)*(n + 2)/2", texts(p["Hérédité"]))
+        self.assertIn("Conclusion", p)
+        p = pods("montrer par récurrence que 1^2 + 2^2 + ... + n^2 = n(n+1)(2n+1)/6")[1]
+        self.assertIn("(n + 1)*(n + 2)*(2*n + 3)/6", texts(p["Hérédité"]))
+        p = pods("montrer par récurrence que 1 + 2 + ... + n = n^2")[1]
+        self.assertIn("fausse", texts(p["Résultat"]))
+        self.assertEqual(texts(p["Contre-exemple"]), "n = 2 : S = 3 ≠ 4")
+
+    def test_divisibility(self):
+        p = pods("Démontrer par récurrence que pour tout entier naturel n, 7^n - 1 est divisible par 6")[1]
+        self.assertEqual(texts(p["Initialisation"]), "n = 0 : 7^0 - 1 = 0 = 6 × 0")
+        self.assertIn("= 7(7^n - 1) + 6", texts(p["Hérédité"]))
+        self.assertIn("6(7*k + 1)", texts(p["Hérédité"]))
+        self.assertIn("(n + 1)^3 - (n + 1)", texts(pods("montrer par récurrence que 3 divise n^3 - n")[1]["Hérédité"]))
+        self.assertIn("vraie", texts(pods("montrer par récurrence que 3^(2n) - 2^n est divisible par 7")[1]["Résultat"]))
+        p = pods("montrer par récurrence que 4^n + 1 est divisible par 3")[1]
+        self.assertIn("n = 0", texts(p["Résultat"]))
+
+    def test_inequalities(self):
+        p = pods("montrer par récurrence que pour tout n ≥ 4, 2^n ≥ n^2")[1]
+        self.assertEqual(texts(p["Résultat"]), "La propriété P(n) est vraie pour tout entier n ≥ 4.")
+        self.assertIn("2·n^2 - (n + 1)^2 = n^2 - 2*n - 1", texts(p["Hérédité"]))
+        self.assertIn("(n + 1)! ≥ 2^n", texts(pods("montrer par récurrence que n! ≥ 2^(n-1) pour tout n ≥ 1")[1]["Hérédité"]))
+        p = pods("montrer par récurrence que 2^n ≥ n^2")[1]
+        self.assertIn("n = 3", texts(p["Résultat"]))
+        self.assertEqual(texts(p["Contre-exemple"]), "n = 3 : 8 < 9")
+
+    def test_sequences(self):
+        p = pods("u_0 = 2, u_{n+1} = sqrt(u_n + 6), montrer par récurrence que 0 ≤ u_n < 3")[1]
+        self.assertEqual(texts(p["Initialisation"]), "u_0 = 2, 0 ≤ 2 < 3")
+        self.assertIn("f(0) ≤ u_(n+1) < f(3)", texts(p["Hérédité"]))
+        p = pods("Soit (u_n) définie par u_0 = 1 et u_{n+1} = 0,5 u_n + 2. Montrer par récurrence que pour tout n, 0 ≤ u_n ≤ u_{n+1} ≤ 4.")[1]
+        self.assertEqual(texts(p["Initialisation"]), "u_0 = 1, u_1 = 5/2, 0 ≤ 1 ≤ 5/2 ≤ 4")
+        self.assertIn("f(0) ≤ u_(n+1) ≤ u_(n+2) ≤ f(4)", texts(p["Hérédité"]))
+        p = pods("montrer par récurrence que u_n = 4 - 3/2^n avec u_0 = 1 et u_{n+1} = 0.5 u_n + 2")[1]
+        self.assertIn("4 - 3/(2^(n + 1))", texts(p["Hérédité"]))
+
+    def test_fixed_point_limit(self):
+        lim = texts(pods("u_0 = 2, u_{n+1} = sqrt(u_n + 6), limite")[1]["Limite"])
+        self.assertIn("2 ≤ u_n ≤ u_(n+1) ≤ 3", lim)
+        self.assertIn("croissante et majorée par 3", lim)
+        self.assertIn("décroissante et minorée par 3", texts(pods("u_0 = 5, u_{n+1} = sqrt(u_n + 6), limite")[1]["Limite"]))
+
+    def test_english(self):
+        p = answer_pods("prove by induction that 2^n >= n + 1 for all n ≥ 0", "en")
+        self.assertEqual(texts(p["Result"]), "P(n) holds for every integer n ≥ 0.")
+        self.assertIn("Base case", p)
+        self.assertIn("Inductive step", p)
+        p = answer_pods("show by induction that 7^n - 1 is divisible by 6", "en")
+        self.assertIn("there is an integer k", texts(p["Inductive step"]))
+        self.assertIn("monotone convergence theorem", texts(answer_pods("u_0 = 2, u_{n+1} = sqrt(u_n + 6), limit", "en")["Limit"]))
+
+
+class HomeworkTests(unittest.TestCase):
+    """Round 12: English homework (US algebra to AP Calculus and Statistics, UK GCSE and A level), identities with proof."""
+
+    def en(self, query):
+        return answer_pods(query, "en")
+
+    def test_identities(self):
+        p = self.en("verify the identity sin(x)^2/(1 - cos(x)) = 1 + cos(x)")
+        self.assertEqual(texts(p["Result"]), "The identity holds wherever both sides are defined.")
+        self.assertEqual(texts(p["Proof"]), "sin(x)^2/(1 - cos(x)) = (1 - cos(x)^2)/(1 - cos(x)) | = ((1 - cos(x))*(cos(x) + 1))/(1 - cos(x)) | = cos(x) + 1")
+        self.assertIn("= 1/(sin(x)*cos(x))", texts(self.en("verify the identity tan(x) + cot(x) = sec(x)csc(x)")["Proof"]))
+        self.assertIn("2*cos(x)^2 - 1", texts(self.en("prove that cos(2x) = 1 - 2sin(x)^2")["Proof"]))
+        self.assertIn("= sin(2*x) + 1", texts(self.en("verify (sin(x) + cos(x))^2 = 1 + sin(2x)")["Proof"]))
+        self.assertIn("The difference is zero", texts(self.en("prove that (1 + sin(x))/cos(x) = cos(x)/(1 - sin(x))")["Proof"]))
+        self.assertEqual(texts(self.en("show that sin(x) + cos(x) = 1")["Counterexample"]), "x = pi/4: sqrt(2) ≠ 1")
+        self.assertEqual(texts(self.en("simplify tan(x) + cot(x) - sec(x)csc(x)")["Simplified form"]), "0")
+        p = pods("montrer que tan(x) + 1/tan(x) = 1/(sin(x)cos(x))")[1]
+        self.assertIn("= (sin(x)^2 + cos(x)^2)/(sin(x)*cos(x))", texts(p["Démonstration"]))
+        self.assertEqual(texts(self.en("find tan(2θ) if tan θ = 3/4")["Result"]), "24/7")
+
+    def test_triangles_and_conics(self):
+        self.assertIn("c = sqrt(39)", texts(self.en("law of cosines a = 5, b = 7, C = 60°")["Triangle"]))
+        p = self.en("solve the triangle a = 7, b = 10, A = 30°")
+        self.assertIn("c = 2*sqrt(6) + 5*sqrt(3)", texts(p["Triangle 1"]))
+        self.assertIn("c = -2*sqrt(6) + 5*sqrt(3)", texts(p["Triangle 2"]))
+        self.assertIn("(-4, 0), (4, 0)", texts(self.en("foci of the ellipse x^2/25 + y^2/9 = 1")["Key features"]))
+        self.assertIn("x^2 = 8*y | V = (0, 0) | F = (0, 2) | y = -2", texts(self.en("focus and directrix of the parabola y = x^2/8")["Key features"]))
+        self.assertIn("(y - 1)^2 = 4 (x + 2)", texts(self.en("focus of the parabola (y - 1)^2 = 4(x + 2)")["Key features"]))
+
+    def test_polar_and_parametric(self):
+        self.assertEqual(texts(self.en("convert (1, sqrt(3)) to polar coordinates")["Polar coordinates"]), "(r, θ) = (2, pi/3)")
+        self.assertEqual(texts(self.en("convert r = 2 sin(theta) to rectangular form")["Standard form"]), "x^2 + y^2 - 2*y = 0")
+        self.assertEqual(texts(self.en("dy/dx for the parametric curve x = t^2, y = t^3")["Derivative"]), "dy/dx = (3*t^2)/(2*t) = 3*t/2")
+        self.assertIn("A = pi", texts(self.en("area inside r = 2cos(theta)")["Area"]))
+        self.assertEqual(texts(pods("coordonnées polaires de (1, sqrt(3))")[1]["Coordonnées polaires"]), "(r, θ) = (2, pi/3)")
+
+    def test_calculus(self):
+        self.assertEqual(texts(self.en("is f(x) = |x| differentiable at 0")["Result"]), "No: the left and right derivatives differ (corner).")
+        self.assertIn("c = 2*sqrt(3)/3", texts(self.en("find c guaranteed by the mean value theorem for x^3 on [0, 2]")["Values of c"]))
+        self.assertEqual(texts(pods("accroissements finis pour x^2 sur [1, 3]")[1]["Valeurs de c"]), "c = 2")
+        self.assertIn("sqrt(4.1) ≈ L(4.1) = 81/40", texts(self.en("use a linear approximation of sqrt(x) at x = 4 to estimate sqrt(4.1)")["Estimate"]))
+        p = self.en("v(t) = 3t^2 - 2t, find the displacement from t = 0 to t = 2")
+        self.assertEqual(texts(p["Displacement"]), "∫ v dt = 4")
+        self.assertEqual(texts(p["Distance traveled"]), "∫ |v| dt = 116/27")
+        self.assertIn("v(t) = s'(t) = 3*t^2 - 12*t + 9", texts(self.en("s(t) = t^3 - 6t^2 + 9t, find the velocity and acceleration")["Velocity"]))
+        self.assertEqual(texts(self.en("d/dx of the integral from 0 to x of sin(t^2) dt")["Result"]), "sin(x^2)")
+        self.assertIn("lim(x→-∞) = +∞", texts(self.en("end behavior of f(x) = -2x^3 + x")["End behavior"]))
+        self.assertEqual(texts(self.en("suvat u = 2, a = 3, t = 4, find s")["Result"]), "s = 32 m")
+
+    def test_series_and_odes(self):
+        self.assertIn("I = [1, 3[", texts(self.en("interval of convergence of sum (x - 2)^n/n")["Interval of convergence"]))
+        self.assertIn("I = [0, 1]", texts(self.en("interval of convergence of sum (2x - 1)^n/n^2")["Interval of convergence"]))
+        self.assertEqual(texts(self.en("sum of the infinite geometric series 8 + 4 + 2 + ...")["Result"]), "16")
+        self.assertEqual(texts(pods("somme de la série géométrique 8 + 4 + 2 + ...")[1]["Résultat"]), "16")
+        self.assertEqual(texts(pods("somme de 1 + 2 + ... + 10")[1]["Résultat"]), "55")
+        self.assertIn("a_n = 5*(4/5)^(n - 1)", texts(self.en("a geometric series has first term 5 and common ratio 0.8, find the sum to infinity")["General term"]))
+        self.assertEqual(texts(self.en("Euler's method for dy/dx = x + y, y(0) = 1, h = 0.1, 3 steps")["Approximate value"]), "y(0.3) ≈ 1.362")
+        self.assertEqual(texts(self.en("logistic growth dP/dt = 0.1P(1 - P/1000), P(0) = 100")["Solution"]), "P(t) = 1000*exp(t/10)/(exp(t/10) + 9)")
+
+    def test_statistics(self):
+        self.assertEqual(texts(self.en("90th percentile of the normal distribution with mean 100 and sd 15")["Quantile"]), "≈ 119.22327")
+        p = self.en("one sample t test with mean 52, hypothesized mean 50, s = 5, n = 25")
+        self.assertEqual(texts(p["Test statistic"]), "t ≈ 2, df = 24")
+        self.assertEqual(texts(p["p-value"]), "p ≈ 0.0569398")
+        p = self.en("hypothesis test binomial B(20, 0.3), X = 10, 5% significance, one tailed")
+        self.assertEqual(texts(p["p-value"]), "P(X ≥ 10) ≈ 0.0479619")
+        self.assertEqual(texts(p["Critical region"]), "X ≥ 10")
+        self.assertIn("z ≈ 2.19089", texts(self.en("two proportion z test 45 out of 100 vs 30 out of 100")["Test statistic"]))
+        self.assertIn("E ≈ 0.0309898", texts(self.en("margin of error for p = 0.5, n = 1000 at 95% confidence")["Margin of error"]))
+        self.assertIn("n = 1068", texts(self.en("sample size for a margin of error of 0.03 at 95% confidence")["Sample size"]))
+        self.assertEqual(texts(self.en("expected value of X with values 0, 1, 2 and probabilities 0.2, 0.5, 0.3")["Expected value"]), "E(X) = 11/10 = 1.1")
+        self.assertIn("Yes", texts(self.en("are A and B independent if P(A) = 0.5, P(B) = 0.4, P(A and B) = 0.2")["Result"]))
+
+    def test_wording(self):
+        self.assertEqual(texts(self.en("x-intercept and y-intercept of 2x + 3y = 6")["Intercepts"]), "(3, 0) | (0, 2)")
+        self.assertEqual(texts(self.en("after a 20% discount a coat costs £64, what was the original price")["Result"]), "80")
+        self.assertIn("2^3 × 3^2 × 5", texts(self.en("write 360 as a product of prime factors")["Prime factorization"]))
+        self.assertIn("4.5 × 10^-4", texts(self.en("write 0.00045 in standard form")["Scientific notation"]))
+        self.assertIn("t = (-u + v)/a", texts(self.en("rearrange v = u + at to make t the subject")["Solutions"]))
+        self.assertIn("Yes: P(2) = 0", texts(self.en("show that (x - 2) is a factor of x^3 - 3x^2 + 4")["Result"]))
+        self.assertIn("y = 3/2 - x/2", texts(self.en("equation of the normal to y = x^2 at (1, 1)")["Normal line"]))
+        self.assertIn("x = 30°", texts(self.en("solve 2 sin x = 1 for 0 ≤ x ≤ 360°")["Solutions"]))
+        self.assertIn("x = 4*pi/3", texts(self.en("solve 2cos^2(x) - cos(x) - 1 = 0 for 0 ≤ x < 2π")["Solutions in the interval"]))
+
+
 if __name__ == "__main__":
     unittest.main()
