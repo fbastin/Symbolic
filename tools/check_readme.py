@@ -4,8 +4,9 @@
     python3 tools/check_readme.py README.en.md    # one file
 
 An example fails when the engine gives an error, no result, a computation cut short, no steps although the
-query asks for them, or text in the other language (the leak detectors of tests/test_i18n.py). Spans with
-« … » are placeholders and are skipped. Exit status 1 when an example fails.
+query asks for them, or text in the other language (the leak detectors of tests/test_i18n.py). An example cut
+short is tried again alone before it counts: on a busy or slow machine (GitHub's), the parallel runs slow each other
+down. Spans with « … » are placeholders and are skipped. Exit status 1 when an example fails.
 """
 
 import multiprocessing
@@ -73,7 +74,13 @@ def main(paths):
     queries = [e for p in paths for e in examples(p)]
     print(f"{len(queries)} examples in {', '.join(p.name for p in paths)}")
     with multiprocessing.get_context("fork").Pool(min(6, os.cpu_count() or 1)) as pool:
-        found = [line for lines in pool.imap(check, queries, chunksize=2) for line in lines]
+        results = list(pool.imap(check, queries, chunksize=2))
+    again = [i for i, lines in enumerate(results) if any(": cut short (" in line for line in lines)]
+    if again:
+        print(f"{len(again)} example(s) cut short, tried again alone")
+        for i in again:
+            results[i] = check(queries[i])
+    found = [line for lines in results for line in lines]
     for line in found:
         print("✗", line)
     print(f"{len(found)} problem(s)")
