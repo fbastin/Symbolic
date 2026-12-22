@@ -1,0 +1,922 @@
+"""Physics: temperatures, units and constants, photons, everyday physics formulas."""
+
+from __future__ import annotations
+
+import re
+
+import sympy as sp
+
+from ..i18n import T, pick
+from ..parsing import ParseError, strip_accents
+from ..units import (split_conversion, convert_temperature, find_constant, related_conversions, try_unit_conversion,
+                     unit_label, unit_text)
+from .common import colon, item, note, _num_after, num_str, _sci, sci, _sym_text, tex
+
+
+# ================================================================== handlers
+
+def handle_temperature(q, res):
+    r = convert_temperature(q)
+    if not r:
+        return False
+    value, src, dst, results = r
+    sym = {"C": r"^\circ\mathrm{C}", "F": r"^\circ\mathrm{F}", "K": r"\,\mathrm{K}"}
+    txts = {"C": "°C", "F": "°F", "K": "K"}
+    vs = tex(value) if value.is_Integer else num_str(value, 8)[0]          # 98.6 °F, not 493/5 °F
+    res.interpretation(rf"{vs}{sym[src]} \;\to\; {sym[dst].lstrip('^').lstrip(chr(92)+',')}",
+                       f"{vs} {txts[src]} → {txts[dst]}")
+
+    def fmt(kind):
+        s, exact = num_str(results[kind], 8)
+        rel = "" if exact else r"\approx "
+        return item(latex=f"{rel}{s}{sym[kind]}", text=f"{'' if exact else '≈ '}{s} {txts[kind]}")
+
+    res.add(T("Résultat"), [fmt(dst)], primary=True)
+    res.add(T("Autres unités"), [fmt(k) for k in "CFK" if k not in (src, dst)])
+    return True
+
+
+def handle_constant(q, res):
+    c = find_constant(q)
+    if not c:
+        return False
+    name, quantity, symbol, si = c
+    value = sp.physics.units.convert_to(quantity, si)
+    res.interpretation(rf"\text{{{name}}}\;({symbol})", name)
+    ratio = sp.simplify(value / si)
+    sl, st = sci(ratio, 12)
+    res.add(T("Valeur"), item(latex=f"{symbol} = {sl}\\;{unit_label(si)}", text=f"{_sym_text(symbol)} = {st} {unit_text(si)}"),
+            primary=True)
+    conv = sp.physics.units.convert_to(
+        quantity, [sp.physics.units.meter, sp.physics.units.kg, sp.physics.units.second, sp.physics.units.ampere,
+                   sp.physics.units.kelvin, sp.physics.units.mol])
+    coeff, base = conv.as_independent(*conv.atoms(sp.physics.units.Quantity), as_Add=False)   # π stays in the number
+    if sp.srepr(base) != sp.srepr(si):
+        bl, bt = sci(coeff, 12)
+        res.add(T("Unités SI de base"), item(latex=f"{bl}\\;{unit_label(base)}", text=f"{bt} {unit_text(base)}"))
+    return True
+
+
+def handle_units(q, res):
+    try:
+        r = try_unit_conversion(q)
+    except ParseError:
+        raise
+    except Exception:
+        return False
+    if not r:
+        return False
+    source, target, ratio = r
+    tl, tt = unit_label(target), unit_text(target)
+    raw = split_conversion(q)
+    coeff = source.as_coeff_Mul()[0]
+    if raw and (coeff == 1 or str(coeff) not in raw[0]):        # 1 cal = 523/125 J, 1 To = 10^12 o: as written
+        # 1 cal -> J would read "523/125 J"; 2.5 jours -> "2.50000 j": show the quantity as written
+        res.interpretation(rf"\text{{{raw[0]}}} \;\to\; {tl}", f"{raw[0]} → {tt}")
+    else:
+        res.interpretation(rf"{unit_label(source)} \;\to\; {tl}", f"{unit_text(source)} → {tt}")
+    s, exact = num_str(ratio, 10)
+    items = [item(latex=f"{'' if exact else chr(92) + 'approx '}{s}\\;{tl}", text=f"{'' if exact else '≈ '}{s} {tt}")]
+    if ratio.is_Rational and ratio.q != 1 and ratio.q < 10**6:
+        items.append(item(latex=f"{tex(ratio)}\\;{tl}", text=f"{ratio} {tt}", caption=T("Valeur exacte")))
+    res.add(T("Résultat"), items, primary=True)
+
+    def others():
+        excluded = [target, source.as_coeff_Mul()[1]]
+        amount = re.match(r"\s*(\d+(?:\.\d+)?)\s*[^\d\s.]", raw[0]) if raw else None
+        if amount and float(amount.group(1)) != 0:                 # 1 acre: not "1 acres" again
+            excluded.append(source / sp.Rational(amount.group(1)))
+        out, si = related_conversions(source, exclude=tuple(excluded))
+        rows = [item(latex=f"{sci(r, 8)[0]}\\;{unit_label(unit)}", text=f"{sci(r, 8)[1]} {unit_text(unit)}")
+                for r, unit in out]
+        coeff, units_part = si.as_coeff_Mul()
+        rows.append(item(latex=f"{sci(coeff, 8)[0]}\\;{unit_label(units_part)}",
+                         text=f"{sci(coeff, 8)[1]} {unit_text(units_part)}", caption=T("Unités SI de base")))
+        seen, unique = {items[0]["text"].lstrip("≈ ")}, []
+        for row in rows:                                           # 1000 kg listed, then again as SI base units
+            if row["text"] not in seen:
+                seen.add(row["text"])
+                unique.append(row)
+        return unique
+
+    res.pod(T("Autres conversions"), others)
+    return True
+
+
+# ================================================================== photons
+
+_PHOTON = re.compile(
+    r"^(?:(?:l['’]\s*)?[eé]nergie\s+(?:d['’]\s*un|du|of\s+an?|of\s+the)\s+photon|photon\s+energy|energy\s+of\s+(?:an?|the)\s+photon|"
+    r"photon)\s*(?:de|of|at|à|a|with|avec|d['’]\s*une?|for)?\s*(?:(?:la\s+|une\s+|a\s+)?(?:longueur\s+d['’]\s*onde|wavelength|"
+    r"fr[eé]quence|frequency)\s*)?(?:de|of|=|:)?\s*(?P<v>.+?)\s*\??$", re.I)
+_PHOTON_EN = re.compile(r"^(?:the\s+)?(?P<ask>energy|frequency|wavelength)\s+of\s+(?:an?\s+)?(?P<v>\d.+?)\s+(?:photon|light|radiation)\s*\??$", re.I)
+_PHOTON_ASK = re.compile(
+    r"^(?:la\s+|l'\s*|the\s+)?(?P<ask>fr[eé]quence|longueur\s+d'\s*onde|[eé]nergie|frequency|wavelength|energy)\s+"
+    r"(?:d'\s*une?|du|de\s+la|of\s+(?:an?|the)?)\s*(?:lumi[eè]re|photon|rayonnement|onde|light|radiation|wave)\s+"
+    r"(?:de|of|at|à|with|avec)?\s*(?:(?:longueur\s+d'\s*onde|wavelength|fr[eé]quence|frequency|[eé]nergie|energy)\s*)?(?:de|of|=|:)?\s*"
+    r"(?P<v>\d.+?)\s*\??$", re.I)
+_BANDS = [(1e-11, lambda: T("rayons gamma")), (1e-8, lambda: T("rayons X")), (3.8e-7, lambda: T("ultraviolet")),
+          (4.5e-7, lambda: T("lumière visible (violet)")), (4.95e-7, lambda: T("lumière visible (bleu)")),
+          (5.7e-7, lambda: T("lumière visible (vert)")), (5.9e-7, lambda: T("lumière visible (jaune)")),
+          (6.2e-7, lambda: T("lumière visible (orange)")), (7.5e-7, lambda: T("lumière visible (rouge)")),
+          (1e-3, lambda: T("infrarouge")), (1.0, lambda: T("micro-ondes")), (float("inf"), lambda: T("ondes radio"))]
+
+
+def handle_photon(q, res):
+    m = _PHOTON_ASK.match(q.strip()) or _PHOTON.match(q.strip()) or _PHOTON_EN.match(q.strip())
+    if not m:
+        return False
+    ask = strip_accents((m.groupdict().get("ask") or "energie").lower())
+    ask = "f" if ask.startswith("fr") else "l" if ask.startswith(("longueur", "wave")) else "E"
+    import sympy.physics.units as u
+    from ..units import parse_quantity
+    try:
+        qty = parse_quantity(m.group("v"))
+    except ParseError:
+        return False
+    h, c, eV = u.planck, u.speed_of_light, u.electronvolt
+
+    def pure(expr, unit):
+        v = sp.simplify(u.convert_to(expr, unit) / unit)
+        return v if not v.atoms(u.Quantity) else None
+
+    lam = pure(qty, u.meter)
+    if lam is None:
+        f = pure(qty, u.hertz)
+        if f is not None:
+            lam = pure(c / (f * u.hertz), u.meter)
+        else:
+            e = pure(qty, u.joule)
+            if e is None:
+                return False
+            lam = pure(h * c / (e * u.joule), u.meter)
+    if lam is None or not lam.is_positive:
+        raise ParseError(T("Donnez une longueur d'onde, une fréquence ou une énergie positive."))
+    lam_m = float(lam)
+    E_J = float(pure(h * c / (lam * u.meter), u.joule))
+    E_eV = float(pure(h * c / (lam * u.meter), eV))
+    f_Hz = float(pure(c / (lam * u.meter), u.hertz))
+    res.interpretation(rf"\text{{{T('photon')} ({m.group('v')})}}", f"{T('photon')} ({m.group('v')})")
+    el, et = sci(E_J, 6)
+    vl, vt = sci(E_eV, 6)
+    energy = [item(latex=rf"E = \frac{{hc}}{{\lambda}} = {el}\;\text{{J}}", text=f"E = hc/λ = {et} J"),
+              item(latex=rf"E = {vl}\;\text{{eV}}", text=f"E = {vt} eV")]
+    ll, lt = sci(lam_m * 1e9, 6)
+    fl, ft = sci(f_Hz, 6)
+    lam_item = item(latex=rf"\lambda = {ll}\;\text{{nm}}", text=f"λ = {lt} nm")
+    f_item = item(latex=rf"f = \frac{{c}}{{\lambda}} = {fl}\;\text{{Hz}}", text=f"f = c/λ = {ft} Hz")
+    if ask == "f":
+        res.add(T("Fréquence"), f_item, primary=True)
+        res.add(T("Longueur d'onde"), lam_item)
+        res.add(T("Énergie du photon"), energy)
+    elif ask == "l":
+        res.add(T("Longueur d'onde"), [lam_item, item(latex=rf"\lambda = \frac{{hc}}{{E}}", text="λ = hc/E")], primary=True)
+        res.add(T("Fréquence"), f_item)
+        res.add(T("Énergie du photon"), energy)
+    else:
+        res.add(T("Énergie"), energy, primary=True)
+        res.add(T("Onde associée"), [lam_item, f_item])
+    band = next(name for limit, name in _BANDS if lam_m < limit)
+    res.add(T("Domaine"), note(band()))
+    return True
+
+
+# ================================================================== everyday physics
+
+_G0 = sp.Rational("9.80665")
+_GRAVITY = {"lune": sp.Rational("1.62"), "moon": sp.Rational("1.62"), "mars": sp.Rational("3.71"),
+            "jupiter": sp.Rational("24.79"), "venus": sp.Rational("8.87"), "vénus": sp.Rational("8.87"),
+            "mercure": sp.Rational("3.7"), "mercury": sp.Rational("3.7"), "soleil": sp.Rational(274), "sun": sp.Rational(274)}
+_PHYS_UNITS = {
+    "kg": ("m", 1), "g": ("m", sp.Rational(1, 1000)), "mg": ("m", sp.Rational(1, 10**6)), "t": ("m", 1000),
+    "tonnes": ("m", 1000), "tonne": ("m", 1000),
+    "m": ("l", 1), "cm": ("l", sp.Rational(1, 100)), "mm": ("l", sp.Rational(1, 1000)), "km": ("l", 1000),
+    "mètres": ("l", 1), "metres": ("l", 1), "meters": ("l", 1), "mètre": ("l", 1), "meter": ("l", 1),
+    "s": ("t", 1), "ms": ("t", sp.Rational(1, 1000)), "min": ("t", 60), "h": ("t", 3600), "secondes": ("t", 1),
+    "seconds": ("t", 1), "heures": ("t", 3600), "hours": ("t", 3600), "minutes": ("t", 60),
+    "m/s": ("v", 1), "km/h": ("v", sp.Rational(5, 18)), "km/s": ("v", 1000), "mph": ("v", sp.Rational("0.44704")),
+    "m/s^2": ("a", 1), "m/s²": ("a", 1), "m/s2": ("a", 1),
+    "v": ("U", 1), "kv": ("U", 1000), "mv": ("U", sp.Rational(1, 1000)), "volts": ("U", 1), "volt": ("U", 1),
+    "a": ("I", 1), "ma": ("I", sp.Rational(1, 1000)), "ampères": ("I", 1), "amperes": ("I", 1), "amps": ("I", 1),
+    "ω": ("R", 1), "ohm": ("R", 1), "ohms": ("R", 1), "kω": ("R", 1000), "kohm": ("R", 1000), "kohms": ("R", 1000),
+    "w": ("P", 1), "kw": ("P", 1000), "watts": ("P", 1),
+    "j": ("E", 1), "kj": ("E", 1000), "kwh": ("E", 3600000),
+    "n": ("F", 1),
+}
+_PHYS_TOKEN = re.compile(r"(?<![A-Za-z0-9.])(\d+(?:[.,]\d+)?(?:\s*(?:[eE]|[×x*]\s*10\^)\s*-?\d+)?)\s*"
+                         r"(m\s*/\s*s(?:\^?2|²)|km\s*/\s*h|km\s*/\s*s|kwh|kw|kv|kohms?|kω|mph|kg|mg|ms|ma|mv|min|"
+                         r"tonnes?|m[eè]tres?|meters?|secondes|seconds|heures|hours|minutes|volts?|amp[eè]res|amps|ohms?|watts|"
+                         r"cm|mm|km|kj|m\s*/\s*s|g|t|m|s|h|v|a|ω|w|j|n)(?![A-Za-zÀ-ÿ/²^])", re.I)
+
+
+def _phys_interp(res, label, raw, pairs, extra=None):
+    """« énergie cinétique : m = 2 kg, v = 3 m/s », with the quantities as typed."""
+    shown = [(sym, raw[kind][0]) for sym, kind in pairs if raw.get(kind)]
+    lat = r",\; ".join(rf"{sym} = \text{{{v}}}" for sym, v in shown)
+    res.interpretation(rf"\text{{{label}}}\colon\; {lat}" + (rf"\ (\text{{{extra}}})" if extra else ""),
+                       label + pick(" : ", ": ") + ", ".join(f"{sym} = {v}" for sym, v in shown) + (f" ({extra})" if extra else ""))
+
+
+def _phys_values(text):
+    """« 2 kg à 3 m/s » -> ({'m': [2], 'v': [3]} in SI units (exact), {'m': ['2 kg'], 'v': ['3 m/s']})."""
+    out, raw = {}, {}
+    for m in _PHYS_TOKEN.finditer(text):
+        num = m.group(1).replace(",", ".").replace(" ", "")
+        num = re.sub(r"(?:[×x*]10\^|[eE])(-?\d+)$", r"e\1", num)
+        unit = re.sub(r"\s+", "", m.group(2).lower()).replace("mètre", "metre")
+        unit = {"metre": "m", "metres": "m"}.get(unit, unit)
+        if unit not in _PHYS_UNITS:
+            continue
+        kind, factor = _PHYS_UNITS[unit]
+        out.setdefault(kind, []).append(sp.Rational(num) * factor)
+        raw.setdefault(kind, []).append(re.sub(r"\s+", " ", m.group(0).strip()))
+    return out, raw
+
+
+def _phys_pods(res, title, formula_tex, formula_txt, numeric_tex, value, unit_tex, unit_txt, extra=()):
+    lt, tt, exact = _sci(value)
+    rel = "=" if exact else r"\approx"
+    res.add(T("Formule"), item(latex=formula_tex, text=formula_txt))
+    res.add(title, item(latex=rf"{numeric_tex} {rel} {lt}\;{unit_tex}", text=f"{tt} {unit_txt}" if exact else f"≈ {tt} {unit_txt}"),
+            primary=True)
+    if extra:
+        res.add(T("Autres valeurs"), list(extra))
+
+
+def _q(v, unit_tex, unit_txt, caption=None):
+    lt, tt, exact = _sci(v)
+    sep = "" if unit_txt == "°" else " "
+    return item(latex=("" if exact else r"\approx ") + ((lt + ("" if unit_txt == "°" else r"\;") + unit_tex) if unit_tex else lt),
+                text=("" if exact else "≈ ") + (f"{tt}{sep}{unit_txt}" if unit_txt else tt), caption=caption)
+
+
+def _one(vals, kind, label):
+    if kind not in vals:
+        raise ParseError(T("Il manque une donnée : %(p)s.", p=label))
+    return vals[kind][0]
+
+
+def handle_physics(q, res):
+    low = q.lower().replace("’", "'")
+    if re.fullmatch(r"(?:le\s+|the\s+)?(?:z[eé]ro\s+absolu|absolute\s+zero)\s*\??", low):
+        res.interpretation(T(r"\text{zéro absolu}"), T("zéro absolu"))
+        res.add(T("Valeur"), [item(latex=r"0\;\mathrm{K}", text="0 K"),
+                              item(latex=r"-273{,}15\;^\circ\mathrm{C}" if pick("fr", "en") == "fr" else r"-273.15\;^\circ\mathrm{C}",
+                                   text=pick("−273,15 °C", "−273.15 °C")),
+                              item(latex=r"-459{,}67\;^\circ\mathrm{F}" if pick("fr", "en") == "fr" else r"-459.67\;^\circ\mathrm{F}",
+                                   text=pick("−459,67 °F", "−459.67 °F"))], primary=True)
+        res.add(T("Définition"), note(T("Température la plus basse possible : l'agitation thermique y est minimale.")))
+        return True
+    vals, raw = _phys_values(q)
+    g, where = _G0, None
+    mg = re.search(r"\b(?:sur|on)\s+(?:la\s+|the\s+)?(lune|moon|mars|jupiter|v[eé]nus|mercure|mercury|soleil|sun)\b", low)
+    if mg:
+        where = mg.group(1)
+        g = _GRAVITY.get(where, _G0)
+    g_tex = tex(g)
+    # kinetic energy
+    if re.search(r"[eé]nergie\s+cin[eé]tique|kinetic\s+energy", low):
+        m, v = _one(vals, "m", T("masse")), _one(vals, "v", T("vitesse"))
+        E = m * v ** 2 / 2
+        _phys_interp(res, T("énergie cinétique"), raw, [('m', 'm'), ('v', 'v')])
+        _phys_pods(res, T("Énergie cinétique"), r"E_c = \tfrac{1}{2}\, m\, v^2", "Ec = ½ m v²",
+                   rf"E_c = \tfrac{{1}}{{2}} \times {_sci(m)[0]} \times {_sci(v)[0]}^2", E, r"\mathrm{J}", "J",
+                   [_q(E / 1000, r"\mathrm{kJ}", "kJ"), _q(E / 3600, r"\mathrm{Wh}", "Wh")])
+        return True
+    if re.search(r"[eé]nergie\s+potentielle|potential\s+energy", low):
+        m, h = _one(vals, "m", T("masse")), _one(vals, "l", T("hauteur"))
+        E = m * g * h
+        _phys_interp(res, T("énergie potentielle"), raw, [('m', 'm'), ('h', 'l')])
+        _phys_pods(res, T("Énergie potentielle"), r"E_p = m\, g\, h", "Ep = m g h",
+                   rf"E_p = {_sci(m)[0]} \times {g_tex} \times {_sci(h)[0]}", E, r"\mathrm{J}", "J",
+                   [note(T("g = %(g)s m/s²", g=_sci(g)[1]))])
+        return True
+    if re.search(r"\b(?:poids|weight)\b", low) and "m" in vals:
+        m = vals["m"][0]
+        P = m * g
+        place = {"lune": T("sur la Lune"), "moon": T("sur la Lune"), "mars": T("sur Mars"), "jupiter": T("sur Jupiter")}.get(
+            where, T("sur Terre"))
+        _phys_interp(res, T("poids"), raw, [("m", "m")], place)
+        _phys_pods(res, T("Poids"), r"P = m\, g", "P = m g", rf"P = {_sci(m)[0]} \times {g_tex}", P, r"\mathrm{N}", "N",
+                   [note(T("g = %(g)s m/s² %(p)s", g=_sci(g)[1], p=place)),
+                    _q(P / _G0, r"\mathrm{kgf}", "kgf", caption=T("équivalent en kilogrammes-force"))])
+        return True
+    if re.search(r"pendule|pendulum", low):
+        L = _one(vals, "l", T("longueur"))
+        Tp = 2 * sp.pi * sp.sqrt(L / g)
+        _phys_interp(res, T("pendule simple"), raw, [('L', 'l')])
+        _phys_pods(res, T("Période"), r"T = 2\pi \sqrt{\frac{L}{g}}", "T = 2π √(L/g)",
+                   rf"T = 2\pi\sqrt{{\frac{{{_sci(L)[0]}}}{{{g_tex}}}}}", sp.N(Tp, 15), r"\mathrm{s}", "s",
+                   [_q(sp.N(1 / Tp, 15), r"\mathrm{Hz}", "Hz", caption=T("fréquence")),
+                    note(T("Petites oscillations, g = %(g)s m/s².", g=_sci(g)[1]))])
+        return True
+    if re.search(r"chute\s+libre|free\s+fall|tomb(?:er|e)\s+(?:de|d'une\s+hauteur\s+de)|(?:falls?|drop(?:ped)?)\s+from|"
+                 r"time\s+to\s+(?:fall|drop)|how\s+long\s+(?:does\s+it\s+take\s+)?(?:for\s+\w+\s+)?to\s+fall|fall(?:ing)?\s+time|"
+                 r"(?:temps|dur[eé]e)\s+de\s+(?:la\s+)?chute", low):
+        if "l" in vals:
+            h = vals["l"][0]
+            t = sp.sqrt(2 * h / g)
+            v = sp.sqrt(2 * g * h)
+            _phys_interp(res, T("chute libre"), raw, [('h', 'l')])
+            _phys_pods(res, T("Durée de la chute"), r"t = \sqrt{\frac{2h}{g}}", "t = √(2h/g)",
+                       rf"t = \sqrt{{\frac{{2 \times {_sci(h)[0]}}}{{{g_tex}}}}}", sp.N(t, 15), r"\mathrm{s}", "s",
+                       [_q(sp.N(v, 15), r"\mathrm{m/s}", "m/s", caption=T("vitesse à l'arrivée")),
+                        _q(sp.N(v * sp.Rational(18, 5), 15), r"\mathrm{km/h}", "km/h", caption=T("vitesse à l'arrivée")),
+                        note(T("Sans frottement de l'air, g = %(g)s m/s².", g=_sci(g)[1]))])
+            return True
+        t = _one(vals, "t", T("durée"))
+        h = g * t ** 2 / 2
+        _phys_interp(res, T("chute libre"), raw, [('t', 't')])
+        _phys_pods(res, T("Hauteur de chute"), r"h = \tfrac{1}{2}\, g\, t^2", "h = ½ g t²",
+                   rf"h = \tfrac{{1}}{{2}} \times {g_tex} \times {_sci(t)[0]}^2", h, r"\mathrm{m}", "m",
+                   [_q(g * t, r"\mathrm{m/s}", "m/s", caption=T("vitesse atteinte"))])
+        return True
+    if re.search(r"loi\s+d'ohm|ohm'?s\s+law", low) or (
+            re.search(r"\b(?:r[eé]sistance|tension|intensit[eé]|courant|current|voltage|resistance)\b", low)
+            and len({"U", "R", "I"} & set(vals)) == 2):
+        known = {k: vals[k][0] for k in ("U", "R", "I") if k in vals}
+        if len(known) != 2:
+            raise ParseError(T("Donnez deux grandeurs parmi U (V), R (Ω) et I (A)."))
+        U, R, I = known.get("U"), known.get("R"), known.get("I")
+        _phys_interp(res, T("loi d'Ohm"), raw, [(k, k) for k in ("U", "R", "I") if k in known])
+        if U is None:
+            U = R * I
+            _phys_pods(res, T("Tension"), r"U = R\, I", "U = R I", rf"U = {_sci(R)[0]} \times {_sci(I)[0]}", U, r"\mathrm{V}", "V")
+        elif R is None:
+            if I == 0:
+                raise ParseError(T("Le courant ne peut pas être nul."))
+            R = U / I
+            _phys_pods(res, T("Résistance"), r"R = \frac{U}{I}", "R = U / I", rf"R = \frac{{{_sci(U)[0]}}}{{{_sci(I)[0]}}}", R,
+                       r"\Omega", "Ω")
+        else:
+            if R == 0:
+                raise ParseError(T("La résistance ne peut pas être nulle."))
+            I = U / R
+            _phys_pods(res, T("Intensité"), r"I = \frac{U}{R}", "I = U / R", rf"I = \frac{{{_sci(U)[0]}}}{{{_sci(R)[0]}}}", I,
+                       r"\mathrm{A}", "A")
+        res.add(T("Puissance dissipée"), _q(U * I, r"\mathrm{W}", "W", caption="P = U I"))
+        return True
+    if re.search(r"\be\s*=\s*m\s*c\s*(?:\^\s*2|²|2)|\bmc\s*(?:\^\s*2|²|2)\b|mass[- ]energy|[eé]quivalence\s+masse", low):
+        m = _one(vals, "m", T("masse"))
+        c = sp.Integer(299792458)
+        E = m * c ** 2
+        _phys_interp(res, T("équivalence masse-énergie"), raw, [('m', 'm')])
+        _phys_pods(res, T("Énergie"), r"E = m\, c^2", "E = m c²", rf"E = {_sci(m)[0]} \times (299\,792\,458)^2", E,
+                   r"\mathrm{J}", "J", [_q(E / 3600000, r"\mathrm{kWh}", "kWh"),
+                                        _q(E / sp.Rational("4.184e12"), r"\text{kt TNT}", "kt TNT",
+                                           caption=T("équivalent en kilotonnes de TNT"))])
+        return True
+    if re.search(r"\bforce\b|newton'?s\s+second\s+law|deuxi[eè]me\s+loi\s+de\s+newton|principe\s+fondamental", low) and "m" in vals \
+            and "a" in vals:
+        m, a = vals["m"][0], vals["a"][0]
+        _phys_interp(res, T("force"), raw, [('m', 'm'), ('a', 'a')])
+        _phys_pods(res, T("Force"), r"F = m\, a", "F = m a", rf"F = {_sci(m)[0]} \times {_sci(a)[0]}", m * a, r"\mathrm{N}", "N")
+        return True
+    # distance, speed, time
+    if re.search(r"(?:temps|dur[eé]e)\s+(?:n[eé]cessaire\s+)?(?:pour|de)\s+parcourir|time\s+(?:to|needed\s+to)\s+(?:travel|drive|cover|go)|"
+                 r"how\s+long\s+(?:to|does\s+it\s+take\s+to)\s+(?:travel|drive|cover|go)", low):
+        d, v = _one(vals, "l", T("distance")), _one(vals, "v", T("vitesse"))
+        if v == 0:
+            raise ParseError(T("La vitesse ne peut pas être nulle."))
+        t = d / v
+        _phys_interp(res, T("durée"), raw, [('d', 'l'), ('v', 'v')])
+        total = int(round(float(t)))
+        hms = f"{total // 3600} h {total % 3600 // 60:02d} min {total % 60:02d} s"
+        res.add(T("Formule"), item(latex=r"t = \frac{d}{v}", text="t = d / v"))
+        res.add(T("Durée"), [item(latex=rf"\text{{{hms}}}", text=hms), _q(t / 3600, r"\mathrm{h}", "h"), _q(t, r"\mathrm{s}", "s")],
+                primary=True)
+        return True
+    if re.search(r"vitesse\s+moyenne|average\s+speed|mean\s+speed", low):
+        d, t = _one(vals, "l", T("distance")), _one(vals, "t", T("durée"))
+        if t == 0:
+            raise ParseError(T("La durée ne peut pas être nulle."))
+        v = d / t
+        _phys_interp(res, T("vitesse moyenne"), raw, [('d', 'l'), ('t', 't')])
+        _phys_pods(res, T("Vitesse moyenne"), r"v = \frac{d}{t}", "v = d / t", rf"v = \frac{{{_sci(d)[0]}}}{{{_sci(t)[0]}}}", v,
+                   r"\mathrm{m/s}", "m/s", [_q(v * sp.Rational(18, 5), r"\mathrm{km/h}", "km/h"),
+                                           _q(v / sp.Rational("0.44704"), r"\mathrm{mph}", "mph")])
+        return True
+    if re.search(r"distance\s+(?:parcourue|travell?ed|covered)", low):
+        v, t = _one(vals, "v", T("vitesse")), _one(vals, "t", T("durée"))
+        d = v * t
+        _phys_interp(res, T("distance"), raw, [('v', 'v'), ('t', 't')])
+        if d >= 1000:
+            _phys_pods(res, T("Distance"), r"d = v\, t", "d = v t", rf"d = {_sci(v)[0]}\,\mathrm{{m/s}} \times {_sci(t)[0]}\,\mathrm{{s}}",
+                       d / 1000, r"\mathrm{km}", "km", [_q(d, r"\mathrm{m}", "m")])
+        else:
+            _phys_pods(res, T("Distance"), r"d = v\, t", "d = v t", rf"d = {_sci(v)[0]} \times {_sci(t)[0]}", d, r"\mathrm{m}", "m")
+        return True
+    return False
+
+
+# ================================================================== more physics formulas
+
+_PV_UNITS = dict(_PHYS_UNITS)
+_PV_UNITS.update({
+    "tonne": ("m", 1000), "tonnes": ("m", 1000), "nm": ("l", sp.Rational(1, 10**9)), "µm": ("l", sp.Rational(1, 10**6)),
+    "μm": ("l", sp.Rational(1, 10**6)), "um": ("l", sp.Rational(1, 10**6)), "mètres": ("l", 1), "mètre": ("l", 1),
+    "ans": ("t", 31557600), "an": ("t", 31557600), "années": ("t", 31557600), "année": ("t", 31557600),
+    "years": ("t", 31557600), "year": ("t", 31557600), "jours": ("t", 86400), "days": ("t", 86400), "day": ("t", 86400),
+    "ampère": ("I", 1), "ampere": ("I", 1), "Ω": ("R", 1), "kΩ": ("R", 1000), "wh": ("E", 3600), "ev": ("E", sp.Rational("1.602176634e-19")),
+    "kev": ("E", sp.Rational("1.602176634e-16")), "mev": ("E", sp.Rational("1.602176634e-13")), "cal": ("E", sp.Rational("4.184")),
+    "kcal": ("E", 4184), "kn": ("F", 1000), "newtons": ("F", 1), "newton": ("F", 1),
+    "m²": ("S", 1), "m^2": ("S", 1), "m2": ("S", 1), "cm²": ("S", sp.Rational(1, 10**4)), "cm^2": ("S", sp.Rational(1, 10**4)),
+    "cm2": ("S", sp.Rational(1, 10**4)), "mm²": ("S", sp.Rational(1, 10**6)), "km²": ("S", 10**6), "dm²": ("S", sp.Rational(1, 100)),
+    "m³": ("V", 1), "m^3": ("V", 1), "m3": ("V", 1), "cm³": ("V", sp.Rational(1, 10**6)), "cm^3": ("V", sp.Rational(1, 10**6)),
+    "cm3": ("V", sp.Rational(1, 10**6)), "dm³": ("V", sp.Rational(1, 1000)), "dm3": ("V", sp.Rational(1, 1000)),
+    "l": ("V", sp.Rational(1, 1000)), "litre": ("V", sp.Rational(1, 1000)), "litres": ("V", sp.Rational(1, 1000)),
+    "liter": ("V", sp.Rational(1, 1000)), "liters": ("V", sp.Rational(1, 1000)), "ml": ("V", sp.Rational(1, 10**6)),
+    "cl": ("V", sp.Rational(1, 10**5)), "dl": ("V", sp.Rational(1, 10**4)),
+    "c": ("q", 1), "mc": ("q", sp.Rational(1, 1000)), "µc": ("q", sp.Rational(1, 10**6)), "μc": ("q", sp.Rational(1, 10**6)),
+    "uc": ("q", sp.Rational(1, 10**6)), "nc": ("q", sp.Rational(1, 10**9)), "pc": ("q", sp.Rational(1, 10**12)),
+    "pa": ("p", 1), "hpa": ("p", 100), "kpa": ("p", 1000), "bar": ("p", 10**5), "bars": ("p", 10**5), "mbar": ("p", 100),
+    "atm": ("p", 101325), "mol": ("n", 1), "mmol": ("n", sp.Rational(1, 1000)), "moles": ("n", 1), "k": ("K", 1),
+    "kelvin": ("K", 1), "kelvins": ("K", 1), "°": ("ang", 1), "deg": ("ang", 1),
+    "hz": ("f", 1), "khz": ("f", 1000), "mhz": ("f", 10**6), "ghz": ("f", 10**9),
+})
+_PV_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9.,_])(-?\d+(?:\.\d+)?(?:\s*(?:[eE]|[×x*]\s*10\^)\s*-?\d+)?)\s*("
+    + "|".join(re.escape(k) for k in sorted(_PV_UNITS, key=len, reverse=True)).replace(r"m/s\^2", r"m\s*/\s*s\s*\^?\s*2")
+    + r")(?![A-Za-zÀ-ÿ0-9²³^/])", re.I)
+_TEMP_TOKEN = re.compile(r"(?<![\w.])(-?\d+(?:\.\d+)?)\s*(?:°\s*([CF])|degr[eé]s?\s+(celsius|fahrenheit)|(celsius|fahrenheit)|"
+                         r"([CFK])(?![A-Za-z]))", re.I)
+
+
+def _interp_parts(res, label, parts, extra=None):
+    """« loi de Coulomb : q₁ = 1 µC, q₂ = 2 µC, d = 10 cm », from (symbol, text as typed) pairs."""
+    lat = r",\; ".join(rf"{sym} = \text{{{v}}}" for sym, v in parts)
+    res.interpretation(rf"\text{{{label}}}\colon\; {lat}" + (rf"\ (\text{{{extra}}})" if extra else ""),
+                       label + pick(" : ", ": ") + ", ".join(f"{sym} = {v}" for sym, v in parts) + (f" ({extra})" if extra else ""))
+
+
+def _pv(text):
+    """Quantities with their units, in SI (exact): {'m': [2], 'v': [25]}, and as typed: {'m': ['2 kg'], …}."""
+    out, raw = {}, {}
+    for m in _PV_TOKEN.finditer(text):
+        unit = re.sub(r"\s+", "", m.group(2))
+        key = unit if unit in _PV_UNITS else unit.lower()
+        if key not in _PV_UNITS:
+            continue
+        kind, factor = _PV_UNITS[key]
+        num = re.sub(r"(?:[×x*]\s*10\^|[eE])\s*(-?\d+)$", r"e\1", m.group(1).replace(" ", ""))
+        out.setdefault(kind, []).append(sp.Rational(num) * factor)
+        raw.setdefault(kind, []).append(re.sub(r"\s+", " ", m.group(0).strip()))
+    return out, raw
+
+
+def _temperatures(text):
+    """Temperatures in kelvins (exact), in reading order: « de 20 °C à 100 °C » -> [293.15, 373.15]."""
+    out = []
+    for m in _TEMP_TOKEN.finditer(text):
+        v = sp.Rational(m.group(1))
+        u = (m.group(2) or m.group(3) or m.group(4) or m.group(5) or "").lower()
+        if u.startswith("c"):
+            out.append((v + sp.Rational("273.15"), m.group(0).strip()))
+        elif u.startswith("f"):
+            out.append(((v - 32) * sp.Rational(5, 9) + sp.Rational("273.15"), m.group(0).strip()))
+        elif u == "k":
+            out.append((v, m.group(0).strip()))
+    return out
+
+
+_G_NEWTON = sp.Rational("6.67430e-11")
+_BODIES = {   # mass (kg), mean radius (m)
+    "terre": ("Terre", sp.Rational("5.9722e24"), sp.Rational("6.371e6")), "earth": ("Terre", sp.Rational("5.9722e24"), sp.Rational("6.371e6")),
+    "lune": ("Lune", sp.Rational("7.342e22"), sp.Rational("1.7374e6")), "moon": ("Lune", sp.Rational("7.342e22"), sp.Rational("1.7374e6")),
+    "mars": ("Mars", sp.Rational("6.4171e23"), sp.Rational("3.3895e6")),
+    "jupiter": ("Jupiter", sp.Rational("1.89813e27"), sp.Rational("6.9911e7")),
+    "saturne": ("Saturne", sp.Rational("5.6834e26"), sp.Rational("5.8232e7")), "saturn": ("Saturne", sp.Rational("5.6834e26"), sp.Rational("5.8232e7")),
+    "venus": ("Vénus", sp.Rational("4.8675e24"), sp.Rational("6.0518e6")), "vénus": ("Vénus", sp.Rational("4.8675e24"), sp.Rational("6.0518e6")),
+    "mercure": ("Mercure", sp.Rational("3.3011e23"), sp.Rational("2.4397e6")), "mercury": ("Mercure", sp.Rational("3.3011e23"), sp.Rational("2.4397e6")),
+    "soleil": ("Soleil", sp.Rational("1.98847e30"), sp.Rational("6.957e8")), "sun": ("Soleil", sp.Rational("1.98847e30"), sp.Rational("6.957e8")),
+}
+_BODY_NAMES = {"Terre": ("la Terre", "Earth"), "Lune": ("la Lune", "the Moon"), "Mars": ("Mars", "Mars"), "Jupiter": ("Jupiter", "Jupiter"),
+               "Saturne": ("Saturne", "Saturn"), "Vénus": ("Vénus", "Venus"), "Mercure": ("Mercure", "Mercury"),
+               "Soleil": ("le Soleil", "the Sun")}
+_BODY_DISTANCES = {frozenset({"Terre", "Lune"}): sp.Rational("3.844e8"), frozenset({"Terre", "Soleil"}): sp.Rational("1.495978707e11"),
+                   frozenset({"Soleil", "Mars"}): sp.Rational("2.279e11"), frozenset({"Soleil", "Jupiter"}): sp.Rational("7.785e11")}
+_BODY_RE = r"\b(terre|earth|lune|moon|mars|jupiter|saturne|saturn|v[eé]nus|mercure|mercury|soleil|sun)\b"
+
+
+def _bodies(low):
+    found = []
+    for m in re.finditer(_BODY_RE, low):
+        b = _BODIES[m.group(1).replace("é", "e") if m.group(1).replace("é", "e") in _BODIES else m.group(1)]
+        if b[0] not in [x[0] for x in found]:
+            found.append(b)
+    return found
+
+
+def _body_name(b):
+    fr, en = _BODY_NAMES[b[0]]
+    return pick(fr, en)
+
+
+_SPECIFIC_HEAT = {   # J/(kg·K)
+    "eau": 4186, "water": 4186, "glace": 2090, "ice": 2090, "fer": 449, "iron": 449, "cuivre": 385, "copper": 385,
+    "aluminium": 897, "aluminum": 897, "air": 1005, "huile": 1970, "oil": 1970, "plomb": 129, "lead": 129, "or": 129,
+    "gold": 129, "argent": 235, "silver": 235, "verre": 840, "glass": 840, "acier": 490, "steel": 490,
+}
+_FLUID_DENSITY = {"eau de mer": 1025, "sea water": 1025, "seawater": 1025, "eau": 1000, "water": 1000, "huile": 920,
+                  "oil": 920, "air": sp.Rational("1.225"), "mercure": 13534, "mercury": 13534, "alcool": 789, "ethanol": 789}
+_REFRACTION = {"vide": 1, "vacuum": 1, "air": 1, "eau": sp.Rational("1.333"), "water": sp.Rational("1.333"),
+               "verre": sp.Rational("1.5"), "glass": sp.Rational("1.5"), "diamant": sp.Rational("2.417"),
+               "diamond": sp.Rational("2.417"), "glace": sp.Rational("1.31"), "ice": sp.Rational("1.31")}
+_HALF_LIVES = {   # seconds
+    "carbone 14": ("carbone 14", 5730 * 31557600), "carbon 14": ("carbone 14", 5730 * 31557600), "c14": ("carbone 14", 5730 * 31557600),
+    "c 14": ("carbone 14", 5730 * 31557600), "uranium 238": ("uranium 238", sp.Rational("4.468e9") * 31557600),
+    "u238": ("uranium 238", sp.Rational("4.468e9") * 31557600), "uranium 235": ("uranium 235", sp.Rational("7.04e8") * 31557600),
+    "iode 131": ("iode 131", sp.Rational("8.02") * 86400), "iodine 131": ("iode 131", sp.Rational("8.02") * 86400),
+    "cobalt 60": ("cobalt 60", sp.Rational("5.27") * 31557600), "radium 226": ("radium 226", 1600 * 31557600),
+    "plutonium 239": ("plutonium 239", 24110 * 31557600), "radon 222": ("radon 222", sp.Rational("3.8235") * 86400),
+    "tritium": ("tritium", sp.Rational("12.32") * 31557600), "potassium 40": ("potassium 40", sp.Rational("1.248e9") * 31557600),
+}
+
+
+def _duration_text(seconds, caption=None):
+    s = float(seconds)
+    if s >= 2 * 31557600:
+        return _q(seconds / 31557600, r"\text{" + T("ans") + "}", T("ans"), caption)
+    if s >= 2 * 86400:
+        return _q(seconds / 86400, r"\text{" + T("jours") + "}", T("jours"), caption)
+    if s >= 2 * 3600:
+        return _q(seconds / 3600, r"\mathrm{h}", "h", caption)
+    if s >= 120:
+        return _q(seconds / 60, r"\mathrm{min}", "min", caption)
+    return _q(seconds, r"\mathrm{s}", "s", caption)
+
+
+def handle_physics_more(q, res):
+    low = q.lower().replace("’", "'")
+    vals, raw = _pv(q)
+
+    def one(kind, label):
+        if kind not in vals:
+            raise ParseError(T("Il manque une donnée : %(p)s.", p=label))
+        return vals[kind][0]
+
+    # ---- gravitation between two bodies: named (Terre, Lune) or two masses and a distance
+    if re.search(r"(?:force\s+(?:de\s+)?(?:gravitation|gravitationnelle|d'attraction(?:\s+gravitationnelle)?)|attraction\s+"
+                 r"gravitationnelle|gravitational\s+(?:force|attraction)|newton'?s\s+law\s+of\s+gravitation|loi\s+de\s+la\s+gravitation)", low):
+        bodies = _bodies(low)
+        if len(bodies) >= 2 and len(vals.get("m", [])) < 2:
+            b1, b2 = bodies[:2]
+            m1, m2 = b1[1], b2[1]
+            d = vals["l"][0] if "l" in vals else _BODY_DISTANCES.get(frozenset({b1[0], b2[0]}))
+            if d is None:
+                raise ParseError(T("Précisez la distance entre les deux corps."))
+            names = f"{_body_name(b1)}, {_body_name(b2)}"
+            res.interpretation(rf"\text{{{T('force gravitationnelle')} ({names})}}", f"{T('force gravitationnelle')} ({names})")
+            res.add(T("Données"), [_q(m1, r"\mathrm{kg}", "kg", caption=pick(f"masse de {_body_name(b1)}", f"mass of {_body_name(b1)}")),
+                                   _q(m2, r"\mathrm{kg}", "kg", caption=pick(f"masse de {_body_name(b2)}", f"mass of {_body_name(b2)}")),
+                                   _q(d / 1000, r"\mathrm{km}", "km", caption=T("distance moyenne entre les centres"))])
+        else:
+            ms = vals.get("m", [])
+            if len(ms) < 2 or "l" not in vals:
+                if len(ms) == 1 and "l" in vals:
+                    ms = [ms[0], ms[0]]
+                else:
+                    raise ParseError(T("Donnez deux masses et une distance, ou deux astres (la Terre et la Lune)."))
+            m1, m2, d = ms[0], ms[1], vals["l"][0]
+            mraw = (raw["m"] * 2)[:2]
+            _interp_parts(res, T("force gravitationnelle"), [("m₁", mraw[0]), ("m₂", mraw[1]), ("d", raw["l"][0])])
+        if d == 0:
+            raise ParseError(T("La distance ne peut pas être nulle."))
+        F = _G_NEWTON * m1 * m2 / d ** 2
+        _phys_pods(res, T("Force gravitationnelle"), r"F = G\,\frac{m_1 m_2}{d^2}", "F = G m₁ m₂ / d²",
+                   r"F = 6{,}674 \times 10^{-11}\,\frac{m_1 m_2}{d^2}" if pick("fr", "en") == "fr" else
+                   r"F = 6.674 \times 10^{-11}\,\frac{m_1 m_2}{d^2}", F, r"\mathrm{N}", "N",
+                   [note(T("G = 6,674 × 10⁻¹¹ N·m²/kg²"))])
+        return True
+    # ---- escape velocity, surface gravity of a body
+    if re.search(r"vitesse\s+de\s+lib[eé]ration|escape\s+(?:velocity|speed)|deuxi[eè]me\s+vitesse\s+cosmique", low):
+        bodies = _bodies(low) or [_BODIES["terre"]]
+        b = bodies[0]
+        v = sp.sqrt(2 * _G_NEWTON * b[1] / b[2])
+        res.interpretation(rf"\text{{{T('vitesse de libération')} ({_body_name(b)})}}", f"{T('vitesse de libération')} ({_body_name(b)})")
+        _phys_pods(res, T("Vitesse de libération"), r"v_\ell = \sqrt{\frac{2\,G\,M}{R}}", "v = √(2 G M / R)",
+                   r"v_\ell = \sqrt{\frac{2\,G\,M}{R}}", sp.N(v / 1000, 15), r"\mathrm{km/s}", "km/s",
+                   [_q(sp.N(v * sp.Rational(18, 5), 15), r"\mathrm{km/h}", "km/h"),
+                    _q(b[1], r"\mathrm{kg}", "kg", caption=T("masse M")), _q(b[2] / 1000, r"\mathrm{km}", "km", caption=T("rayon R")),
+                    note(T("Sans atmosphère ni rotation."))])
+        return True
+    # ---- orbit: period and speed of a satellite at an altitude
+    if re.search(r"satellite|orbite|orbit", low) and re.search(r"altitude|au[- ]dessus|above|hauteur|height", low) and "l" in vals:
+        b = (_bodies(low) or [_BODIES["terre"]])[0]
+        h = vals["l"][0]
+        r = b[2] + h
+        GM = _G_NEWTON * b[1]
+        Tp = 2 * sp.pi * sp.sqrt(r ** 3 / GM)
+        v = sp.sqrt(GM / r)
+        _phys_interp(res, T("orbite circulaire"), raw, [("h", "l")], _body_name(b))
+        _phys_pods(res, T("Période de révolution"), r"T = 2\pi\sqrt{\frac{(R + h)^3}{G\,M}}", "T = 2π √((R + h)³ / (G M))",
+                   r"T = 2\pi\sqrt{\frac{(R + h)^3}{G\,M}}", sp.N(Tp / 60, 15), r"\mathrm{min}", "min",
+                   [_q(sp.N(Tp / 3600, 15), r"\mathrm{h}", "h"),
+                    _q(sp.N(v / 1000, 15), r"\mathrm{km/s}", "km/s", caption=T("vitesse orbitale")),
+                    _q(r / 1000, r"\mathrm{km}", "km", caption=T("rayon de l'orbite R + h"))])
+        return True
+    # ---- Coulomb's law
+    if re.search(r"coulomb|force\s+(?:[eé]lectrique|[eé]lectrostatique)|electrostatic\s+force|electric\s+force", low) and "q" in vals:
+        qs = vals["q"]
+        if len(qs) < 2 or "l" not in vals:
+            raise ParseError(T("Donnez deux charges et une distance, par ex. « force de Coulomb entre 1 µC et 2 µC à 10 cm »."))
+        q1, q2, d = qs[0], qs[1], vals["l"][0]
+        if d == 0:
+            raise ParseError(T("La distance ne peut pas être nulle."))
+        k = sp.Rational("8.9875517923e9")
+        F = k * q1 * q2 / d ** 2
+        _interp_parts(res, T("loi de Coulomb"), [("q₁", raw["q"][0]), ("q₂", raw["q"][1]), ("d", raw["l"][0])])
+        _phys_pods(res, T("Force électrique"), r"F = k\,\frac{|q_1 q_2|}{d^2}", "F = k |q₁ q₂| / d²",
+                   r"F = 8{,}99 \times 10^{9}\,\frac{|q_1 q_2|}{d^2}" if pick("fr", "en") == "fr" else
+                   r"F = 8.99 \times 10^{9}\,\frac{|q_1 q_2|}{d^2}", abs(F), r"\mathrm{N}", "N",
+                   [note(T("Répulsive : charges de même signe.") if F > 0 else T("Attractive : charges de signes opposés."))])
+        return True
+    # ---- resistors in series / parallel
+    if re.search(r"r[eé]sistances?|resistors?|resistances?", low) and re.search(r"parall[eè]le|s[eé]rie|series|parallel|[eé]quivalente?|equivalent", low) \
+            and len(vals.get("R", [])) >= 2:
+        Rs = vals["R"]
+        parallel = bool(re.search(r"parall[eè]le|parallel|d[eé]rivation", low))
+        _interp_parts(res, T("résistances en parallèle") if parallel else T("résistances en série"),
+                      [(f"R{chr(0x2081 + i)}" if i < 9 else f"R{i + 1}", r) for i, r in enumerate(raw["R"])])
+        shown = ", ".join(raw["R"])
+        if parallel:
+            if any(r == 0 for r in Rs):
+                raise ParseError(T("Une résistance nulle court-circuite le montage."))
+            Req = 1 / sum(1 / r for r in Rs)
+            _phys_pods(res, T("Résistance équivalente"), r"\frac{1}{R_{eq}} = \sum_i \frac{1}{R_i}", "1/Req = Σ 1/Ri",
+                       r"\frac{1}{R_{eq}} = " + " + ".join(rf"\frac{{1}}{{{_sci(r)[0]}}}" for r in Rs), Req, r"\Omega", "Ω",
+                       [note(T("En parallèle, la résistance équivalente est plus petite que la plus petite résistance (%(r)s).", r=shown))])
+        else:
+            Req = sum(Rs)
+            _phys_pods(res, T("Résistance équivalente"), r"R_{eq} = \sum_i R_i", "Req = Σ Ri",
+                       r"R_{eq} = " + " + ".join(_sci(r)[0] for r in Rs), Req, r"\Omega", "Ω")
+        return True
+    # ---- projectile: range, maximum height, flight time
+    if re.search(r"projectile|port[eé]e\s+(?:d'un|du|of)|\brange\s+of\s+a|tir\s+(?:oblique|parabolique)|lanc[eé]", low) and "v" in vals \
+            and "ang" in vals:
+        v, a = vals["v"][0], vals["ang"][0] * sp.pi / 180
+        R_ = v ** 2 * sp.sin(2 * a) / _G0
+        H = (v * sp.sin(a)) ** 2 / (2 * _G0)
+        tf = 2 * v * sp.sin(a) / _G0
+        _phys_interp(res, T("tir d'un projectile"), raw, [("v₀", "v"), ("α", "ang")])
+        _phys_pods(res, T("Portée"), r"R = \frac{v_0^2 \sin(2\alpha)}{g}", "R = v₀² sin(2α) / g",
+                   rf"R = \frac{{{_sci(v)[0]}^2 \sin({_sci(2 * vals['ang'][0])[0]}^\circ)}}{{{tex(_G0)}}}", sp.N(R_, 15), r"\mathrm{m}", "m",
+                   [_q(sp.N(H, 15), r"\mathrm{m}", "m", caption=T("hauteur maximale")),
+                    _q(sp.N(tf, 15), r"\mathrm{s}", "s", caption=T("durée du vol")),
+                    note(T("Départ et arrivée à la même hauteur, sans frottement de l'air."))])
+        return True
+    # ---- refraction (Snell-Descartes)
+    if re.search(r"snell|descartes|r[eé]fraction|refraction|angle\s+r[eé]fract[eé]|refracted\s+angle", low) and "ang" in vals:
+        n1, n2 = _num_after(r"\bn\s*_?\s*1\b", low), _num_after(r"\bn\s*_?\s*2\b", low)
+        mats = [(m.group(1), _REFRACTION[m.group(1)]) for m in re.finditer(r"\b(vide|vacuum|air|eau|water|verre|glass|diamant|diamond|glace|ice)\b", low)]
+        if n1 is None and mats:
+            n1 = mats[0][1]
+        if n2 is None and len(mats) >= 2:
+            n2 = mats[1][1]
+        if n1 is None or n2 is None:
+            raise ParseError(T("Donnez les deux indices, par ex. « loi de Snell n1 = 1, n2 = 1,5, angle 30° »."))
+        i1 = vals["ang"][0]
+        s2 = n1 * sp.sin(i1 * sp.pi / 180) / n2
+        _interp_parts(res, T("réfraction"), [("n₁", _sci(n1)[1]), ("n₂", _sci(n2)[1]), ("i₁", f"{_sci(i1)[1]}°")])
+        res.add(T("Formule"), item(latex=r"n_1 \sin i_1 = n_2 \sin i_2", text="n1 sin i1 = n2 sin i2"))
+        if s2 > 1:
+            crit = sp.asin(n2 / n1) * 180 / sp.pi
+            res.add(T("Résultat"), [note(T("Réflexion totale : pas de rayon réfracté.")),
+                                    _q(sp.N(crit, 15), r"^\circ", "°", caption=T("angle critique"))], primary=True)
+            return True
+        i2 = sp.asin(s2) * 180 / sp.pi
+        res.add(T("Angle de réfraction"), _q(sp.N(i2, 15), r"^\circ", "°"), primary=True)
+        if n1 > n2:
+            res.add(T("Angle critique"), _q(sp.N(sp.asin(n2 / n1) * 180 / sp.pi, 15), r"^\circ", "°",
+                                           caption=T("au-delà, réflexion totale")))
+        return True
+    # ---- thin lens
+    if re.search(r"lentille|lens", low) and re.search(r"focale|focal", low) and len(vals.get("l", [])) >= 2:
+        mf = re.search(r"(?:focale|focal\s+length)\s*(?:de|of|=|:|f\s*=)?\s*(-?\d+(?:\.\d+)?)\s*(cm|mm|m)\b", low)
+        mo = re.search(r"(?:objet|object)\s*(?:situ[eé]\s+)?(?:à|a|at|placed\s+at|plac[eé]\s+à)?\s*(-?\d+(?:\.\d+)?)\s*(cm|mm|m)\b", low)
+        if not mf or not mo:
+            raise ParseError(T("Donnez la focale et la distance de l'objet, par ex. « lentille de focale 10 cm, objet à 30 cm »."))
+        conv = {"cm": sp.Rational(1, 100), "mm": sp.Rational(1, 1000), "m": 1}
+        unit = mo.group(2)
+        f, do = sp.Rational(mf.group(1)) * conv[mf.group(2)], sp.Rational(mo.group(1)) * conv[mo.group(2)]
+        res.interpretation(rf"\text{{{T('lentille mince')}}}\colon\; f = \text{{{mf.group(1)} {mf.group(2)}}},\; d_o = \text{{{mo.group(1)} {unit}}}",
+                           f"{T('lentille mince')}{colon()}f = {mf.group(1)} {mf.group(2)}, do = {mo.group(1)} {unit}")
+        res.add(T("Formule"), item(latex=r"\frac{1}{d_o} + \frac{1}{d_i} = \frac{1}{f},\qquad \gamma = -\frac{d_i}{d_o}",
+                                   text="1/do + 1/di = 1/f, γ = −di/do"))
+        if do == f:
+            res.add(T("Image"), note(T("L'objet est au foyer : l'image est à l'infini.")), primary=True)
+            return True
+        di = 1 / (1 / f - 1 / do)
+        g = -di / do
+        back = 1 / conv[unit]
+        kind = T("réelle, renversée") if di > 0 and g < 0 else T("virtuelle, droite") if di < 0 else T("réelle, droite")
+        res.add(T("Position de l'image"), _q(di * back, rf"\mathrm{{{unit}}}", unit, caption=T("après la lentille") if di > 0 else
+                                             T("du même côté que l'objet")), primary=True)
+        res.add(T("Grandissement"), [_q(g, "", ""), note(kind + pick(f", {abs(float(g)):.3g} fois la taille de l'objet.",
+                                                                       f", {abs(float(g)):.3g} times the size of the object."))])
+        return True
+    # ---- Archimedes' buoyancy
+    if re.search(r"archim[eè]de|pouss[eé]e\s+d'archim|buoyan(?:cy|t\s+force)|upthrust", low) and "V" in vals:
+        fluid = next((k for k in _FLUID_DENSITY if re.search(rf"\b{k}\b", low)), "eau" if pick("fr", "en") == "fr" else "water")
+        rho, V = _FLUID_DENSITY[fluid], vals["V"][0]
+        F = rho * V * _G0
+        _phys_interp(res, T("poussée d'Archimède"), raw, [("V", "V")], fluid)
+        _phys_pods(res, T("Poussée d'Archimède"), r"F_A = \rho_{fluide}\, V\, g", "Fa = ρ V g",
+                   rf"F_A = {tex(rho)} \times {_sci(V)[0]} \times {tex(_G0)}", F, r"\mathrm{N}", "N",
+                   [_q(rho * V, r"\mathrm{kg}", "kg", caption=T("masse de fluide déplacée")),
+                    note(T("ρ = %(r)s kg/m³ (%(f)s)", r=_sci(rho)[1], f=fluid))])
+        return True
+    # ---- ideal gas law, molar volume
+    if re.search(r"gaz\s+parfaits?|ideal\s+gas|\bpv\s*=\s*nrt|volume\s+molaire|molar\s+volume", low):
+        Rg = sp.Rational("8.314462618")
+        temps = _temperatures(q)
+        Tk = temps[0][0] if temps else None
+        p = vals["p"][0] if "p" in vals else None
+        V = vals["V"][0] if "V" in vals else None
+        n = vals["n"][0] if "n" in vals else None
+        if re.search(r"volume\s+molaire|molar\s+volume", low):
+            n = n or 1
+            p = p or 101325
+            Tk = Tk if Tk is not None else sp.Rational("273.15")
+            V = None
+        given = {k: v for k, v in (("p", p), ("V", V), ("n", n), ("T", Tk)) if v is not None}
+        if len(given) != 3:
+            raise ParseError(T("Donnez trois grandeurs parmi p (Pa, bar, atm), V (L, m³), n (mol) et T (K, °C)."))
+        shown = []
+        if p is not None:
+            shown.append(f"p = {_sci(p)[1]} Pa")
+        if V is not None:
+            shown.append(f"V = {_sci(V * 1000)[1]} L")
+        if n is not None:
+            shown.append(f"n = {_sci(n)[1]} mol")
+        if Tk is not None:
+            shown.append(f"T = {_sci(Tk)[1]} K")
+        sep = pick(" : ", ": ")
+        res.interpretation(rf"\text{{{T('gaz parfait')}{sep}{', '.join(shown)}}}", f"{T('gaz parfait')}{sep}{', '.join(shown)}")
+        res.add(T("Formule"), item(latex=r"p\,V = n\,R\,T,\quad R = 8{,}314\ \mathrm{J\,mol^{-1}\,K^{-1}}" if pick("fr", "en") == "fr"
+                                   else r"p\,V = n\,R\,T,\quad R = 8.314\ \mathrm{J\,mol^{-1}\,K^{-1}}", text="p V = n R T"))
+        if V is None:
+            V = n * Rg * Tk / p
+            res.add(T("Volume"), [_q(V * 1000, r"\mathrm{L}", "L"), _q(V, r"\mathrm{m^3}", "m³")], primary=True)
+            if n != 1:
+                res.add(T("Volume molaire"), _q(V * 1000 / n, r"\mathrm{L/mol}", "L/mol"))
+        elif p is None:
+            p = n * Rg * Tk / V
+            res.add(T("Pression"), [_q(p, r"\mathrm{Pa}", "Pa"), _q(p / 10**5, r"\mathrm{bar}", "bar"), _q(p / 101325, r"\mathrm{atm}", "atm")],
+                    primary=True)
+        elif n is None:
+            n = p * V / (Rg * Tk)
+            res.add(T("Quantité de matière"), _q(n, r"\mathrm{mol}", "mol"), primary=True)
+        else:
+            Tk = p * V / (n * Rg)
+            res.add(T("Température"), [_q(Tk, r"\mathrm{K}", "K"), _q(Tk - sp.Rational("273.15"), r"^\circ\mathrm{C}", "°C")], primary=True)
+        return True
+    # ---- heat: Q = m c ΔT
+    if re.search(r"chaleur|[eé]nergie\s+(?:n[eé]cessaire\s+)?pour\s+(?:chauffer|r[eé]chauffer|porter)|chauffer|\bheat\b|warm|"
+                 r"capacit[eé]\s+thermique", low) and "m" in vals:
+        temps = _temperatures(re.sub(r"(?<![\w.])(\d+(?:\.\d+)?)\s+(?=(?:à|a|to)\s+-?\d+(?:\.\d+)?\s*°)", r"\1 °C ", q))
+        mdt = re.search(r"(?:de|by|d'un\s+[eé]cart\s+de|of)\s+(\d+(?:\.\d+)?)\s*(?:°\s*C|K|degr[eé]s?|degrees?)\b", low)
+        if len(temps) >= 2:
+            dT = temps[1][0] - temps[0][0]
+        elif mdt and len(temps) <= 1:
+            dT = sp.Rational(mdt.group(1))
+        else:
+            raise ParseError(T("Donnez les températures de départ et d'arrivée, par ex. « de 20 °C à 100 °C »."))
+        subst = next((k for k in sorted(_SPECIFIC_HEAT, key=len, reverse=True) if re.search(rf"\b{k}\b", low)), None)
+        if subst is None:
+            raise ParseError(T("Précisez la substance (eau, fer, cuivre, aluminium…)."))
+        c, m = _SPECIFIC_HEAT[subst], vals["m"][0]
+        Q = m * c * dT
+        _phys_interp(res, T("chaleur"), raw, [("m", "m")], f"{subst}, ΔT = {_sci(dT)[1]} K")
+        _phys_pods(res, T("Énergie thermique"), r"Q = m\, c\, \Delta T", "Q = m c ΔT",
+                   rf"Q = {_sci(m)[0]} \times {c} \times {_sci(dT)[0]}", Q, r"\mathrm{J}", "J",
+                   [_q(Q / 1000, r"\mathrm{kJ}", "kJ"), _q(Q / 3600000, r"\mathrm{kWh}", "kWh"),
+                    _q(Q / 4184, r"\mathrm{kcal}", "kcal"), note(T("c = %(c)s J/(kg·K) (%(s)s)", c=c, s=subst))])
+        return True
+    # ---- radioactive decay
+    if re.search(r"demi[- ]vie|half[- ]life|radioacti|d[eé]croissance|decay|carbone\s*14|carbon\s*14", low):
+        iso = next((v for k, v in _HALF_LIVES.items() if re.search(rf"\b{k}\b", low.replace("-", " "))), None)
+        ts = vals.get("t", [])
+        if iso:
+            name, half = iso
+            t = ts[0] if ts else None
+        else:
+            mh = re.search(r"(?:demi[- ]vie|half[- ]life)\s*(?:de|of|=|:)?\s*(\d+(?:\.\d+)?)\s*(ans?|ann[eé]es?|years?|jours?|days?|h|heures?|hours?|s)\b", low)
+            if not mh or len(ts) < 2:
+                raise ParseError(T("Donnez l'isotope (carbone 14…) ou la demi-vie, et la durée écoulée."))
+            name, half = None, sp.Rational(mh.group(1)) * _PV_UNITS.get(mh.group(2), _PV_UNITS.get(mh.group(2) + "s", ("t", 1)))[1]
+            t = next((x for x in ts if x != half), ts[-1])
+        if t is None:
+            raise ParseError(T("Précisez la durée écoulée, par ex. « après 1000 ans »."))
+        frac = sp.Rational(1, 2) ** (t / half)
+        label = name or T("demi-vie donnée")
+        res.interpretation(rf"\text{{{T('décroissance radioactive')} ({label})}}", f"{T('décroissance radioactive')} ({label})")
+        res.add(T("Formule"), item(latex=r"\frac{N(t)}{N_0} = \left(\frac{1}{2}\right)^{t / T_{1/2}}", text="N/N0 = (1/2)^(t / T½)"))
+        res.add(T("Fraction restante"), [_q(sp.N(frac * 100, 15), r"\%", "%"),
+                                         _q(sp.N(frac, 15), "", "", caption=T("N(t)/N₀"))], primary=True)
+        res.add(T("Données"), [_duration_text(half, T("demi-vie")), _duration_text(t, T("durée écoulée")),
+                               _q(sp.N((1 - frac) * 100, 15), r"\%", "%", caption=T("fraction désintégrée"))])
+        return True
+    # ---- torque
+    if re.search(r"moment\s+(?:d'une\s+force|de\s+(?:la\s+)?force)|\btorque\b|couple\s+de\s+(?:la\s+)?force", low) and "F" in vals and "l" in vals:
+        F, d = vals["F"][0], vals["l"][0]
+        _phys_interp(res, T("moment d'une force"), raw, [("F", "F"), ("d", "l")])
+        _phys_pods(res, T("Moment"), r"M = F\, d", "M = F d", rf"M = {_sci(F)[0]} \times {_sci(d)[0]}", F * d, r"\mathrm{N\,m}", "N·m",
+                   [note(T("Force perpendiculaire au bras de levier."))])
+        return True
+    # ---- work of a force
+    if re.search(r"\btravail\b|\bwork\s+(?:done|of)\b|^work\b", low) and "F" in vals and "l" in vals:
+        F, d = vals["F"][0], vals["l"][0]
+        ang = vals["ang"][0] if "ang" in vals else 0
+        W = F * d * sp.cos(ang * sp.pi / 180)
+        _phys_interp(res, T("travail d'une force"), raw, [("F", "F"), ("d", "l")] + ([("θ", "ang")] if ang else []))
+        _phys_pods(res, T("Travail"), r"W = F\, d\, \cos\theta", "W = F d cos θ",
+                   rf"W = {_sci(F)[0]} \times {_sci(d)[0]}" + (rf" \times \cos {tex(ang)}^\circ" if ang else ""), sp.nsimplify(W) if ang else W,
+                   r"\mathrm{J}", "J", [] if ang else [note(T("Force parallèle au déplacement (θ = 0)."))])
+        return True
+    # ---- electric power, energy consumed, mechanical power
+    if re.search(r"[eé]nergie\s+(?:consomm[eé]e|[eé]lectrique\s+consomm[eé]e)|energy\s+(?:used|consumed)|consommation\s+d'[eé]nergie", low) \
+            and "P" in vals and "t" in vals:
+        P, t = vals["P"][0], vals["t"][0]
+        E = P * t
+        _phys_interp(res, T("énergie consommée"), raw, [("P", "P"), ("t", "t")])
+        _phys_pods(res, T("Énergie"), r"E = P\, t", "E = P t", rf"E = {_sci(P)[0]} \times {_sci(t)[0]}", E / 3600, r"\mathrm{Wh}", "Wh",
+                   [_q(E / 3600000, r"\mathrm{kWh}", "kWh"), _q(E, r"\mathrm{J}", "J")])
+        return True
+    if re.search(r"\bpuissance\b|\bpower\b", low):
+        if "U" in vals and "I" in vals:
+            U, I = vals["U"][0], vals["I"][0]
+            _phys_interp(res, T("puissance électrique"), raw, [("U", "U"), ("I", "I")])
+            _phys_pods(res, T("Puissance"), r"P = U\, I", "P = U I", rf"P = {_sci(U)[0]} \times {_sci(I)[0]}", U * I, r"\mathrm{W}", "W",
+                       [_q(U / I, r"\Omega", "Ω", caption=T("résistance équivalente U / I"))] if I else [])
+            return True
+        if "E" in vals and "t" in vals:
+            E, t = vals["E"][0], vals["t"][0]
+            if t == 0:
+                raise ParseError(T("La durée ne peut pas être nulle."))
+            _phys_interp(res, T("puissance"), raw, [("E", "E"), ("t", "t")])
+            _phys_pods(res, T("Puissance"), r"P = \frac{E}{t}", "P = E / t", rf"P = \frac{{{_sci(E)[0]}}}{{{_sci(t)[0]}}}", E / t,
+                       r"\mathrm{W}", "W")
+            return True
+        if "F" in vals and "v" in vals:
+            F, v = vals["F"][0], vals["v"][0]
+            _phys_interp(res, T("puissance"), raw, [("F", "F"), ("v", "v")])
+            _phys_pods(res, T("Puissance"), r"P = F\, v", "P = F v", rf"P = {_sci(F)[0]} \times {_sci(v)[0]}", F * v, r"\mathrm{W}", "W")
+            return True
+    # ---- pressure: force over area, or depth in a fluid
+    if re.search(r"\bpression\b|\bpressure\b", low):
+        if "F" in vals and "S" in vals:
+            F, S_ = vals["F"][0], vals["S"][0]
+            if S_ == 0:
+                raise ParseError(T("La surface ne peut pas être nulle."))
+            p = F / S_
+            _phys_interp(res, T("pression"), raw, [("F", "F"), ("S", "S")])
+            _phys_pods(res, T("Pression"), r"p = \frac{F}{S}", "p = F / S", rf"p = \frac{{{_sci(F)[0]}}}{{{_sci(S_)[0]}}}", p,
+                       r"\mathrm{Pa}", "Pa", [_q(p / 100, r"\mathrm{hPa}", "hPa"), _q(p / 10**5, r"\mathrm{bar}", "bar")])
+            return True
+        if re.search(r"profondeur|depth|sous\s+l'eau|under\s*water|deep", low) and "l" in vals:
+            fluid = next((k for k in _FLUID_DENSITY if re.search(rf"\b{k}\b", low)), "eau" if pick("fr", "en") == "fr" else "water")
+            rho, h = _FLUID_DENSITY[fluid], vals["l"][0]
+            p = rho * _G0 * h
+            _phys_interp(res, T("pression hydrostatique"), raw, [("h", "l")], fluid)
+            _phys_pods(res, T("Pression due au fluide"), r"p = \rho\, g\, h", "p = ρ g h", rf"p = {tex(rho)} \times {tex(_G0)} \times {_sci(h)[0]}",
+                       p, r"\mathrm{Pa}", "Pa", [_q(p / 10**5, r"\mathrm{bar}", "bar"),
+                                                 _q(p + 101325, r"\mathrm{Pa}", "Pa", caption=T("pression totale, avec l'atmosphère")),
+                                                 _q((p + 101325) / 101325, r"\mathrm{atm}", "atm", caption=T("pression totale"))])
+            return True
+    # ---- density
+    if re.search(r"masse\s+volumique|\bdensit[eé]\b|\bdensity\b", low) and "m" in vals and "V" in vals:
+        m, V = vals["m"][0], vals["V"][0]
+        if V == 0:
+            raise ParseError(T("Le volume ne peut pas être nul."))
+        rho = m / V
+        _phys_interp(res, T("masse volumique"), raw, [("m", "m"), ("V", "V")])
+        _phys_pods(res, T("Masse volumique"), r"\rho = \frac{m}{V}", "ρ = m / V", rf"\rho = \frac{{{_sci(m)[0]}}}{{{_sci(V)[0]}}}", rho,
+                   r"\mathrm{kg/m^3}", "kg/m³",
+                   [_q(rho / 1000, r"\mathrm{g/cm^3}", "g/cm³"),
+                    note(T("Plus dense que l'eau : coule dans l'eau.") if rho > 1000 else
+                         T("Moins dense que l'eau : flotte sur l'eau.") if rho < 1000 else T("Aussi dense que l'eau."))])
+        return True
+    # ---- acceleration from a change of speed
+    if re.search(r"acc[eé]l[eé]ration|accelerat", low) and "t" in vals:
+        mv = re.search(r"(?:de|from)\s+(\d+(?:\.\d+)?)\s*(km\s*/\s*h|m\s*/\s*s|mph)?\s*(?:à|a|to)\s+(\d+(?:\.\d+)?)\s*(km\s*/\s*h|m\s*/\s*s|mph)", low)
+        if mv:
+            u = re.sub(r"\s+", "", mv.group(4))
+            f = _PHYS_UNITS[u][1]
+            v1 = sp.Rational(mv.group(1)) * (_PHYS_UNITS[re.sub(r"\s+", "", mv.group(2))][1] if mv.group(2) else f)
+            v2 = sp.Rational(mv.group(3)) * f
+        elif "v" in vals:
+            v1, v2 = 0, vals["v"][0]
+        else:
+            return False
+        t = vals["t"][0]
+        if t == 0:
+            raise ParseError(T("La durée ne peut pas être nulle."))
+        a = (v2 - v1) / t
+        vshown = (f"{mv.group(1)} → {mv.group(3)} {re.sub(r'\s+', '', mv.group(4))}" if mv else raw["v"][0])
+        _interp_parts(res, T("accélération moyenne"), [("v", vshown), ("Δt", raw["t"][0])])
+        _phys_pods(res, T("Accélération moyenne"), r"a = \frac{\Delta v}{\Delta t}", "a = Δv / Δt",
+                   rf"a = \frac{{{_sci(v2 - v1)[0]}\ \mathrm{{m/s}}}}{{{_sci(t)[0]}\ \mathrm{{s}}}}", a, r"\mathrm{m/s^2}", "m/s²",
+                   [_q(a / _G0, "g", "g", caption=T("en multiples de g"))])
+        return True
+    return False

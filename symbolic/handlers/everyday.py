@@ -1,0 +1,1322 @@
+"""Everyday questions: percentages, rounding, Roman numerals, angle and number conversions, interest and loans, clock
+time, sharing, greetings, and phrasings handed to other handlers.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+
+import sympy as sp
+from sympy import S, Symbol
+
+from .. import plotting
+from ..i18n import T, pick
+from ..parsing import ParseError, parse_math, strip_accents
+from ..units import split_conversion, find_constant, unit_label, unit_text
+from .common import (colon, _decimal, examples_hint, _function_text, HANDLERS, item, note, num_str, parse_display,
+                     _roman_parts, _sci, sci, _set_text, tex, txt)
+from .generic import number_pods, _repeating_decimal, _set_items
+from .arithmetic import handle_integer_functions
+from .geometry import _NUM_RE, _NUMS3, _QUANTITY_LABELS, _SHAPE_ORDER, _SHAPES, _SYMBOL_OF
+from .physics import handle_units, _interp_parts
+
+
+# ================================================================== everyday numbers: percentages, rounding, roman
+
+def _amount(s):
+    """« 1 000 € », « 12,5 », « $1,250.75 » -> exact Rational (None if not a plain number)."""
+    s = re.sub(r"(?i)[€$£\s\u202f\u00a0]|\b(?:euros?|dollars?|eur|usd|cad|chf)\b", "", s or "")
+    if re.fullmatch(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?", s):
+        s = s.replace(",", "")
+    s = s.replace(",", ".")
+    if not re.fullmatch(r"-?\d+(?:\.\d*)?|-?\.\d+", s):
+        return None
+    return sp.Rational(s)
+
+
+def _money(v):
+    """A short decimal string: 2 decimals for money-like values, more when needed."""
+    v = sp.nsimplify(v) if isinstance(v, float) else v
+    exact, s = _decimal(v)
+    if exact:
+        if "." in s and len(s.split(".")[1]) == 1:
+            s += "0"
+        return s
+    return f"{float(v):.2f}"
+
+
+def _pct_num(v):
+    exact, s = _decimal(v)
+    return s if exact else f"{float(v):.6g}"
+
+
+_P = r"(?P<p>-?\d+(?:[.,]\d+)?)\s*(?:%|pour\s*cent|percent|pct)"
+_X = r"(?P<x>[-$€£]?\s*\d[\d\s,.]*\s*(?:€|\$|£|euros?|dollars?)?)"
+_PERCENT_PATTERNS = [
+    # increases
+    ("up", rf"^(?:une\s+)?(?:augmentation|hausse|majoration)\s+de\s+{_P}\s+(?:de|sur|à|a)\s+{_X}$"),
+    ("up", rf"^{_X}\s+(?:augment[eé]e?s?|major[eé]e?s?)\s+de\s+{_P}$"),
+    ("up", rf"^(?:augmente[rz]?|increase)\s+{_X}\s+(?:de|by)\s+{_P}$"),
+    ("up", rf"^{_X}\s+increased\s+by\s+{_P}$"),
+    ("up", rf"^{_P}\s+(?:increase|more)\s+(?:on|of|over|than)\s+{_X}$"),
+    ("up", rf"^{_X}\s*(?:\+|plus)\s*{_P}$"),
+    # decreases
+    ("down", rf"^(?:une\s+)?(?:diminution|baisse|r[eé]duction|remise|rabais|ristourne|d[eé]marque|soldes?)\s+de\s+{_P}\s+"
+             rf"(?:de|sur|à|a)\s+{_X}$"),
+    ("down", rf"^{_X}\s+(?:diminu[eé]e?s?|r[eé]duite?s?|baiss[eé]e?s?|sold[eé]e?s?|remis[eé]e?s?)\s+de\s+{_P}$"),
+    ("down", rf"^(?:diminue[rz]?|r[eé]duire|baisse[rz]?|decrease|reduce)\s+{_X}\s+(?:de|by)\s+{_P}$"),
+    ("down", rf"^{_X}\s+(?:decreased|reduced|discounted)\s+by\s+{_P}$"),
+    ("down", rf"^{_P}\s+(?:off|discount\s+on|decrease\s+(?:on|of)|less\s+than)\s+{_X}$"),
+    ("down", rf"^{_P}\s+de\s+(?:r[eé]duction|remise|rabais)\s+sur\s+{_X}$"),
+    ("down", rf"^{_X}\s*(?:-|minus|moins)\s*{_P}$"),
+    # tips
+    ("tip", rf"^(?:un\s+)?pourboire\s+de\s+{_P}\s+(?:sur|de|pour)\s+{_X}$"),
+    ("tip", rf"^{_P}\s+(?:tip|gratuity)\s+(?:on|for|of)\s+{_X}$"),
+    ("tip", rf"^(?:tip|gratuity)\s+(?:of\s+)?{_P}\s+(?:on|for)\s+{_X}$"),
+    # taxes
+    ("tax", rf"^{_X}\s+(?:\+\s*|plus\s+|avec\s+(?:une\s+)?)?(?:tva|taxe|taxes|tax|sales\s+tax)\s+(?:de\s+|à\s+|of\s+|at\s+)?{_P}$"),
+    ("tax", rf"^{_X}\s+(?:\+\s*|plus\s+|with\s+)?{_P}\s+(?:tva|taxe|taxes|tax|sales\s+tax)$"),
+]
+_CHANGE = [
+    rf"^(?:la\s+)?(?:variation|[eé]volution|taux\s+d['’]\s*[eé]volution|taux\s+de\s+variation|augmentation|diminution)"
+    rf"(?:\s+en\s+pourcentage)?\s+(?:de|entre)\s+{_X.replace('<x>', '<a>')}\s+(?:à|a|et)\s+{_X.replace('<x>', '<b>')}"
+    rf"(?:\s+en\s+(?:pourcentage|%))?$",
+    rf"^(?:the\s+)?percent(?:age)?\s+(?:change|increase|decrease|difference)\s+(?:from|between)\s+"
+    rf"{_X.replace('<x>', '<a>')}\s+(?:to|and)\s+{_X.replace('<x>', '<b>')}$",
+]
+_SHARE = [
+    rf"^{_X.replace('<x>', '<a>')}\s+(?:est|repr[eé]sente)\s+quel\s+pourcentage\s+de\s+{_X.replace('<x>', '<b>')}$",
+    rf"^quel\s+pourcentage\s+de\s+{_X.replace('<x>', '<b>')}\s+(?:est|repr[eé]sente|fait)\s+{_X.replace('<x>', '<a>')}$",
+    rf"^quel\s+pourcentage\s+(?:repr[eé]sente|est|fait)\s+{_X.replace('<x>', '<a>')}\s+(?:de|sur|par\s+rapport\s+[aà])\s+"
+    rf"{_X.replace('<x>', '<b>')}$",
+    rf"^{_X.replace('<x>', '<a>')}\s+(?:en\s+pourcentage\s+de|sur)\s+{_X.replace('<x>', '<b>')}\s+en\s+pourcentage$",
+    rf"^{_X.replace('<x>', '<a>')}\s+en\s+pourcentage\s+de\s+{_X.replace('<x>', '<b>')}$",
+    rf"^what\s+percent(?:age)?\s+of\s+{_X.replace('<x>', '<b>')}\s+is\s+{_X.replace('<x>', '<a>')}$",
+    rf"^{_X.replace('<x>', '<a>')}\s+is\s+what\s+percent(?:age)?\s+of\s+{_X.replace('<x>', '<b>')}$",
+    rf"^{_X.replace('<x>', '<a>')}\s+as\s+a\s+percent(?:age)?\s+of\s+{_X.replace('<x>', '<b>')}$",
+]
+
+
+def handle_percentages(q, res):
+    for kind, pat in _PERCENT_PATTERNS:
+        m = re.match(pat, q, re.I)
+        if not m:
+            continue
+        p, x = _amount(m.group("p")), _amount(m.group("x"))
+        if p is None or x is None:
+            return False
+        r = p / 100
+        delta = x * r
+        new = x - delta if kind == "down" else x + delta
+        ps, xs = _pct_num(p), _money(x)
+        sign = "-" if kind == "down" else "+"
+        res.interpretation(rf"{xs} {sign} {ps}\,\%", f"{xs} {sign} {ps} %")
+        if kind == "tip":
+            res.add(T("Pourboire"), item(latex=rf"{ps}\,\% \times {xs} = {_money(delta)}", text=f"{ps} % × {xs} = {_money(delta)}"),
+                    primary=True)
+            res.add(T("Total à payer"), item(latex=rf"{xs} + {_money(delta)} = {_money(new)}",
+                                              text=f"{xs} + {_money(delta)} = {_money(new)}"))
+            rows = [item(latex=rf"{k}\,\% : {_money(x * k / 100)}\ \to\ {_money(x * (100 + k) / 100)}",
+                         text=f"{k}{pick(' % : ', '%: ')}{_money(x * k / 100)} → {_money(x * (100 + k) / 100)}") for k in (10, 15, 18, 20, 25)]
+            res.add(T("Autres pourboires"), rows)
+            return True
+        title = {"up": T("Valeur après augmentation"), "down": T("Valeur après réduction"),
+                 "tax": T("Montant toutes taxes comprises")}[kind]
+        factor = 1 - r if kind == "down" else 1 + r
+        res.add(title, item(latex=rf"{xs} \times {_pct_num(factor)} = {_money(new)}",
+                            text=f"{xs} × {_pct_num(factor)} = {_money(new)}"), primary=True)
+        res.add(T("Montant de la variation") if kind != "tax" else T("Montant de la taxe"),
+                item(latex=rf"{ps}\,\% \times {xs} = {_money(delta)}", text=f"{ps} % × {xs} = {_money(delta)}"))
+        res.add(T("Coefficient multiplicateur"), [
+            item(latex=rf"1 {sign} \frac{{{ps}}}{{100}} = {_pct_num(factor)}", text=f"1 {sign} {ps}/100 = {_pct_num(factor)}"),
+            note(T("Pour revenir à la valeur de départ, il faut multiplier par %(c)s, soit une variation de %(v)s %%.",
+                   c=f"{float(1 / factor):.6g}", v=f"{float((1 / factor - 1) * 100):+.4g}"))] if factor else None)
+        return True
+    for pat in _CHANGE:
+        m = re.match(pat, q, re.I)
+        if m:
+            a, b = _amount(m.group("a")), _amount(m.group("b"))
+            if a is None or b is None or a == 0:
+                return False
+            rate = (b - a) / a * 100
+            res.interpretation(rf"\frac{{{_money(b)} - {_money(a)}}}{{{_money(a)}}} \times 100",
+                               f"({_money(b)} - {_money(a)}) / {_money(a)} × 100")
+            exact, s = _decimal(rate)
+            res.add(T("Variation en pourcentage"), item(latex=("" if exact else r"\approx ") + rf"{float(rate):+.6g}\,\%",
+                                                       text=("" if exact else "≈ ") + f"{float(rate):+.6g} %"), primary=True)
+            res.add(T("Variation absolue"), item(latex=f"{_money(b)} - {_money(a)} = {_money(b - a)}",
+                                                 text=f"{_money(b)} - {_money(a)} = {_money(b - a)}"))
+            res.add(T("Coefficient multiplicateur"), item(latex=rf"\frac{{{_money(b)}}}{{{_money(a)}}} = {_pct_num(b / a)}",
+                                                          text=f"{_money(b)} / {_money(a)} = {_pct_num(b / a)}"))
+            return True
+    for pat in _SHARE:
+        m = re.match(pat, q, re.I)
+        if m:
+            a, b = _amount(m.group("a")), _amount(m.group("b"))
+            if a is None or b is None or b == 0:
+                return False
+            share = a / b * 100
+            exact, s = _decimal(share)
+            res.interpretation(rf"\frac{{{_money(a)}}}{{{_money(b)}}} \times 100", f"{_money(a)} / {_money(b)} × 100")
+            res.add(T("Pourcentage"), item(latex=("" if exact else r"\approx ") + rf"{s}\,\%", text=("" if exact else "≈ ") + f"{s} %"),
+                    primary=True)
+            res.add(T("Fraction"), item(a / b))
+            return True
+    return False
+
+
+_ROUND_WORDS = {
+    "dixi[eè]me|tenths?": 1, "centi[eè]me|hundredths?": 2, "milli[eè]me|thousandths?": 3,
+    "unit[eé]|entier|integer|whole(?:\\s+number)?|one": 0, "dizaine|tens?": -1, "centaine|hundreds?": -2,
+    "millier|thousands?": -3,
+}
+
+
+def handle_rounding(q, res):
+    from decimal import ROUND_HALF_UP, Decimal, localcontext
+    m = re.match(r"^(?:arrondi(?:r|s|ssez)?|round(?:ed)?|arrondi\s+de)\s+(?P<x>.+?)\s+(?:au|aux|à|a|to(?:\s+the)?(?:\s+nearest)?|"
+                 r"[aà]\s+l['’]\s*)\s*(?P<spec>.+)$", q, re.I) or \
+        re.match(r"^(?P<x>.+?)\s+(?:arrondie?|rounded)\s+(?:au|aux|à|a|to(?:\s+the)?(?:\s+nearest)?|[aà]\s+l['’]\s*)\s*(?P<spec>.+)$",
+                 q, re.I)
+    if not m:
+        return False
+    spec = m.group("spec").strip().lower()
+    sig = False
+    mm = re.match(r"^(\d+)\s*(?:d[eé]cimales?|chiffres?\s+apr[eè]s\s+la\s+virgule|decimal\s+places?|decimals?|"
+                  r"places?|digits?\s+after\s+the\s+decimal\s+point|dp)$", spec)
+    if mm:
+        n = int(mm.group(1))
+    else:
+        mm = re.match(r"^(\d+)\s*(?:chiffres?\s+significatifs?|significant\s+(?:figures?|digits?)|sig\.?\s*figs?|"
+                      r"s\.?f\.?|cs)$", spec)
+        if mm:
+            n, sig = int(mm.group(1)), True
+        else:
+            n = None
+            for pat, k in _ROUND_WORDS.items():
+                if re.fullmatch(rf"(?:la\s+|le\s+|l['’]\s*|the\s+)?(?:plus\s+proche\s+)?(?:{pat})(?:\s+(?:le\s+)?plus\s+proche)?", spec):
+                    n = k
+                    break
+            if n is None:
+                return False
+    if (sig and not 1 <= n <= 100) or (not sig and not -15 <= n <= 100):
+        raise ParseError(T("Nombre de chiffres non pris en charge."))
+    e = parse_math(m.group("x"))
+    if not (getattr(e, "is_number", False) and e.is_real):
+        raise ParseError(T("Un nombre réel est attendu."))
+    with localcontext() as ctx:
+        ctx.prec = 120
+        d = Decimal(str(sp.N(e, 110)))
+        if sig:
+            if d == 0:
+                places = n - 1
+            else:
+                places = n - 1 - d.adjusted()
+        else:
+            places = n
+        q_ = Decimal(1).scaleb(-places)
+        r = d.quantize(q_, rounding=ROUND_HALF_UP) if places >= 0 else \
+            (d.scaleb(places).quantize(Decimal(1), rounding=ROUND_HALF_UP)).scaleb(-places)
+    shown = format(r, "f") if places >= 0 else str(int(r))
+    res.interpretation(tex(parse_display(m.group("x"))) + rf"\;\to\;" +
+                       (T(r"\text{%(n)s chiffres significatifs}", n=n) if sig else
+                        T(r"\text{%(n)s décimales}", n=n) if n > 0 else T(r"\text{l'unité}") if n == 0 else
+                        rf"10^{{{-n}}}"),
+                       m.group("x"))
+    res.add(T("Valeur arrondie"), item(latex=shown, text=shown), primary=True)
+    exact_digits = str(sp.N(e, max(places + 8, 12) if places >= 0 else 15))
+    approx_ = getattr(e, "is_Rational", False) and len(_decimal(e)[1]) <= 30 and _decimal(e)[0]
+    res.add(T("Valeur de départ"), item(latex=("" if approx_ else r"\approx ") + (_decimal(e)[1] if approx_ else exact_digits),
+                                         text=("" if approx_ else "≈ ") + (_decimal(e)[1] if approx_ else exact_digits)))
+    # the rule: look at the first digit that is dropped
+    try:
+        digits = format(abs(d), "f")
+        whole, _, frac = digits.partition(".")
+        pos = len(whole) + places if places >= 0 else len(whole) + places
+        all_digits = whole + frac
+        nxt = all_digits[pos] if 0 <= pos < len(all_digits) else "0"
+        rule = T("Le premier chiffre supprimé est %(d)s ≥ 5 : on arrondit au-dessus.", d=nxt) if int(nxt) >= 5 else \
+            T("Le premier chiffre supprimé est %(d)s < 5 : on arrondit au-dessous.", d=nxt)
+        res.add(T("Règle"), note(rule))
+    except (ValueError, IndexError):
+        pass
+    return True
+
+
+_ROMAN_OK = re.compile(r"^M{0,4}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$")
+
+
+def handle_roman_input(q, res):
+    m = re.match(r"^(?:convert(?:ir)?\s+|[eé]crire\s+|write\s+)?(?P<r>[MDCLXVImdclxvi]+)(?P<suf>\s+(?:en|in|to|into|vers)\s+"
+                 r"(?:chiffres\s+arabes|nombre(?:\s+d[eé]cimal)?|[eé]criture\s+d[eé]cimale|d[eé]cimal|arabic(?:\s+numerals?)?|"
+                 r"decimal|numbers?|integer))?$", q)
+    if not m:
+        return False
+    s = m.group("r")
+    explicit = bool(m.group("suf")) or q.lower().startswith(("convert", "écrire", "ecrire", "write"))
+    if not explicit and (s != s.upper() or len(s) < 2):
+        return False
+    s = s.upper()
+    if not _ROMAN_OK.match(s):
+        if explicit:
+            raise ParseError(T("« %(s)s » n'est pas un nombre romain valide.", s=s))
+        return False
+    parts = _roman_parts(s)
+    value = sum(v for _, v in parts)
+    res.interpretation(rf"\mathrm{{{s}}}", T("%(s)s en chiffres romains", s=s))
+    res.add(T("Valeur"), item(sp.Integer(value)), primary=True)
+    res.add(T("Décomposition"), item(latex=" + ".join(rf"\mathrm{{{sym}}}" for sym, _ in parts) + " = " +
+                                     " + ".join(str(v) for _, v in parts) + f" = {value}",
+                                     text=" + ".join(sym for sym, _ in parts) + " = " + " + ".join(str(v) for _, v in parts)
+                                     + f" = {value}"))
+    return True
+
+
+_DEG_WORD = r"(?:°|degr[eé]s?|degrees?|deg)"
+_RAD_WORD = r"(?:radians?|rad)"
+
+
+def handle_angle_conversion(q, res):
+    """45 degrés en radians -> pi/4 ; pi/3 rad en degrés -> 60°."""
+    m = re.match(rf"^(?:convert(?:ir|is|issez)?\s+)?(?:(?:un\s+|l'\s*|an\s+|the\s+)?angle\s+(?:de\s+|of\s+)?)?"
+                 rf"(?P<v>.+?)\s*(?P<src>{_DEG_WORD}|{_RAD_WORD})\s+"
+                 rf"(?:en|to|in|into)\s+(?P<dst>{_DEG_WORD}|{_RAD_WORD})$", q, re.I)
+    if not m:
+        return False
+    to_rad = bool(re.fullmatch(_DEG_WORD, m.group("src"), re.I))
+    if to_rad == bool(re.fullmatch(_DEG_WORD, m.group("dst"), re.I)):
+        return False
+    v = parse_math(m.group("v"))
+    if not v.is_number or not v.is_real:
+        return False
+    shown = tex(parse_display(m.group("v")))
+    if to_rad:
+        r = sp.nsimplify(v) * sp.pi / 180
+        res.interpretation(rf"{shown}^\circ \;\to\; \text{{rad}}", f"{m.group('v')}° → rad")
+        res.add(T("Résultat"), item(latex=rf"{shown}^\circ = {tex(r)} \;\text{{rad}} \approx {tex(sp.N(r, 10))} \;\text{{rad}}",
+                                    text=f"{m.group('v')}° = {txt(r)} rad ≈ {sp.N(r, 10)} rad"), primary=True)
+        res.add(T("Formule"), item(latex=r"\alpha_{\text{rad}} = \alpha_{\text{deg}} \times \dfrac{\pi}{180}",
+                                   text="α(rad) = α(°) × π/180"))
+        deg = sp.nsimplify(v)
+    else:
+        deg = sp.nsimplify(v * 180 / sp.pi)
+        res.interpretation(rf"{shown} \;\text{{rad}} \;\to\; {{}}^\circ", f"{m.group('v')} rad → °")
+        exact = deg.is_Rational
+        res.add(T("Résultat"), item(latex=rf"{shown} \;\text{{rad}} = {tex(deg)}^\circ" + (
+            rf" \approx {tex(sp.N(deg, 10))}^\circ" if not exact else ""),
+            text=f"{m.group('v')} rad = {txt(deg) if exact else '(' + txt(deg) + ')'}°" + (
+                f" ≈ {sp.N(deg, 10)}°" if not exact else "")), primary=True)
+        res.add(T("Formule"), item(latex=r"\alpha_{\text{deg}} = \alpha_{\text{rad}} \times \dfrac{180}{\pi}",
+                                   text="α(°) = α(rad) × 180/π"))
+    turns = deg / 360
+    grads = deg * sp.Rational(10, 9)
+    res.add(T("Autres unités"), [
+        item(latex=rf"{tex(turns)} \;\text{{{T('tour')}}}", text=f"{txt(turns)} {T('tour')}"),
+        item(latex=rf"{tex(grads)} \;\text{{grad}}", text=f"{txt(grads)} grad"),
+    ])
+    return True
+
+
+def handle_number_conversions(q, res):
+    """« 1/7 en décimal », « 0.75 en fraction »."""
+    m = re.match(r"^(?:(?:[eé]criture|d[eé]veloppement|forme)\s+d[eé]cimale?\s+(?:de\s+|du\s+|d['’]\s*)|"
+                 r"decimal\s+(?:expansion|representation|form)\s+of\s+)(.+)$", q, re.I) or \
+        re.match(r"^(.+?)\s+(?:en|in|to|as\s+a|as|into|sous\s+forme)\s+(?:d[eé]cimale?|decimal(?:\s+form)?|"
+                 r"nombre\s+d[eé]cimal|[eé]criture\s+d[eé]cimale)$", q, re.I)
+    if m and re.search(r"\b(?:binaire|binary|octal|hexa(?:d[eé]cimal)?|hex|base\s+\d+)\b|_\d", m.group(1), re.I):
+        return False                                   # « 1010 binary to decimal »: a base conversion
+    if m:
+        v = parse_math(m.group(1))
+        if not getattr(v, "is_number", False):
+            return False
+        if v.is_Rational:
+            res.interpretation(tex(parse_display(m.group(1))), m.group(1))
+            res.pod(T("Développement décimal"), lambda: _repeating_decimal(v), primary=True)
+            if not v.is_Integer:
+                res.add(T("Fraction"), item(v))
+            return True
+        number_pods(v, m.group(1), res)
+        return True
+    m = re.match(r"^(?P<x>.+?)\s+(?:en|in|to|as|into|sous\s+forme\s+de)\s+(?:une\s+|a\s+)?(?:fraction(?:\s+irr[eé]ductible)?|"
+                 r"rationnel|rational(?:\s+number)?|simplest\s+fraction)$", q, re.I)
+    if m:
+        body = m.group("x").strip()
+        dec = re.fullmatch(r"-?\d*[.,]\d+", body)
+        v = sp.Rational(body.replace(",", ".")) if dec else parse_math(body)
+        if not getattr(v, "is_number", False):
+            return False
+        if v.is_Float:
+            v = sp.nsimplify(v, rational=True)
+        if not v.is_Rational:
+            raise ParseError(T("Ce nombre est irrationnel : il ne s'écrit pas comme une fraction."))
+        res.interpretation(tex(parse_display(body)) if not dec else body.replace(",", "."), body)
+        res.add(T("Fraction irréductible"), item(v), primary=True)
+        if dec:
+            frac = body.replace(",", ".").lstrip("-").split(".")[1]
+            k = len(frac)
+            num = int(body.replace(",", ".").replace(".", "").replace("-", "") or 0)
+            g = math.gcd(num, 10**k)
+            sign = "-" if body.startswith("-") else ""
+            res.add(T("Méthode"), [
+                item(latex=rf"{body.replace(',', '.')} = \frac{{{sign}{num}}}{{{10**k}}}", text=f"{body} = {sign}{num}/{10**k}"),
+                note(T("On simplifie par le PGCD %(g)s du numérateur et du dénominateur.", g=g)) if g > 1 else
+                note(T("La fraction est déjà irréductible."))])
+        if abs(v) > 1 and not v.is_Integer:
+            w, rem = divmod(abs(v.p), v.q)
+            sign = "-" if v < 0 else ""
+            res.add(T("Fraction mixte"), item(latex=rf"{sign}{w}\tfrac{{{rem}}}{{{v.q}}}", text=f"{sign}{w} {rem}/{v.q}"))
+        return True
+    return False
+
+
+_GREETING = re.compile(r"^(?:bonjour|bonsoir|salut|coucou|hello|hi|hey|merci|thanks|thank\s+you|"
+                       r"qui\s+es[- ]tu|who\s+are\s+you|aide|help)(?:\s+symbolic)?\s*!*$", re.I)
+
+
+def handle_greeting(q, res):
+    if not _GREETING.match(q):
+        return False
+    res.add(T("Symbolic"), [note(T("Bonjour ! Je suis un moteur de calcul : posez une question de mathématiques, de "
+                                   "sciences ou d'unités, en français ou en anglais.")),
+                            note(examples_hint())], primary=True)
+    return True
+
+
+# ================================================================== finance: interest, loans, present value
+
+_RATE = r"(?P<rate>\d+(?:[.,]\d+)?)\s*(?:%|pour\s*cent|percent)"
+_YEARS = r"(?P<t>\d+(?:[.,]\d+)?)\s*(?P<tu>ans?|ann[eé]es?|years?|yrs?|mois|months?)"
+_FREQ = {
+    r"mensuel(?:le)?(?:ment)?|monthly|par\s+mois|chaque\s+mois|every\s+month": 12,
+    r"trimestriel(?:le)?(?:ment)?|quarterly|par\s+trimestre": 4,
+    r"semestriel(?:le)?(?:ment)?|semi-?annual(?:ly)?|twice\s+a\s+year": 2,
+    r"annuel(?:le)?(?:ment)?|annually|yearly|par\s+an|chaque\s+ann[eé]e": 1,
+    r"quotidien(?:ne)?(?:ment)?|daily|par\s+jour|chaque\s+jour": 365,
+    r"hebdomadaire(?:ment)?|weekly|par\s+semaine": 52,
+    r"continu(?:e|ment)?|continuously|en\s+continu": 0,
+}
+
+
+def _money_amount(s):
+    s = s.strip()
+    mult = 1
+    mk = re.search(r"\s*([kKM])\s*(?:€|\$|£|euros?|dollars?|EUR|USD|CAD)?\s*$", s)
+    if mk:
+        mult = 1000 if mk.group(1).lower() == "k" else 10**6
+        s = s[:mk.start()] + s[mk.end():]
+    v = _amount(s)
+    return None if v is None else v * mult
+
+
+def _fmt_money(v, latex=False):
+    """1234567.891 -> « 1 234 567,89 » (French) or « 1,234,567.89 »; LaTeX-safe separators with latex=True."""
+    v = float(v)
+    whole, frac = f"{abs(v):.2f}".split(".")
+    groups = []
+    while len(whole) > 3:
+        groups.insert(0, whole[-3:])
+        whole = whole[:-3]
+    groups.insert(0, whole)
+    fr = pick("fr", "en") == "fr"
+    if latex:
+        sep, dec = (r"\,", "{,}") if fr else ("{,}", ".")
+    else:
+        sep, dec = ("\u202f", ",") if fr else (",", ".")
+    return ("-" if v < 0 else "") + sep.join(groups) + dec + frac
+
+
+def _years(m):
+    t = sp.Rational(m.group("t").replace(",", "."))
+    return t / 12 if re.match(r"mois|months?", m.group("tu"), re.I) else t
+
+
+def _freq(text):
+    for pat, k in _FREQ.items():
+        if re.search(pat, text, re.I):
+            return k
+    return 1
+
+
+def handle_compound_interest(q, res):
+    simple = re.search(r"int[eé]r[eê]ts?\s+simples?|simple\s+interest", q, re.I) is not None
+    if not re.search(r"int[eé]r[eê]ts?\s+(?:compos[eé]s|simples?|continus)|compound\s+interest|simple\s+interest|placement|plac[eé]s?|"
+                     r"compounding|compounded|capitalisation\s+continue|"
+                     r"[eé]pargne|valeur\s+(?:acquise|future)|future\s+value|capital\s+(?:final|acquis)|invest(?:ed|ment|ir)?|"
+                     r"capitalis", q, re.I):
+        return False
+    rate = re.search(_RATE, q, re.I)
+    years = re.search(_YEARS, q, re.I)
+    amt = re.search(r"(?:^|\s|de\s+|of\s+|on\s+)(?P<a>[$€£]?\s*\d[\d\s,.]*?(?:\s*[kKM])?)\s*(?:€|\$|£|euros?|dollars?|EUR|USD|CAD)?"
+                    r"(?=\s+(?:à|a|at|au|plac[eé]s?|invested|pendant|sur|for|over|with|avec|,)|\s*$)", q, re.I)
+    if not (rate and years and amt):
+        return False
+    P = _money_amount(amt.group("a"))
+    if P is None or P <= 0:
+        return False
+    r = sp.Rational(rate.group("rate").replace(",", ".")) / 100
+    t = _years(years)
+    k = _freq(q)
+    if simple:
+        A = P * (1 + r * t)
+        formula = r"A = P\,(1 + r\,t)"
+    elif k == 0:
+        A = P * sp.exp(r * t)
+        formula = r"A = P\,e^{r t}"
+    else:
+        A = P * (1 + r / k) ** (k * t)
+        formula = rf"A = P\left(1 + \frac{{r}}{{{k}}}\right)^{{{k} t}}" if k > 1 else r"A = P\,(1 + r)^{t}"
+    res.interpretation(rf"P = {_fmt_money(P, True)},\ r = {float(r) * 100:g}\,\%,\ t = {float(t):g}",
+                       f"P = {_fmt_money(P)}, r = {float(r) * 100:g} %, t = {float(t):g}")
+    res.add(T("Valeur acquise"), item(latex=rf"A \approx {_fmt_money(A, True)}", text=f"A ≈ {_fmt_money(A)}"), primary=True)
+    res.add(T("Intérêts gagnés"), item(latex=rf"A - P \approx {_fmt_money(A - P, True)}", text=f"A - P ≈ {_fmt_money(A - P)}"))
+    res.add(T("Formule"), item(latex=formula + rf",\quad r = {_decimal(r)[1]},\ t = {float(t):g}", text=formula))
+    if not simple:
+        eff = (sp.exp(r) - 1) if k == 0 else (1 + r / k) ** k - 1
+        if k != 1:
+            res.add(T("Taux effectif annuel"), item(latex=rf"\approx {float(eff) * 100:.4f}\,\%", text=f"≈ {float(eff) * 100:.4f} %"))
+        dbl = math.log(2) / math.log(1 + float(eff))
+        res.add(T("Temps de doublement"), [item(latex=rf"\approx {dbl:.2f}" + T(r"\ \text{ans}"), text=f"≈ {dbl:.2f} " + T("ans")),
+                                           note(T("Règle de 72 : 72 / %(r)s ≈ %(v)s ans.", r=f"{float(r) * 100:g}",
+                                                  v=f"{72 / (float(r) * 100):.1f}"))])
+    years_n = int(math.ceil(float(t)))
+    if 1 <= years_n <= 60:
+        step = 1 if years_n <= 12 else 5
+        def value(y):
+            y = sp.Integer(y)
+            return P * (1 + r * y) if simple else (P * sp.exp(r * y) if k == 0 else P * (1 + r / k) ** (k * y))
+        rows = [item(latex=rf"{T(r'\text{Année}')}\ {y} : {_fmt_money(value(y), True)}", text=f"{y}{colon()}{_fmt_money(value(y))}")
+                for y in list(range(step, years_n + 1, step)) + ([years_n] if years_n % step else [])]
+        res.add(T("Évolution"), rows[:15])
+        import numpy as np
+        ys = np.linspace(0, float(t), 200)
+        if simple:
+            vals = float(P) * (1 + float(r) * ys)
+        elif k == 0:
+            vals = float(P) * np.exp(float(r) * ys)
+        else:
+            vals = float(P) * (1 + float(r) / k) ** (k * ys)
+        series = [(T("valeur acquise"), vals)]
+        if not simple:
+            series.append((T("intérêts simples"), float(P) * (1 + float(r) * ys)))
+        res.add(T("Tracé"), plotting.arrays_line_plot("t", ys, series))
+    return True
+
+
+def handle_loan(q, res):
+    if not re.search(r"mensualit[eé]s?|pr[eê]t|emprunt|cr[eé]dit|hypoth[eè]que|loan|mortgage|monthly\s+payment|amortissement|"
+                     r"amortization", q, re.I):
+        return False
+    rate = re.search(_RATE, q, re.I)
+    years = re.search(_YEARS, q, re.I)
+    amt = re.search(r"(?P<a>[$€£]?\s*\d[\d\s,.]*?(?:\s*[kKM])?)\s*(?:€|\$|£|euros?|dollars?|EUR|USD|CAD)?"
+                    r"(?=\s+(?:à|a|at|au|loan|mortgage|sur|over|for|pendant|,)|\s*$)", q, re.I)
+    if not (rate and years and amt):
+        return False
+    P = _money_amount(amt.group("a"))
+    if P is None or P <= 0:
+        return False
+    r = sp.Rational(rate.group("rate").replace(",", ".")) / 100
+    t = _years(years)
+    n = int(round(float(t * 12)))
+    if not 1 <= n <= 1200:
+        raise ParseError(T("Durée non prise en charge."))
+    i = r / 12
+    M = P / n if i == 0 else P * i / (1 - (1 + i) ** (-n))
+    total = M * n
+    res.interpretation(rf"P = {_fmt_money(P, True)},\ r = {float(r) * 100:g}\,\%,\ n = {n}" + T(r"\ \text{mois}"),
+                       f"P = {_fmt_money(P)}, r = {float(r) * 100:g} %, n = {n}")
+    res.add(T("Mensualité"), item(latex=rf"M \approx {_fmt_money(M, True)}", text=f"M ≈ {_fmt_money(M)}"), primary=True)
+    res.add(T("Coût total"), [item(latex=rf"{T(r'\text{total remboursé}')} \approx {_fmt_money(total, True)}",
+                                   text=f"{T('total remboursé')} ≈ {_fmt_money(total)}"),
+                              item(latex=rf"{T(r'\text{intérêts}')} \approx {_fmt_money(total - P, True)}",
+                                   text=f"{T('intérêts')} ≈ {_fmt_money(total - P)}")])
+    res.add(T("Formule"), item(latex=r"M = P\,\frac{i}{1 - (1 + i)^{-n}},\quad i = \frac{r}{12} = " + f"{float(i):.6g}",
+                               text="M = P i / (1 - (1 + i)^-n), i = r/12"))
+    bal, rows, years_n = float(P), [], int(math.ceil(n / 12))
+    fi, fM = float(i), float(M)
+    balances, interest_cum = [bal], []
+    for y in range(1, years_n + 1):
+        int_y = princ_y = 0.0
+        for _ in range(min(12, n - (y - 1) * 12)):
+            it = bal * fi
+            int_y += it
+            princ_y += fM - it
+            bal -= fM - it
+        balances.append(max(bal, 0.0))
+        rows.append((y, int_y, princ_y, max(bal, 0.0)))
+    shown = rows if len(rows) <= 12 else rows[:5] + rows[-5:]
+    lines = [T(r"\text{année} & \text{intérêts} & \text{capital} & \text{restant dû}") + r" \\ \hline"]
+    for k_, (y, a_, b_, c_) in enumerate(shown):
+        if len(rows) > 12 and k_ == 5:
+            lines.append(r"\vdots & \vdots & \vdots & \vdots \\")
+        lines.append(rf"{y} & {_fmt_money(a_, True)} & {_fmt_money(b_, True)} & {_fmt_money(c_, True)} \\")
+    res.add(T("Tableau d'amortissement"), item(latex=r"\begin{array}{r|r|r|r}" + " ".join(lines) + r"\end{array}",
+                                               text=pick(" ; ", "; ").join(f"{y}{colon()}{_fmt_money(c_)}" for y, _, _, c_ in rows[:12])))
+    import numpy as np
+    res.add(T("Capital restant dû"), plotting.arrays_line_plot(T("année"), np.arange(0, years_n + 1, dtype=float),
+                                                              [(T("capital restant dû"), np.array(balances))]))
+    return True
+
+
+def handle_present_value(q, res):
+    if not re.search(r"valeur\s+actuelle|valeur\s+actualis[eé]e|present\s+value|discounted\s+value|actualis", q, re.I):
+        return False
+    rate = re.search(_RATE, q, re.I)
+    years = re.search(_YEARS, q, re.I)
+    amt = re.search(r"(?:de|of|d['’])\s*(?P<a>[$€£]?\s*\d[\d\s,.]*?(?:\s*[kKM])?)\s*(?:€|\$|£|euros?|dollars?|EUR|USD|CAD)?(?=\s)", q, re.I)
+    if not (rate and years and amt):
+        return False
+    F = _money_amount(amt.group("a"))
+    if F is None:
+        return False
+    r = sp.Rational(rate.group("rate").replace(",", ".")) / 100
+    t = _years(years)
+    k = _freq(q) if re.search("|".join(_FREQ), q, re.I) else 1
+    PV = F * sp.exp(-r * t) if k == 0 else F / (1 + r / k) ** (k * t)
+    res.interpretation(rf"F = {_fmt_money(F, True)},\ r = {float(r) * 100:g}\,\%,\ t = {float(t):g}",
+                       f"F = {_fmt_money(F)}, r = {float(r) * 100:g} %, t = {float(t):g}")
+    res.add(T("Valeur actuelle"), item(latex=rf"V_0 \approx {_fmt_money(PV, True)}", text=f"V0 ≈ {_fmt_money(PV)}"), primary=True)
+    res.add(T("Formule"), item(latex=r"V_0 = \frac{F}{(1 + r)^{t}}" if k == 1 else
+                               (r"V_0 = F e^{-r t}" if k == 0 else rf"V_0 = F \left(1 + \frac{{r}}{{{k}}}\right)^{{-{k} t}}"),
+                               text="V0 = F / (1 + r)^t"))
+    res.add(T("Facteur d'actualisation"), item(latex=rf"\approx {float(PV / F):.6f}", text=f"≈ {float(PV / F):.6f}"))
+    return True
+
+
+# ================================================================== everyday phrasings, BMI, clock time, sharing
+
+_CLOCK = r"(\d{1,2})\s*(?:h|:|heures?)\s*(\d{2})?(?:\s*(?:min(?:utes?)?)?)?"
+_DUR = r"(?:(\d+)\s*(?:h|heures?|hours?|hrs?)\s*(?:(\d+)\s*(?:min(?:utes?)?)?)?|(\d+)\s*(?:min(?:utes?)?|minutes?))"
+_CLOCK_EN = r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?"
+
+
+def _dur_minutes(m, i):
+    h, mi, only = m.group(i), m.group(i + 1), m.group(i + 2)
+    if only:
+        return int(only)
+    return int(h or 0) * 60 + int(mi or 0)
+
+
+def handle_everyday_r9(q, res):
+    low = q.lower().replace("’", "'").strip()
+    # « prix après une remise de 20 % sur 45 € », « price after a 20% discount on $45 »
+    m = re.match(r"^(?:quel\s+est\s+|what\s+is\s+)?(?:le\s+|the\s+)?(?:nouveau\s+|new\s+|final\s+)?(?:prix|price|montant|amount)\s+(?:final\s+|sold[eé]\s+)?"
+                 r"(?:apr[eè]s|avec|after|with)\s+(?:une\s+|un\s+|a\s+|an\s+)?(.+)$", q, re.I)
+    if m and re.search(r"%|pour\s*cent|percent", m.group(1)):
+        if handle_percentages(m.group(1), res):
+            return True
+        if handle_everyday_extras(m.group(1), res):
+            return True
+    # « sales tax 8% on $250 », « TVA 20 % sur 100 € »
+    m = re.match(r"^(?:the\s+|la\s+)?(sales\s+tax|vat|tva|tax|taxe)\s+(?:of\s+|de\s+|à\s+|at\s+)?(-?\d+(?:[.,]\d+)?\s*%)\s+(on|sur|pour|for)\s+(.+)$", q, re.I)
+    if m:
+        return handle_everyday_extras(f"{m.group(2)} {m.group(1) if m.group(1).lower() != 'taxe' else 'tva'} on {m.group(4)}", res)
+    # « prix HT de 120 € TTC » (French standard rate when none is given)
+    m = re.match(r"^(?:le\s+)?prix\s+ht\s+(?:de|d'un\s+(?:article|produit)\s+(?:de|à))\s+(.+?)\s+ttc$", q, re.I)
+    if m and _amount(m.group(1)) is not None:
+        if handle_everyday_extras(f"prix HT de {m.group(1)} TTC à 20 %", res):
+            res.add(T("Remarque"), note(T("Taux de TVA non précisé : taux normal de 20 % (France).")))
+            return True
+    # rule of three in plain words: « 3 kg coûtent 7,5 €, combien coûtent 5 kg ? »
+    m = re.match(r"^(?:si\s+)?(\d+(?:\.\d+)?)\s*([^\d,;]*?)\s+(?:co[uû]tent|co[uû]te|valent|vaut|p[eè]sent|p[eè]se|font|fait|=)\s+"
+                 r"(\d+(?:\.\d+)?)\s*([^\d,;]*?)\s*[,;]\s*(?:alors\s+)?combien\s+(?:co[uû]tent|co[uû]te|valent|vaut|p[eè]sent|p[eè]se|font|fait|pour)\s+"
+                 r"(\d+(?:\.\d+)?)\s*([^\d,;?]*?)\s*$", q, re.I)
+    if m:
+        a, ua, b, ub, c, uc = (m.group(i) for i in range(1, 7))
+        return handle_everyday_extras(f"règle de trois {a} {ua} coûtent {b} {ub}, {c} {uc}".replace("  ", " "), res)
+    # BMI
+    m = re.match(r"^(?:l'\s*|the\s+|mon\s+|my\s+)?(?:imc|bmi|indice\s+de\s+masse\s+corporelle|body\s+mass\s+index)\s*(?:pour|de|for|of|with|avec|:)?\s*(.+)$",
+                 low)
+    if m:
+        rest = m.group(1)
+        mw = re.search(r"(\d+(?:\.\d+)?)\s*(kg|lbs?|livres|pounds)\b", rest)
+        mh = re.search(r"(\d+(?:\.\d+)?)\s*(m|cm)\b(?!\s*\d)", rest) or re.search(r"(\d)\s*m\s*(\d{2})\b", rest)
+        mft = re.search(r"(\d)\s*(?:ft|'|feet|foot)\s*(?:(\d{1,2})\s*(?:in|\"|inches?))?", rest)
+        if not mw or not (mh or mft):
+            raise ParseError(T("Donnez la masse et la taille, par ex. « IMC 70 kg 1,75 m »."))
+        w = sp.Rational(mw.group(1)) * (sp.Rational("0.45359237") if mw.group(2).startswith(("lb", "liv", "pou")) else 1)
+        if mft and not mh:
+            h = (int(mft.group(1)) * 12 + int(mft.group(2) or 0)) * sp.Rational("0.0254")
+            shown_h = mft.group(0).strip()
+        elif mh.re.pattern.startswith(r"(\d)\s*m"):
+            h = int(mh.group(1)) + sp.Rational(int(mh.group(2)), 100)
+            shown_h = mh.group(0)
+        else:
+            h = sp.Rational(mh.group(1)) / (100 if mh.group(2) == "cm" else 1)
+            shown_h = mh.group(0)
+        if h <= 0 or h > 3:
+            raise ParseError(T("Taille non plausible : donnez-la en mètres ou en centimètres."))
+        bmi = w / h ** 2
+        _interp_parts(res, T("indice de masse corporelle"), [(T("masse"), mw.group(0)), (T("taille"), shown_h)])
+        res.add(T("Formule"), item(latex=r"\mathrm{IMC} = \frac{m}{t^2}" if pick("fr", "en") == "fr" else r"\mathrm{BMI} = \frac{m}{h^2}",
+                                   text=pick("IMC = m / t²", "BMI = m / h²")))
+        lt, tt, _ = _sci(sp.Float(round(float(bmi), 1)), 4)
+        res.add(T("IMC"), item(latex=rf"{lt}\ \mathrm{{kg/m^2}}", text=f"{tt} kg/m²"), primary=True)
+        b = float(bmi)
+        cat = (T("maigreur") if b < 18.5 else T("corpulence normale") if b < 25 else T("surpoids") if b < 30 else
+               T("obésité modérée") if b < 35 else T("obésité sévère") if b < 40 else T("obésité morbide"))
+        lo, hi = sp.Rational(185, 10) * h ** 2, 25 * h ** 2
+        res.add(T("Catégorie (OMS)"), [note(cat),
+                                       item(latex=rf"{float(lo):.1f} - {float(hi):.1f}\ \mathrm{{kg}}", text=f"{float(lo):.1f} – {float(hi):.1f} kg",
+                                            caption=T("masses correspondant à un IMC de 18,5 à 25 pour cette taille"))])
+        res.add(T("Remarque"), note(T("Indicateur pour les adultes : il ne distingue pas la masse musculaire de la masse grasse.")))
+        return True
+    # clock time after a duration: « quelle heure sera-t-il 3 h 20 après 22 h 50 », « 22 h 50 + 3 h 20 heure »
+    m = (re.match(r"^(?:quelle\s+heure\s+(?:sera-t-il|sera\s+t\s*-?\s*il|il\s+sera|est-il)\s+)?(?:dans\s+)?" + _DUR +
+                  r"\s+(?:apr[eè]s|après)\s+" + _CLOCK + r"$", low)
+         or re.match(r"^(?:il\s+est\s+)?" + _CLOCK + r"\s*[,;]?\s*(?:quelle\s+heure\s+(?:sera-t-il|sera\s+t\s*-?\s*il|il\s+sera)\s+)?(?:dans|\+|plus)\s+" +
+                     _DUR + r"$", low))
+    if m and not re.search(r"il\s+est|quelle\s+heure|\bdans\b|apr[eè]s", low):
+        m = None          # « 3h20 + 2h55 » is a sum of durations
+    if m:
+        if low.startswith(("quelle", "dans")) or re.match(r"^\d+\s*(?:h|heures?|min)", low) and "après" in low or "apres" in low:
+            dur = _dur_minutes(m, 1)
+            start = int(m.group(4)) * 60 + int(m.group(5) or 0)
+        else:
+            start = int(m.group(1)) * 60 + int(m.group(2) or 0)
+            dur = _dur_minutes(m, 3)
+        return _clock_answer(res, start, dur, 1)
+    m = re.match(r"^(?:what\s+time\s+(?:will\s+it\s+be|is\s+it)\s+)?(?:in\s+)?" + _DUR + r"\s+(?:after|from)\s+" + _CLOCK_EN + r"$", low) \
+        or re.match(r"^(?:what\s+time\s+(?:will\s+it\s+be|is\s+it)\s+)?(?:in\s+)?" + _DUR + r"\s+(?:before)\s+" + _CLOCK_EN + r"$", low)
+    if m and (m.group(5) or m.group(6)):
+        hh = int(m.group(4)) % 12 + (12 if m.group(6) == "pm" else 0) if m.group(6) else int(m.group(4))
+        start = hh * 60 + int(m.group(5) or 0)
+        return _clock_answer(res, start, _dur_minutes(m, 1), -1 if " before " in low else 1)
+    m = re.match(r"^(?:quelle\s+heure\s+[eé]tait-il\s+)?(?:il\s+y\s+a\s+)?" + _DUR + r"\s+avant\s+" + _CLOCK + r"$", low)
+    if m:
+        return _clock_answer(res, int(m.group(4)) * 60 + int(m.group(5) or 0), _dur_minutes(m, 1), -1)
+    # proportional sharing: « partager 120 € en parts proportionnelles à 2, 3 et 5 »
+    m = (re.match(r"^(?:partager|r[eé]partir|diviser)\s+(.+?)\s+(?:en\s+parts\s+)?(?:proportionnel(?:le)?s?|proportionnellement)\s+(?:à|a|aux)\s+(.+)$", q, re.I)
+         or re.match(r"^(?:share|split|divide)\s+(.+?)\s+(?:in\s+the\s+)?(?:ratio|proportion(?:ally)?)\s+(?:of\s+|to\s+)?(.+)$", q, re.I)
+         or re.match(r"^(?:partager|r[eé]partir|share|split|divide)\s+(.+?)\s+(?:selon\s+(?:le\s+)?rapport|dans\s+le\s+rapport|in\s+the\s+ratio)\s+(.+)$", q, re.I))
+    if m:
+        total = _amount(m.group(1))
+        parts = [sp.Rational(v.replace(",", ".")) for v in re.findall(r"\d+(?:[.,]\d+)?", re.sub(r"(\d),\s(?=\d)", r"\1 ; ", m.group(2)))]
+        if total is None or len(parts) < 2:
+            return False
+        if any(p <= 0 for p in parts):
+            raise ParseError(T("Les parts doivent être positives."))
+        cur = re.search(r"€|\$|£|euros?|dollars?", m.group(1))
+        unit = cur.group(0) if cur else ""
+        S = sum(parts)
+        shown = f"{_money(total)} {unit}".rstrip()
+        res.interpretation(rf"\text{{{T('partage proportionnel')}}}\colon\; \text{{{shown}}},\ " + ":".join(tex(p) for p in parts),
+                           f"{T('partage proportionnel')}{pick(' : ', ': ')}{shown}, " + ":".join(_pct_num(p) for p in parts))
+        res.add(T("Parts"), [item(latex=rf"\frac{{{tex(p)}}}{{{tex(S)}}} \times {_money(total)} = {_money(total * p / S)}\ \text{{{unit}}}",
+                                  text=f"{_pct_num(p)}/{_pct_num(S)} × {_money(total)} = {_money(total * p / S)} {unit}".rstrip())
+                             for p in parts], primary=True)
+        res.add(T("Valeur d'une part"), item(latex=rf"\frac{{{_money(total)}}}{{{tex(S)}}} = {_money(total / S)}\ \text{{{unit}}}",
+                                             text=f"{_money(total)} / {_pct_num(S)} = {_money(total / S)} {unit}".rstrip()))
+        return True
+    # weighted mean « 12 coefficient 2 et 15 coefficient 3 »
+    m = re.match(r"^(?:la\s+)?(?:moyenne(?:\s+pond[eé]r[eé]e)?|weighted\s+(?:mean|average))\s+(?:de\s+|des\s+notes\s+|of\s+)?(.+)$", low)
+    if m and re.search(r"coef(?:ficient)?|poids|weight", m.group(1)):
+        pairs = re.findall(r"(\d+(?:\.\d+)?)\s*(?:\(\s*)?(?:coef(?:ficient)?s?\.?|poids|weights?|avec\s+un\s+poids\s+de|with\s+weight)\s*(?:de\s+|of\s+)?(\d+(?:\.\d+)?)\s*\)?",
+                           m.group(1))
+        if len(pairs) >= 2:
+            return handle_integer_functions("moyenne pondérée de " + ", ".join(a for a, _ in pairs) + " avec coefficients "
+                                            + ", ".join(b for _, b in pairs), res)
+    return False
+
+
+def _clock_answer(res, start, dur, sign):
+    if start >= 24 * 60:
+        raise ParseError(T("Heure non valide."))
+    end = start + sign * dur
+    days, minute = divmod(end, 24 * 60)
+
+    def hm(t):
+        return pick(f"{t // 60} h {t % 60:02d}", f"{t // 60}:{t % 60:02d}")
+
+    def dur_t(t):
+        return pick(f"{t // 60} h {t % 60:02d}", f"{t // 60} h {t % 60:02d} min") if t >= 60 else f"{t} min"
+
+    op = "+" if sign > 0 else "−"
+    res.interpretation(rf"\text{{{hm(start)} {op} {dur_t(dur)}}}", f"{hm(start)} {op} {dur_t(dur)}")
+    shift = "" if days == 0 else (T("le lendemain") if days == 1 else T("la veille") if days == -1 else
+                                  T("%(n)s jours plus tard", n=days) if days > 0 else T("%(n)s jours plus tôt", n=-days))
+    res.add(T("Heure"), item(latex=rf"\text{{{hm(minute)}}}" + (rf"\ \text{{({shift})}}" if shift else ""),
+                             text=hm(minute) + (f" ({shift})" if shift else "")), primary=True)
+    if pick("fr", "en") == "en":
+        h12 = minute // 60 % 12 or 12
+        res.add(T("Format 12 heures"), item(latex=rf"\text{{{h12}:{minute % 60:02d} {'AM' if minute < 720 else 'PM'}}}",
+                                            text=f"{h12}:{minute % 60:02d} {'AM' if minute < 720 else 'PM'}"))
+    tot = f"{'−' if end < 0 else ''}{abs(end) // 60} h {abs(end) % 60:02d}"
+    calc = f"{hm(start)} {op} {dur_t(dur)} = {tot}" + (f" → {hm(minute)}" if days else "")
+    res.add(T("Calcul"), item(latex=rf"\text{{{calc}}}", text=calc))
+    return True
+
+
+# ================================================================== phrasings routed to existing tools, small additions
+
+_FR_UNITS = {"zéro": 0, "zero": 0, "un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7, "huit": 8,
+             "neuf": 9, "dix": 10, "onze": 11, "douze": 12, "treize": 13, "quatorze": 14, "quinze": 15, "seize": 16, "vingt": 20,
+             "vingts": 20, "trente": 30, "quarante": 40, "cinquante": 50, "soixante": 60}
+_EN_UNITS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+             "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
+             "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70,
+             "eighty": 80, "ninety": 90}
+_SCALES = {"cent": 100, "cents": 100, "hundred": 100, "mille": 1000, "thousand": 1000, "million": 10**6, "millions": 10**6,
+           "milliard": 10**9, "milliards": 10**9, "billion": 10**9}
+_NUMBER_WORD = r"(?:" + "|".join(sorted({*_FR_UNITS, *_EN_UNITS, *_SCALES, "et", "and"}, key=len, reverse=True)) + r")"
+_OPS = [(r"multipli[eé]e?s?\s+par|multiplied\s+by|fois|times", "*"), (r"divis[eé]e?s?\s+par|divided\s+by", "/"),
+        (r"plus", "+"), (r"moins|minus", "-"), (r"au\s+carr[eé]|squared", "^2"), (r"au\s+cube|cubed", "^3")]
+
+
+def _words_to_int(words):
+    """« cent vingt-trois » -> 123, « quatre-vingt-dix-sept » -> 97, « two thousand twenty six » -> 2026 (None if not a number)."""
+    toks = [t for t in re.split(r"[\s-]+", words.lower().strip()) if t]
+    if not toks or all(t in ("et", "and") for t in toks):
+        return None
+    total = current = 0
+    prev = None
+    for t in toks:
+        if t in ("et", "and"):
+            prev = t
+            continue
+        if t in ("vingt", "vingts") and prev == "quatre":
+            current += 76
+        elif t in _FR_UNITS or t in _EN_UNITS:
+            current += _FR_UNITS.get(t, _EN_UNITS.get(t))
+        elif t in ("cent", "cents", "hundred"):
+            current = (current or 1) * 100
+        elif t in _SCALES:
+            total += (current or 1) * _SCALES[t]
+            current = 0
+        else:
+            return None
+        prev = t
+    return total + current
+
+
+def _words_expression(q):
+    """« cent vingt-trois plus quarante-cinq » -> '123 + 45', or None when the query is not only number words and operators."""
+    low = re.sub(r"^(?:combien\s+(?:font|fait)|calcule[rz]?|how\s+much\s+is|what\s+is|what's)\s+", "", q.lower().strip())
+    low = re.sub(r"\s*(?:=\s*)?\??$", "", low)
+    ops = "|".join(f"(?:{p})" for p, _ in _OPS)
+    parts = re.split(rf"\s+({ops})(?=\s|$)", low)
+    out, words_seen = [], False
+    for i, part in enumerate(parts):
+        part = part.strip()
+        if not part:
+            continue
+        if i % 2 == 1:
+            out.append(next(sym for p, sym in _OPS if re.fullmatch(p, part)))
+            continue
+        if re.fullmatch(r"-?\d+(?:\.\d+)?", part):
+            out.append(part)
+            continue
+        if not re.fullmatch(rf"{_NUMBER_WORD}(?:[\s-]+{_NUMBER_WORD})*", part):
+            return None
+        v = _words_to_int(part)
+        if v is None:
+            return None
+        out.append(str(v))
+        words_seen = True
+    if not words_seen or not out:
+        return None
+    return " ".join(out).replace(" ^", "^")
+
+
+def _dispatch(q2, res, skip, fall_through=False):
+    """Answer the rewritten query q2 with the other handlers. With fall_through, a failure leaves res as it was and
+    returns False, so that the original query goes on to the handlers after ``skip``."""
+    n, volatile = len(res.pods), res.volatile
+    try:
+        for handler in HANDLERS:
+            if handler is skip:
+                continue
+            if handler(q2, res):
+                return True
+    except ParseError:
+        if not fall_through:
+            raise
+    del res.pods[n:]
+    res.volatile = volatile
+    return False
+
+
+_INVERSE_UNKNOWN = [("a", r"c[oô]t[eé]|side(?:\s+length)?|ar[eê]te|edge"), ("r", r"rayon|radius"), ("d", r"diam[eè]tre|diameter"),
+                    ("h", r"hauteur|height")]
+_INVERSE_KNOWN = [("area", r"aire|surface|superficie|area|surface\s+area"), ("perimeter", r"p[eé]rim[eè]tre|circonf[eé]rence|perimeter|circumference"),
+                  ("volume", r"volume"), ("diagonal", r"diagonale|diagonal")]
+_CARD_RANKS = {r"as|aces?": ("as", "aces", 4, 4), r"rois?|kings?": ("rois", "kings", 4, 4), r"dames?|reines?|queens?": ("dames", "queens", 4, 4),
+               r"valets?|jacks?": ("valets", "jacks", 4, 4), r"c(?:œ|oe)urs?|hearts?": ("cœurs", "hearts", 13, 8),
+               r"piques?|spades?": ("piques", "spades", 13, 8), r"carreaux?|diamonds?": ("carreaux", "diamonds", 13, 8),
+               r"tr[eè]fles?|clubs?": ("trèfles", "clubs", 13, 8), r"figures?|face\s+cards?|t[eê]tes?": ("figures", "face cards", 12, 12),
+               r"cartes?\s+rouges?|red\s+cards?|rouges?|reds?": ("cartes rouges", "red cards", 26, 16),
+               r"cartes?\s+noires?|black\s+cards?|noires?|blacks?": ("cartes noires", "black cards", 26, 16)}
+
+
+_EMPTY_COMMANDS = {
+    r"d[eé]riv[eé]e|d[eé]river|derivative|differentiate": ("dérivée de x^2 sin(x)", "derivative of x^2 sin(x)"),
+    r"int[eé]grale|int[eé]grer|integral|integrate|primitive|antiderivative": ("intégrale de x e^x", "integral of x e^x"),
+    r"limite|limit": ("limite de sin(x)/x en 0", "limit of sin(x)/x as x -> 0"),
+    r"r[eé]soudre|solve": ("résoudre x^2 - 5x + 6 = 0", "solve x^2 - 5x + 6 = 0"),
+    r"factoriser|factor(?:ise|ize)?": ("factoriser x^2 - 4", "factor x^2 - 4"),
+    r"d[eé]velopper|expand": ("développer (x + 1)^3", "expand (x + 1)^3"),
+    r"simplifier|simplify": ("simplifier (x^2 - 1)/(x - 1)", "simplify (x^2 - 1)/(x - 1)"),
+    r"tracer|plot|graph": ("tracer sin(x)", "plot sin(x)"),
+}
+
+
+def handle_r9_misc(q, res):
+    low = q.lower().replace("’", "'").strip()
+    for pat, (fr, en) in _EMPTY_COMMANDS.items():
+        m = re.fullmatch(rf"(?:la\s+|le\s+|l'\s*|the\s+)?({pat})(?:\s+(?:de|du|des|d'|of|for))?\s*:?", low)
+        if m:
+            raise ParseError(T("Il manque l'expression après « %(c)s » : par exemple « %(e)s ».", c=m.group(1), e=pick(fr, en)))
+    # « le triangle 5, 12, 13 est-il rectangle », « is a 5, 12, 13 triangle right-angled »
+    m = (re.match(r"^(?:le\s+)?triangle\s+(?:de\s+c[oô]t[eé]s\s+|dont\s+les\s+c[oô]t[eé]s\s+(?:sont|mesurent)\s+)?" + _NUMS3 +
+                  r"\s+(?:est[- ]il|est)\s+(?:un\s+triangle\s+)?rectangle$", low)
+         or re.match(r"^(?:is\s+)?(?:a\s+|the\s+)?(?:triangle\s+(?:with\s+sides\s+)?)?" + _NUMS3 + r"(?:\s+triangle)?\s+(?:is\s+)?(?:a\s+)?"
+                     r"right(?:[- ]angled)?(?:\s+triangle)?$", low)
+         or re.match(r"^(?:is\s+)?(?:a\s+|the\s+)?triangle\s+(?:with\s+sides\s+)?" + _NUMS3 + r"\s+(?:a\s+)?right(?:[- ]angled)?(?:\s+triangle)?$", low))
+    if m:
+        a, b, c = sorted(sp.Rational(m.group(k)) for k in (1, 2, 3))
+        if a + b <= c:
+            raise ParseError(T("Ces longueurs ne forment pas un triangle (inégalité triangulaire)."))
+        res.interpretation(rf"\text{{{T('triangle de côtés')}}}\ {tex(a)},\ {tex(b)},\ {tex(c)}", f"{T('triangle de côtés')} {a}, {b}, {c}")
+        lhs, rhs = a ** 2 + b ** 2, c ** 2
+        rel = "=" if lhs == rhs else r"\neq"
+        res.add(T("Réponse"), note(T("Oui : le triangle est rectangle (réciproque du théorème de Pythagore).") if lhs == rhs else
+                                   T("Non : le triangle n'est pas rectangle.")), primary=True)
+        res.add(T("Vérification"), item(latex=rf"{tex(a)}^2 + {tex(b)}^2 = {tex(lhs)}\ {rel}\ {tex(rhs)} = {tex(c)}^2",
+                                        text=f"{a}² + {b}² = {lhs} {'=' if lhs == rhs else '≠'} {rhs} = {c}²"))
+        if lhs != rhs:
+            res.add(T("Nature"), note(T("Acutangle : tous les angles sont aigus.") if lhs > rhs else T("Obtusangle : un angle est obtus.")))
+        return True
+    # inverse problems: « côté d'un carré d'aire 50 », « radius of a circle with area 10 »
+    for unk, upat in _INVERSE_UNKNOWN:
+        m = re.match(rf"^(?:quel(?:le)?\s+est\s+|what\s+is\s+|find\s+)?(?:le\s+|la\s+|l'\s*|the\s+)?(?:{upat})\s+(?:d'\s*|de\s+|du\s+|of\s+)"
+                     rf"(?:une?\s+|la\s+|le\s+|l'\s*|an?\s+|the\s+)?(?P<shape>.+?)\s+(?:d'\s*|de\s+|dont\s+l'\s*|dont\s+la\s+|dont\s+le\s+|with\s+(?:an?\s+)?|"
+                     rf"of\s+|having\s+(?:an?\s+)?)(?P<known>{'|'.join(p for _, p in _INVERSE_KNOWN)})\s*(?:est\s+|is\s+|de\s+|of\s+|=|:)?\s*"
+                     rf"(?:[eé]gale?\s+[aà]\s+)?(?P<v>{_NUM_RE})\s*(?P<unit>[a-zµ]+[²³23]?)?$", low)
+        if not m:
+            continue
+        shape = next((s_ for s_ in _SHAPE_ORDER if re.fullmatch(rf"(?:{_SHAPES[s_][0]})", m.group("shape").strip())), None)
+        known = next(k for k, p in _INVERSE_KNOWN if re.fullmatch(p, m.group("known")))
+        if not shape:
+            return False
+        _, names, formulas = _SHAPES[shape]
+        target = "r" if unk == "d" else unk
+        if known not in formulas or names != [target]:
+            return False
+        value = parse_math(m.group("v").replace(",", "."))
+        sym = _SYMBOL_OF[target]
+        sols = [s_ for s_ in sp.solve(sp.Eq(formulas[known], value), sym) if s_.is_positive]
+        if not sols:
+            raise ParseError(T("Aucune dimension positive ne correspond."))
+        sol = sp.nsimplify(sols[0]) * (2 if unk == "d" else 1)
+        unit = m.group("unit") or ""
+        lu = re.sub(r"[²³23]$", "", unit)
+        label = {"a": T("Côté"), "r": T("Rayon"), "d": T("Diamètre"), "h": T("Hauteur")}[unk]
+        qlabel, qsym = _QUANTITY_LABELS[known]
+        res.interpretation(rf"\text{{{label} ({m.group('shape').strip()}, {qlabel().lower()} = {m.group('v')}{(' ' + unit) if unit else ''})}}",
+                           f"{label} ({m.group('shape').strip()}, {qlabel().lower()} = {m.group('v')}{(' ' + unit) if unit else ''})")
+        res.add(T("Formule"), item(latex=f"{qsym} = {tex(formulas[known])}", text=f"{qsym} = {txt(formulas[known])}"))
+        approx = "" if sol.is_Rational else f" ≈ {_sci(sp.N(sol, 15))[1]}"
+        res.add(label, item(latex=rf"{'d' if unk == 'd' else tex(sym)} = {tex(sol)}" + (rf" \approx {_sci(sp.N(sol, 15))[0]}" if approx else "")
+                            + (rf"\ \text{{{lu}}}" if lu else ""),
+                            text=f"{'d' if unk == 'd' else sym} = {txt(sol)}{approx}" + (f" {lu}" if lu else "")), primary=True)
+        return True
+    # pyramid, cone, prism or cylinder from the area of the base: « volume d'une pyramide de base 9 m² et hauteur 4 m »
+    m = re.match(r"^(?:le\s+|the\s+)?volume\s+(?:d'\s*une?\s+|du\s+|de\s+la\s+|of\s+an?\s+)?(?P<s>pyramide|c[oô]ne|prisme|cylindre|pyramid|cone|prism|cylinder)"
+                 r"\s+(?:de\s+|d'\s*|with\s+(?:a\s+)?|dont\s+la\s+)?(?:base|aire\s+de\s+(?:la\s+)?base|base\s+area|surface\s+de\s+base)\s*(?:de\s+|of\s+|=|:)?\s*"
+                 rf"(?P<B>{_NUM_RE})\s*(?P<bu>[a-z]+(?:²|\^2|2))?\s*(?:,|et|and)?\s*(?:de\s+|d'\s*|a\s+|an\s+)?(?:hauteur|height)\s*(?:de\s+|of\s+|=|:)?\s*"
+                 rf"(?P<h>{_NUM_RE})\s*(?P<hu>[a-z]+)?$", low)
+    if m:
+        B, h = parse_math(m.group("B").replace(",", ".")), parse_math(m.group("h").replace(",", "."))
+        third = m.group("s").startswith(("pyram", "c"))
+        V = B * h / 3 if third else B * h
+        unit = m.group("hu") or ""
+        res.interpretation(rf"\text{{{T('Volume')} ({m.group('s')}, {T('base')} {m.group('B')}{' ' + m.group('bu') if m.group('bu') else ''}, "
+                           rf"{T('hauteur')} {m.group('h')}{' ' + unit if unit else ''})}}",
+                           f"{T('Volume')} ({m.group('s')}, {T('base')} {m.group('B')}{' ' + m.group('bu') if m.group('bu') else ''}, "
+                           f"{T('hauteur')} {m.group('h')}{' ' + unit if unit else ''})")
+        res.add(T("Formule"), item(latex=r"V = \frac{\mathcal{B}\, h}{3}" if third else r"V = \mathcal{B}\, h",
+                                   text="V = B h / 3" if third else "V = B h"))
+        res.add(T("Volume"), item(latex=rf"V = {tex(V)}" + (rf"\ \mathrm{{{unit}^3}}" if unit else ""),
+                                  text=f"V = {txt(V)}" + (f" {unit}³" if unit else "")), primary=True)
+        return True
+    # range of a function on an interval: « image de [0, 2] par x^2 - 1 », « range of x^2 - 1 on [0, 2] »
+    m = (re.match(r"^(?:l'\s*)?(?:ensemble\s+)?image\s+de\s+(?P<I>[\[\]][^\]\[]+[\[\]])\s+par\s+(?:la\s+fonction\s+)?(?:f\s*:\s*x\s*(?:->|↦|→)\s*)?(?P<f>.+)$", low)
+         or re.match(r"^(?:l'\s*)?(?:ensemble\s+)?image\s+de\s+(?:la\s+fonction\s+)?(?P<f>.+?)\s+sur\s+(?P<I>[\[\]][^\]\[]+[\[\]])$", low)
+         or re.match(r"^(?:the\s+)?range\s+of\s+(?:the\s+function\s+)?(?P<f>.+?)\s+(?:on|over|for\s+x\s+in)\s+(?P<I>[\[\]][^\]\[]+[\[\]])$", low))
+    if m:
+        mi = re.fullmatch(r"([\[\]])\s*([^,;]+?)\s*[,;]\s*([^,;]+?)\s*([\[\]])", m.group("I").strip())
+        if not mi:
+            return False
+        a, b = parse_math(mi.group(2)), parse_math(mi.group(3))
+        text = _function_text(m.group("f"))
+        f = parse_math(text)
+        if not isinstance(f, sp.Expr) or len(f.free_symbols) != 1:
+            raise ParseError(T("Une fonction d'une variable est attendue."))
+        x = next(iter(f.free_symbols))
+        I = sp.Interval(a, b, left_open=mi.group(1) == "]", right_open=mi.group(4) == "[")
+        res.interpretation(rf"f({tex(x)}) = {tex(parse_display(text))},\quad {tex(x)} \in {sp.latex(I)}",
+                           f"f({x}) = {text}, {x} ∈ {_set_text(I)}")
+        res.pod(T("Image"), lambda: _set_items(sp.calculus.util.function_range(f, x, I), Symbol("y")), budget=8, primary=True)
+        res.pod(T("Tracé"), lambda: plotting.line_plot(x, [(tex(parse_display(text)), f)], xrange=(float(a), float(b))), budget=4)
+        return True
+    # sign of a function: « where is x^3 - x positive », « quand x^2 - 4 est-elle négative »
+    m = (re.match(r"^(?:where|when|for\s+which\s+x)\s+is\s+(?P<f>.+?)\s+(?P<s>positive|negative|non-?negative|non-?positive|zero)$", low)
+         or re.match(r"^(?:o[uù]|quand|pour\s+quel(?:le)?s\s+valeurs\s+de\s+x)\s+(?:la\s+fonction\s+)?(?P<f>.+?)\s+est[- ](?:il|elle)\s+"
+                     r"(?:strictement\s+)?(?P<s>positi(?:f|ve)|n[eé]gati(?:f|ve)|nulle?)$", low))
+    if m:
+        s_ = m.group("s")
+        rel = (">" if s_.startswith("posit") else "<" if s_.startswith(("negat", "négat", "negat")) else ">=" if s_.startswith("non-neg") or
+               s_.startswith("nonneg") else "<=" if s_.startswith(("non-pos", "nonpos")) else "=")
+        if s_.startswith("n") and s_[1:3] in ("ég", "eg"):
+            rel = "<"
+        return _dispatch(f"{_function_text(m.group('f'))} {rel} 0", res, handle_r9_misc)
+    # numbers in words: « cent vingt-trois plus quarante-cinq »
+    expr = _words_expression(q)
+    if expr:
+        return _dispatch(expr, res, handle_r9_misc)
+    m = re.match(r"^(?P<w>.+?)\s+(?:en\s+chiffres|in\s+(?:digits|figures|numbers))$", low)
+    if m and re.fullmatch(rf"{_NUMBER_WORD}(?:[\s-]+{_NUMBER_WORD})*", m.group("w")):
+        v = _words_to_int(m.group("w"))
+        if v is not None:
+            res.interpretation(rf"\text{{{m.group('w')}}}", m.group("w"))
+            res.add(T("En chiffres"), item(sp.Integer(v)), primary=True)
+            return True
+    # cards: « tirer 2 as dans un jeu de 52 cartes », « probability of drawing 2 aces »
+    m = re.match(r"^(?:(?:la\s+)?probabilit[eé]\s+de\s+|(?:the\s+)?probability\s+of\s+)?(?:tirer|piocher|obtenir|avoir|drawing|getting|draw)\s+"
+                 r"(?P<k>\d+|deux|trois|quatre|un|une|two|three|four|one|an?)\s+(?P<what>[a-zœéèêû ]+?)"
+                 r"(?:\s+(?:en\s+(?:tirant|piochant)|(?:when\s+)?drawing|in|parmi|sur|out\s+of|from)\s+(?P<n>\d+|deux|trois|quatre|cinq|two|three|four|five)\s+cartes?|"
+                 r"\s+(?:in|from|out\s+of)\s+(?P<n2>\d+)\s+(?:cards?|draws?))?"
+                 r"(?:\s+(?:dans|d'|from|in|with)\s*(?:un|une|le|a|the)?\s*(?:jeu|paquet|deck)\s+(?:de\s+|of\s+)?(?P<N>52|32|54)\s*(?:cartes|cards)?|"
+                 r"\s+(?:from|in)\s+(?:a\s+)?(?P<N2>52|32)[- ]card\s+deck|\s+(?:from|in|dans)\s+(?:a|un)\s+(?:deck|jeu)(?:\s+of\s+cards)?)?$", low)
+    if m:
+        words = {"un": 1, "une": 1, "one": 1, "a": 1, "an": 1, "deux": 2, "two": 2, "trois": 3, "three": 3, "quatre": 4, "four": 4, "cinq": 5, "five": 5}
+        k = int(m.group("k")) if m.group("k").isdigit() else words[m.group("k")]
+        nraw = m.group("n") or m.group("n2")
+        n = (int(nraw) if nraw.isdigit() else words[nraw]) if nraw else k
+        N = int(m.group("N") or m.group("N2") or 52)
+        what = m.group("what").strip()
+        found = next((v for p, v in _CARD_RANKS.items() if re.fullmatch(rf"(?:{p})", what)), None)
+        if not found:
+            return False
+        fr, en, K52, K32 = found
+        if k == 1 and n == 1 and not (m.group("N") or m.group("N2")):
+            return False          # a single card: the card handler further down
+        K = K52 if N in (52, 54) else K32
+        if k > n or n > N or k > K:
+            raise ParseError(T("Tirage impossible avec ce jeu."))
+        P = sp.binomial(K, k) * sp.binomial(N - K, n - k) / sp.binomial(N, n)
+        plural = pick(fr, en)
+        label = plural if k != 1 else " ".join(w if w == "as" else "ace" if w == "aces" else re.sub(r"(?<=[a-zœèé])[sx]$", "", w)
+                                                for w in plural.split())
+        cards = T("%(n)s carte parmi %(N)s", n=n, N=N) if n == 1 else T("%(n)s cartes parmi %(N)s", n=n, N=N)
+        res.interpretation(rf"\text{{{T('tirage sans remise')}{pick(' : ', ': ')}{k} {label}, {cards}}}",
+                           f"{T('tirage sans remise')}{pick(' : ', ': ')}{k} {label}, {cards}")
+        res.add(T("Probabilité"), [item(latex=rf"P = \frac{{\binom{{{K}}}{{{k}}} \binom{{{N - K}}}{{{n - k}}}}}{{\binom{{{N}}}{{{n}}}}} = {tex(P)}"
+                                           + (rf" \approx {_sci(sp.N(P, 15))[0]}" if P not in (0, 1) else ""),
+                                           text=f"P = C({K},{k}) C({N - K},{n - k}) / C({N},{n}) = {txt(P)}"
+                                           + (f" ≈ {_sci(sp.N(P, 15))[1]}" if P not in (0, 1) else "")),
+                                      item(latex=rf"{_sci(sp.N(100 * P, 15))[0]}\,\%", text=f"{_sci(sp.N(100 * P, 15))[1]} %")], primary=True)
+        res.add(T("Loi hypergéométrique"), note(T("%(K)s %(w)s dans un jeu de %(N)s cartes ; probabilité d'en obtenir exactement %(k)s "
+                                                    "en tirant %(n)s cartes sans remise.", K=K, w=plural, N=N, n=n, k=k)))
+        if n > k or k > 1:
+            atl = 1 - sp.binomial(N - K, n) / sp.binomial(N, n)
+            res.add(T("Au moins un"), item(latex=rf"1 - \frac{{\binom{{{N - K}}}{{{n}}}}}{{\binom{{{N}}}{{{n}}}}} = {tex(atl)} \approx {_sci(sp.N(atl, 15))[0]}",
+                                           text=f"{txt(atl)} ≈ {_sci(sp.N(atl, 15))[1]}"))
+        return True
+    # lists ending with « et » / « and »: « moyenne de 12, 15, 9 et 20 »
+    m = re.match(r"^(?P<head>.+?\b(?:de|des|du|of)\s+)(?P<list>-?\d+(?:\.\d+)?(?:\s*[,;]\s*-?\d+(?:\.\d+)?)+)\s+(?:et|and)\s+(?P<last>-?\d+(?:\.\d+)?)$", q, re.I)
+    if m:
+        return _dispatch(f"{m.group('head')}{m.group('list')}, {m.group('last')}", res, handle_r9_misc, fall_through=True)
+    return False
+
+
+# ------------------------------------------------------------------ everyday
+
+def _duration_minutes(text):
+    """'1h45', '1 h 45', '2:30', '90 min', '1.5 h' -> minutes (exact)."""
+    t = text.strip().lower()
+    m = re.fullmatch(r"(\d+)\s*h(?:eures?|ours?|rs?)?\s*(?:(\d{1,2})\s*(?:min(?:utes?)?)?)?", t) or re.fullmatch(r"(\d+):(\d{2})", t)
+    if m:
+        return int(m.group(1)) * 60 + int(m.group(2) or 0)
+    m = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*(h|heures?|hours?|hrs?|min|minutes?|s|secondes?|seconds?)", t)
+    if m:
+        v = sp.nsimplify(m.group(1).replace(",", "."))
+        unit = m.group(2)
+        return v * 60 if unit.startswith("h") else v if unit.startswith("m") else v / 60
+    return None
+
+
+def _hm(minutes):
+    minutes = sp.nsimplify(minutes)
+    sign = "−" if minutes < 0 else ""
+    minutes = abs(minutes)
+    h = int(minutes // 60)
+    mn = minutes - 60 * h
+    if mn == int(mn):
+        return f"{sign}{h} h {int(mn):02d}"
+    return f"{sign}{h} h {num_str(mn, 4)[0]} min"
+
+
+def handle_everyday_extras(q, res):
+    low = q.lower().replace("’", "'")
+    # VAT
+    m = (re.match(r"^(?:la\s+)?tva\s+(?:de\s+)?" + _P + r"\s+(?:sur|pour)\s+" + _X + r"(?:\s+ht)?$", q, re.I)
+         or re.match(r"^" + _P + r"\s+(?:vat|tva|sales\s+tax|tax)\s+on\s+" + _X + r"$", q, re.I))
+    if m:
+        p, x = sp.nsimplify(m.group("p").replace(",", ".")), _amount(m.group("x"))
+        if x is None:
+            return False
+        vat = x * p / 100
+        res.interpretation(T(r"\text{TVA de } %(p)s\,\%% \text{ sur } %(x)s", p=tex(p), x=_money(x)), T("TVA de %(p)s %% sur %(x)s", p=p, x=_money(x)))
+        res.add(T("Prix TTC"), item(latex=rf"{_money(x)} \times {_pct_num(1 + p / 100)} = {_money(x + vat)}",
+                                    text=f"{_money(x)} × {_pct_num(1 + p / 100)} = {_money(x + vat)}"), primary=True)
+        res.add(T("Montant de la TVA"), item(latex=_money(vat), text=_money(vat)))
+        return True
+    m = (re.match(r"^(?:le\s+)?prix\s+ht\s+(?:de|d'un\s+(?:article|produit)\s+(?:de|à))\s+" + _X + r"\s+ttc\s+(?:avec\s+(?:une\s+)?(?:tva|taxe)\s+(?:de\s+)?|"
+                  r"[aà]\s+)" + _P + r"(?:\s+de\s+tva)?$", q, re.I)
+         or re.match(r"^(?:the\s+)?(?:price\s+(?:before|excluding|without)\s+(?:tax|vat)|pre-tax\s+price)\s+(?:of|for)\s+" + _X +
+                     r"\s+(?:with|including|at)\s+" + _P + r"\s*(?:vat|tax)?$", q, re.I))
+    if m:
+        p, x = sp.nsimplify(m.group("p").replace(",", ".")), _amount(m.group("x"))
+        if x is None:
+            return False
+        ht = x / (1 + p / 100)
+        res.interpretation(T(r"%(x)s \text{ TTC, TVA } %(p)s\,\%%", x=_money(x), p=tex(p)), T("%(x)s TTC, TVA %(p)s %%", x=_money(x), p=p))
+        res.add(T("Prix HT"), item(latex=rf"\frac{{{_money(x)}}}{{{_pct_num(1 + p / 100)}}} = {_money(ht)}", text=f"{_money(x)} / {_pct_num(1 + p / 100)} = {_money(ht)}"),
+                primary=True)
+        res.add(T("Montant de la TVA"), item(latex=_money(x - ht), text=_money(x - ht)))
+        return True
+    # rule of three
+    m = (re.match(r"^(?:r[eè]gle\s+de\s+trois|proportionnalit[eé])\s*:?\s*(\d+(?:[.,]\d+)?)\s*([^\d,;]*?)\s+(?:pour|co[uû]tent|=|->|→)\s+"
+                  r"(\d+(?:[.,]\d+)?)\s*([^\d,;]*?)\s*[,;]\s*(\d+(?:[.,]\d+)?)\s*([^\d,;?]*?)\s*(?:\?|=\s*\?|->\s*\?|→\s*\?)?$", q, re.I)
+         or re.match(r"^if\s+(\d+(?:\.\d+)?)\s*([a-z ]*?)\s+costs?\s+\$?(\d+(?:\.\d+)?)\s*([a-z$€£]*)\s*,\s*how\s+much\s+(?:do|does|will)\s+"
+                     r"(\d+(?:\.\d+)?)\s*([a-z ]*?)\s+cost\s*\??$", q, re.I))
+    if m:
+        a, ua, b, ub, c, uc = (m.group(i) for i in range(1, 7))
+        a, b, c = (sp.nsimplify(v.replace(",", ".")) for v in (a, b, c))
+        if a == 0:
+            raise ParseError(T("Division par zéro."))
+        r = b * c / a
+        ub = (ub or "").strip()
+        res.interpretation(rf"{tex(a)} \to {tex(b)},\quad {tex(c)} \to\ ?", f"{a} → {b}, {c} → ?")
+        res.add(T("Résultat"), item(latex=rf"\frac{{{tex(b)} \times {tex(c)}}}{{{tex(a)}}} = {num_str(r, 8)[0]}" + (rf"\ \text{{{ub}}}" if ub else ""),
+                                    text=f"{num_str(r, 8)[0]} {ub}".strip()), primary=True)
+        unit = (ua or "").strip()
+        rate = num_str(b / a, 8)[0] + (f" {ub}" if ub else "")
+        if unit:
+            rate += f"/{unit}" if ub else f" {pick('par', 'per')} {unit}"
+        res.add(T("Valeur unitaire"), item(latex=rf"\text{{{rate}}}", text=rate))
+        return True
+    # durations: conversion and arithmetic
+    m = (re.match(r"^(?:convertir\s+)?(\d+\s*h\s*\d{1,2}|\d+:\d{2})\s+(?:en|to|in)\s+(minutes?|min|heures?|hours?|h|secondes?|seconds?|s)$", low)
+         or re.match(r"^(?:convert\s+)?(\d+\s*h\s*\d{1,2}|\d+:\d{2})\s+(?:to|in|into)\s+(minutes?|min|hours?|h|seconds?|s)$", low))
+    if m:
+        mins = _duration_minutes(m.group(1))
+        unit = m.group(2)
+        if unit.startswith(("min",)) or unit == "min":
+            v, lab = mins, "min"
+        elif unit.startswith(("h",)):
+            v, lab = mins / 60, "h"
+        else:
+            v, lab = mins * 60, "s"
+        res.interpretation(rf"\text{{{m.group(1)}}} \to \text{{{lab}}}", f"{m.group(1)} → {lab}")
+        res.add(T("Résultat"), item(latex=rf"{num_str(v, 8)[0]}\ \text{{{lab}}}", text=f"{num_str(v, 8)[0]} {lab}"), primary=True)
+        return True
+    if re.fullmatch(r"\s*(?:\d+\s*h\s*\d{0,2}|\d+:\d{2})(?:\s*[-+]\s*(?:\d+\s*h\s*\d{0,2}|\d+:\d{2}))+\s*", low):
+        toks = re.findall(r"([-+]?)\s*(\d+\s*h\s*\d{0,2}|\d+:\d{2})", low)
+        total = sum((-1 if sgn == "-" else 1) * _duration_minutes(t) for sgn, t in toks)
+        res.interpretation(" ".join((s_ or "") + " " + t for s_, t in toks).strip(), low)
+        res.add(T("Résultat"), item(latex=rf"\text{{{_hm(total)}}}", text=_hm(total)), primary=True)
+        res.add(T("En minutes"), item(latex=f"{total}", text=f"{total} min"))
+        if total >= 24 * 60:
+            days = f"{int(total // 1440)} {pick('j', 'd')} {_hm(total % 1440)}"
+            res.add(T("En jours"), item(latex=rf"\text{{{days}}}", text=days))
+        return True
+    # speed from distance and duration
+    m = (re.match(r"^(?:la\s+)?vitesse\s+(?:moyenne\s+)?(?:de|pour|d'un\s+trajet\s+de|si\s+on\s+parcourt)\s+(\d+(?:[.,]\d+)?)\s*(km|m)\s+en\s+(.+)$", low)
+         or re.match(r"^(?:the\s+)?(?:average\s+)?speed\s+(?:for|of|to\s+(?:cover|travel))\s+(\d+(?:\.\d+)?)\s*(km|m|miles?|mi)\s+in\s+(.+)$", low))
+    if m:
+        dist = sp.nsimplify(m.group(1).replace(",", "."))
+        mins = _duration_minutes(m.group(3))
+        if mins is None or mins == 0:
+            return False
+        unit = m.group(2)
+        hours = mins / 60
+        if unit == "m":
+            v = dist / (mins * 60)
+            res.interpretation(rf"{tex(dist)}\ \text{{m}},\ {tex(mins * 60)}\ \text{{s}}", f"{dist} m, {mins * 60} s")
+            res.add(T("Vitesse"), [item(latex=rf"{num_str(v, 8)[0]}\ \text{{m/s}}", text=f"{num_str(v, 8)[0]} m/s"),
+                                   item(latex=rf"{num_str(v * sp.Rational(18, 5), 8)[0]}\ \text{{km/h}}", text=f"{num_str(v * sp.Rational(18, 5), 8)[0]} km/h")],
+                    primary=True)
+        else:
+            lab = "km/h" if unit == "km" else "mph"
+            v = dist / hours
+            res.interpretation(rf"{tex(dist)}\ \text{{{unit}}},\ \text{{{_hm(mins)}}}", f"{dist} {unit}, {_hm(mins)}")
+            rows = [item(latex=rf"\frac{{{tex(dist)}}}{{{tex(hours)}}} = {num_str(v, 8)[0]}\ \text{{{lab}}}", text=f"{num_str(v, 8)[0]} {lab}")]
+            if unit == "km":
+                rows.append(item(latex=rf"{num_str(v * sp.Rational(5, 18), 8)[0]}\ \text{{m/s}}", text=f"{num_str(v * sp.Rational(5, 18), 8)[0]} m/s"))
+            res.add(T("Vitesse"), rows, primary=True)
+        res.add(T("Formule"), item(latex=r"v = \frac{d}{t}", text="v = d / t"))
+        return True
+    # weighted mean in plain words
+    m = (re.match(r"^(?:la\s+)?moyenne\s+(?!pond)(?:de\s+|des\s+notes\s+)?(.+?)\s+avec\s+(?:les\s+)?(?:coefficients?|poids)\s+(.+)$", q, re.I)
+         or re.match(r"^(?:the\s+)?(?:mean|average)\s+of\s+(.+?)\s+with\s+(?:the\s+)?(?:weights?|coefficients?)\s+(.+)$", q, re.I))
+    if m:
+        return handle_integer_functions(f"moyenne pondérée de {m.group(1)} avec coefficients {m.group(2)}", res)
+    # a out of b as a percentage
+    m = (re.match(r"^(?:le\s+)?pourcentage\s+(?:de\s+)?(\d+(?:[.,]\d+)?)\s+sur\s+(\d+(?:[.,]\d+)?)$", low)
+         or re.match(r"^(\d+(?:[.,]\d+)?)\s+sur\s+(\d+(?:[.,]\d+)?)\s+en\s+pourcentage$", low)
+         or re.match(r"^(\d+(?:\.\d+)?)\s+out\s+of\s+(\d+(?:\.\d+)?)(?:\s+as\s+a\s+percent(?:age)?|\s+in\s+percent)?$", low))
+    if m:
+        a, b = sp.nsimplify(m.group(1).replace(",", ".")), sp.nsimplify(m.group(2).replace(",", "."))
+        if b == 0:
+            raise ParseError(T("Division par zéro."))
+        pct = a / b * 100
+        res.interpretation(rf"\frac{{{tex(a)}}}{{{tex(b)}}} \times 100", f"{a}/{b} × 100")
+        res.add(T("Résultat"), item(latex=rf"{_pct_num(pct)}\,\%", text=f"{_pct_num(pct)} %"), primary=True)
+        res.add(T("Fraction"), item(sp.Rational(a, b) if a.is_Rational and b.is_Rational else a / b))
+        return True
+    # successive percentage changes
+    if re.search(r"\b(?:puis|then|followed\s+by)\b", low) and low.count("%") >= 2:
+        parts = re.split(r"\s+(?:puis|then|followed\s+by)\s+", low)
+        factors = []
+        for part in parts:
+            mp_ = re.search(r"(-?\d+(?:[.,]\d+)?)\s*%", part)
+            if not mp_:
+                return False
+            v = sp.nsimplify(mp_.group(1).replace(",", "."))
+            down = re.search(r"r[eé]duction|remise|baisse|diminution|rabais|soldes?|off|discount|decrease|down|moins", part)
+            up = re.search(r"hausse|augmentation|majoration|increase|up|plus", part)
+            if not down and not up:
+                down_prev = factors and factors[-1][1]
+                down = down_prev
+            sign = -1 if down else 1
+            factors.append((1 + sign * v / 100, bool(down)))
+        mult = sp.Mul(*[f for f, _ in factors])
+        change = (mult - 1) * 100
+        res.interpretation(r" \times ".join(_pct_num(f) for f, _ in factors), " × ".join(_pct_num(f) for f, _ in factors))
+        res.add(T("Variation globale"), item(latex=rf"{'+' if change > 0 else ''}{_pct_num(change)}\,\%", text=f"{'+' if change > 0 else ''}{_pct_num(change)} %"),
+                primary=True)
+        res.add(T("Coefficient multiplicateur global"), item(latex=r" \times ".join(_pct_num(f) for f, _ in factors) + f" = {_pct_num(mult)}",
+                                                             text=" × ".join(_pct_num(f) for f, _ in factors) + f" = {_pct_num(mult)}"))
+        res.add(T("Remarque"), note(T("Les pourcentages successifs se multiplient : ils ne s'additionnent pas.")))
+        return True
+    # fuel consumption
+    m = (re.match(r"^(?:la\s+)?consommation\s+(?:de\s+)?(\d+(?:[.,]\d+)?)\s*l(?:itres?)?\s*(?:aux|/|pour)\s*100\s*km\s+(?:pour|sur)\s+(\d+(?:[.,]\d+)?)\s*km$", low)
+         or re.match(r"^(?:the\s+)?fuel\s+(?:needed\s+)?for\s+(\d+(?:\.\d+)?)\s*km\s+at\s+(\d+(?:\.\d+)?)\s*l\s*/\s*100\s*km$()", low))
+    if m:
+        if m.lastindex == 3:
+            dist, cons = sp.nsimplify(m.group(1)), sp.nsimplify(m.group(2))
+        else:
+            cons, dist = sp.nsimplify(m.group(1).replace(",", ".")), sp.nsimplify(m.group(2).replace(",", "."))
+        fuel = cons * dist / 100
+        res.interpretation(rf"{tex(cons)}\ \text{{L/100 km}},\ {tex(dist)}\ \text{{km}}", f"{cons} L/100 km, {dist} km")
+        res.add(T("Carburant nécessaire"), item(latex=rf"\frac{{{tex(cons)} \times {tex(dist)}}}{{100}} = {num_str(fuel, 8)[0]}\ \text{{L}}",
+                                                text=f"{num_str(fuel, 8)[0]} L"), primary=True)
+        return True
+    # n-th roots in words
+    m = re.match(r"^(?:the\s+)?(fourth|fifth|sixth|seventh|eighth|ninth|tenth|(\d+)(?:st|nd|rd|th))\s+root\s+of\s+(.+)$", low)
+    if m:
+        k = {"square": 2, "cube": 3, "cubic": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10}.get(
+            m.group(1)) or int(m.group(2))
+        v = parse_math(m.group(3))
+        if not v.is_number:
+            return False
+        r = sp.real_root(v, k) if v.is_real and v < 0 and k % 2 else sp.root(v, k)
+        number_pods(sp.nsimplify(r) if r.is_number else r, f"({m.group(3)})^(1/{k})", res)
+        return True
+    return False
+
+
+# ================================================================== fractions of a quantity, questions out of scope, more everyday questions
+
+_FRACTION_WORDS = {"moitie": sp.Rational(1, 2), "half": sp.Rational(1, 2), "tiers": sp.Rational(1, 3),
+                   "third": sp.Rational(1, 3), "quart": sp.Rational(1, 4), "quarter": sp.Rational(1, 4),
+                   "double": S(2), "triple": S(3), "twice": S(2)}
+
+
+def handle_fraction_of(q, res):
+    """« 2/3 de 90 », « la moitié de 45 », « a third of 90 »."""
+    low = strip_accents(q.lower())
+    m = re.match(r"^(?:(?:la|le|un|une|a|the)\s+)?(moitie|half|tiers|third|quart|quarter|double|triple|twice)\s+(?:de\s+|d'\s*|of\s+)?"
+                 r"(\d+(?:[.,]\d+)?)$", low)
+    if m:
+        frac, value = _FRACTION_WORDS[m.group(1)], sp.Rational(m.group(2).replace(",", "."))
+        label = m.group(1)
+    else:
+        m = re.match(r"^(\d+\s*/\s*\d+|\d+[.,]\d+)\s+(?:de|of|d')\s*(\d+(?:[.,]\d+)?)$", low)
+        if not m:
+            return False
+        frac, value = sp.Rational(m.group(1).replace(",", ".").replace(" ", "")), sp.Rational(m.group(2).replace(",", "."))
+        label = None
+    r = frac * value
+    res.interpretation(rf"{tex(frac)} \times {tex(value)}", f"{frac} × {value}")
+    res.add(T("Résultat"), item(latex=tex(r) + ("" if r.is_Integer else rf" \approx {num_str(r, 10)[0]}"),
+                                text=str(r) + ("" if r.is_Integer else f" ≈ {num_str(r, 10)[0]}")), primary=True)
+    return True
+
+
+_OUT_OF_SCOPE = re.compile(
+    r"^(?:(?:quelle?\s+est\s+|what\s+is\s+|who\s+is\s+|qui\s+est\s+)?(?:la\s+|le\s+|l'\s*|the\s+)?)?"
+    r"(?:superficie\s+(?:du|de\s+la|de\s+l'|des)|pr[eé]sident|president|"
+    r"m[eé]t[eé]o|weather|temp[eé]rature\s+[aà]|monnaie|currency|langue\s+officielle|official\s+language|"
+    r"hauteur\s+de\s+la\s+tour|height\s+of\s+the\s+(?:eiffel|empire)|altitude\s+du|date\s+de\s+naissance|birthday\s+of|"
+    r"cours\s+(?:de\s+l'|du)\s*(?:action|euro|dollar|bitcoin)|stock\s+price|prix\s+du|"
+    r"plus\s+haute?s?\s+(?:sommets?|montagnes?|pics?)|(?:sommet|montagne|pic)s?\s+(?:le|la|les)\s+plus\s+haute?s?|"
+    r"(?:highest|tallest)\s+(?:mountains?|peaks?|summits?)|plus\s+longs?\s+(?:fleuves?|rivi[eè]res?)|longest\s+rivers?|"
+    r"plus\s+grands?\s+(?:lacs?|d[eé]serts?|oc[eé]ans?|[iî]les?)|(?:largest|biggest)\s+(?:lakes?|deserts?|oceans?|islands?))\b", re.I)
+
+
+def handle_out_of_scope(q, res):
+    if _OUT_OF_SCOPE.match(q.strip()):
+        raise ParseError(T("Symbolic est un moteur de calcul : en dehors de la géographie (pays, villes, population, "
+                           "PIB, distances), il ne contient pas de données encyclopédiques (météo, actualité, "
+                           "dirigeants, monnaies…)."))
+    return False
+
+
+def handle_everyday_more(q, res):
+    low = q.lower().replace("’", "'").strip()
+    # chained percentages: « 10 % de 10 % de 1000 »
+    m = re.match(r"^((?:\s*\d+(?:[.,]\d+)?\s*%\s*(?:de|of|du|d')\s*){2,})(.+)$", low)
+    if m:
+        pcts = [sp.nsimplify(v.replace(",", ".")) for v in re.findall(r"(\d+(?:[.,]\d+)?)\s*%", m.group(1))]
+        base = parse_math(m.group(2))
+        if not getattr(base, "is_number", False):
+            return False
+        v = base
+        for p in reversed(pcts):
+            v = v * p / 100
+        res.interpretation(r" \times ".join(rf"{tex(p)}\,\%" for p in pcts) + rf" \times {tex(base)}", q)
+        res.add(T("Résultat"), item(sp.nsimplify(v)), primary=True)
+        res.add(T("Pourcentage global"), item(latex=rf"{tex(sp.nsimplify(sp.Mul(*pcts) / 100 ** (len(pcts) - 1)))}\,\%",
+                                              text=f"{txt(sp.nsimplify(sp.Mul(*pcts) / 100 ** (len(pcts) - 1)))} %"))
+        return True
+    # a physical constant converted: « vitesse de la lumière en km/h »
+    m = re.match(r"^(.+?)\s+(?:en|in|to|into)\s+(.+)$", q, re.I)
+    if m:
+        c = find_constant(m.group(1))
+        if c:
+            name, quantity, symbol, si = c
+            found = split_conversion(f"1 {unit_text(si)} en {m.group(2)}")
+            if found:
+                target = found[3]
+                ratio = sp.simplify(sp.physics.units.convert_to(quantity, target) / target)
+                if ratio.free_symbols or ratio.atoms(sp.physics.units.Quantity):
+                    raise ParseError(T("Unités incompatibles : les dimensions ne correspondent pas."))
+                sl, stx = sci(ratio, 12)
+                res.interpretation(rf"\text{{{name}}}\;({symbol}) \;\to\; {unit_label(target)}", f"{name} → {m.group(2)}")
+                res.add(T("Résultat"), item(latex=f"{symbol} = {sl}\\;{unit_label(target)}", text=f"{stx} {unit_text(target)}"), primary=True)
+                return True
+    # « seconds in a year », « secondes dans une année »
+    m = (re.match(r"^(?:how\s+many\s+)?([a-z]+)\s+(?:are\s+there\s+)?in\s+(?:a|an|one)\s+([a-z]+)\s*\??$", low)
+         or re.match(r"^(?:combien\s+(?:de\s+|d')\s*)?([a-zéèû]+)\s+(?:y\s+a-t-il\s+)?(?:dans|en)\s+(?:un|une)\s+([a-zéèû]+)\s*\??$", low))
+    if m:
+        q2 = f"1 {m.group(2)} en {m.group(1)}"
+        try:
+            if handle_units(q2, res):
+                return True
+        except ParseError:
+            return False
+    return False

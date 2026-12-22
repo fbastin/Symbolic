@@ -170,7 +170,10 @@ que lu comme un produit de lettres : `mod` n'est jamais m·o·d. Seules les
 ```
 symbolic/
   parsing.py    lecture sûre des expressions (notation « naturelle », liste blanche)
-  engine.py     reconnaissance de la requête + calcul des panneaux (« pods »)
+  engine.py     point d'entrée : ordre de priorité des modules de calcul, réécriture des énoncés
+  handlers/     reconnaissance des requêtes et calcul des panneaux (« pods »), un module par thème :
+                calculus.py, algebra.py, arithmetic.py, probability.py, geometry.py… ;
+                common.py (outils partagés), generic.py (expression seule, équation, résolution)
   units.py      conversions d'unités et constantes physiques
   chemistry.py  masses atomiques, lecture des formules chimiques, équilibrage des réactions
   geo.py        données géographiques d'Earth : recherche des lieux, capitales, séries, sphère

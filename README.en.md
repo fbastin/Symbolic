@@ -163,7 +163,10 @@ variable, `mx`, `kt`, `ax`.
 ```
 symbolic/
   parsing.py    safe reading of expressions ("natural" notation, whitelist)
-  engine.py     recognizing the query + computing the panels ("pods")
+  engine.py     entry point: order of priority of the handlers, rewriting of textbook wording
+  handlers/     recognizing queries and computing the panels ("pods"), one module per topic:
+                calculus.py, algebra.py, arithmetic.py, probability.py, geometry.py…;
+                common.py (shared tools), generic.py (bare expression, equation, solving)
   units.py      unit conversions and physical constants
   chemistry.py  atomic masses, reading chemical formulas, balancing reactions
   geo.py        Earth's geographic data: place lookup, capitals, series, sphere
