@@ -186,9 +186,22 @@ code { font-family: var(--mono); font-size: .92em; background: var(--surface-2);
 .item .caption {
   flex: 0 0 auto; font-size: 12px; color: var(--text-secondary); min-width: 92px;
 }
-.math { overflow-x: auto; overflow-y: hidden; max-width: 100%; padding: 2px 0; flex: 1; }
+.math { overflow-x: auto; overflow-y: hidden; max-width: 100%; padding: 2px 0; flex: 1; --math-bg: var(--surface-1); }
 .math .katex-display { margin: 6px 0; text-align: left; }
 .math .katex-display > .katex { text-align: left; }
+/* too wide for its box: broken after "=", "+"… (app.js), the next lines indented */
+.math.wrap { line-height: 2.1; padding: 4px 0 4px 1.2em; text-indent: -1.2em; }
+/* still too wide: a shadow on the side that has more, hidden at the ends by the background scrolling with it */
+.math.scrolls {
+  background:
+    linear-gradient(to right, var(--math-bg) 40%, transparent) left center / 28px 100% no-repeat local,
+    linear-gradient(to left, var(--math-bg) 40%, transparent) right center / 28px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--text-secondary) 45%, transparent), transparent)
+      left center / 12px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--text-secondary) 45%, transparent), transparent)
+      right center / 12px 100% no-repeat scroll;
+}
+.steps .math { --math-bg: color-mix(in srgb, var(--accent-soft) 45%, var(--surface-1)); }
 .math.raw, .plaintext { font-family: var(--mono); font-size: 14px; white-space: pre-wrap; word-break: break-all; }
 .plain { margin: 6px 0; flex: 1; }
 .plaintext { background: var(--surface-2); border-radius: 6px; padding: 8px 10px; margin-top: 8px; }
@@ -258,9 +271,19 @@ code { font-family: var(--mono); font-size: .92em; background: var(--surface-2);
 footer { text-align: center; color: var(--text-secondary); font-size: 12px; padding: 18px; }
 
 @media (max-width: 560px) {
-  .top { padding-top: 18px; }
+  .top { padding: 18px 12px 10px; }
   .tagline { display: none; }
-  .item { flex-direction: column; align-items: flex-start; gap: 0; }
+  main { padding: 8px 12px 32px; }
+  .pod-body { padding: 8px 12px 10px; }
+  .pod > header { flex-wrap: wrap; row-gap: 2px; padding: 8px 12px; }      /* buttons under a long title */
+  .pod-actions { margin-left: auto; }
+  .item { flex-direction: column; align-items: stretch; gap: 0; }
+  .item .math { width: 100%; }
+  /* steps: a narrower indent per level, so that deep steps keep room for their formulas */
+  .step-list { padding: 0 12px 10px; }
+  .step { padding-left: calc(var(--depth) * 12px); }
+  .step.step-sub { margin-left: calc(var(--depth) * 12px - 8px); padding-left: 8px; }
+  .steps-head { padding: 8px 12px; }
 }
 .step .math { overflow-x: auto; }
 

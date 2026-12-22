@@ -8,6 +8,11 @@
   const SERIES = ["--series-1", "--series-2", "--series-3"];
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const color = (k) => css(SERIES[k % SERIES.length]);
+  // the room a plot has: the container's width without its padding (0 when it is not laid out)
+  const room = (node) => {
+    const cs = getComputedStyle(node);
+    return Math.max(0, node.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0));
+  };
 
   function el(tag, attrs = {}, parent) {
     const node = document.createElementNS(NS, tag);
@@ -71,7 +76,7 @@
 
   /* ------------------------------------------------------------ frame */
   function frame(container, opts) {
-    const width = Math.max(280, Math.min(opts.maxWidth || 760, container.clientWidth || 640));
+    const width = Math.max(280, Math.min(opts.maxWidth || 760, room(container) || 640));
     const height = opts.square ? Math.min(width, 440) : Math.round(Math.min(340, Math.max(230, width * 0.48)));
     const plotW = opts.square ? height : width;
     const m = { l: 52, r: 14, t: 10, b: 30 };
@@ -533,7 +538,7 @@
 
   /* ------------------------------------------------------------ surface (3D) */
   function surfacePlot(container, p) {
-    const width = Math.max(280, Math.min(620, container.clientWidth || 600));
+    const width = Math.max(220, Math.min(620, room(container) || 600));
     const height = Math.round(Math.min(width * 0.8, 440));
     const box = document.createElement("div");
     box.className = "plot plot3d";
@@ -721,7 +726,7 @@
 
   function mapPlot(container, p) {
     const DEG = Math.PI / 180;
-    const width = Math.max(280, Math.min(760, container.clientWidth || 640));
+    const width = Math.max(280, Math.min(760, room(container) || 640));
     let lonC = 0, latC = 12, latSpan = 145, k = 1;          // whole world, from 60° S to 85° N
     let height = Math.round(width / 2.4);
     if (p.view) {
@@ -797,7 +802,7 @@
   /* ------------------------------------------------------------ probability tree
    * p.root = {children: [{label, plabel, llabel?, hl?, children?}, …]}: labels are LaTeX; the branch weight plabel
    * sits on the branch, the leaf caption llabel to the right of the leaf; hl marks the branches that lead to the answer. */
-  function treePlot(container, p) {
+  function treePlot(container, p, leafWidth) {
     const leaves = [];
     let depth = 0, longest = 0;
     (function walk(n, d) {
@@ -807,8 +812,8 @@
       else { leaves.push(n); longest = Math.max(longest, (n.llabel || "").replace(/\\[a-z]+|[{}]/g, "").length); }
     })(p.root, 0);
     if (!depth) return;
-    const width = Math.max(300, Math.min(720, container.clientWidth || 600));
-    const leafW = Math.min(width * 0.42, 16 + 7.5 * longest);
+    const width = Math.max(240, Math.min(720, room(container) || 600));
+    const leafW = leafWidth || Math.min(width * 0.42, 16 + 7.5 * longest);
     const rowH = leaves.length > 8 ? 30 : 42;
     const height = leaves.length * rowH + 8;
     const x0 = 12, colW = (width - leafW - x0 - 20) / depth;
@@ -847,6 +852,18 @@
       });
     })(p.root);
     el("circle", { cx: p.root.x, cy: p.root.y, r: 3.5, class: "tree-root" }, svg);
+    // the room for the leaf captions was guessed from their length: measured (again once the fonts are in), the
+    // tree is laid out anew with more room when a caption sticks out
+    const fit = () => {
+      if (!box.isConnected) return;
+      const right = Math.max(0, ...[...box.querySelectorAll(".tree-leaf")].map((d) => d.offsetLeft + d.offsetWidth));
+      if (right > width - 2 && leafW < width * 0.75) {
+        box.remove();
+        treePlot(container, p, Math.min(width * 0.75, leafW + right - width + 6));
+      }
+    };
+    fit();
+    if (box.isConnected && document.fonts) document.fonts.ready.then(fit);
   }
 
   window.SymbolicPlot = {

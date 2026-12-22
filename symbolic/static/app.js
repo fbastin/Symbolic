@@ -10,10 +10,74 @@
   const langToggle = $("#lang-toggle");
 
   /* ------------------------------------------------------------ helpers */
+  /* More places where a too-wide formula may break, besides "=", "+"…: after a comma, between the words of a
+     \text{…}, every ten digits of a long number. Only outside braces: KaTeX breaks lines at the top level only. */
+  function breakable(latex) {
+    let out = "", depth = 0, i = 0;
+    while (i < latex.length) {
+      const rest = latex.slice(i);
+      const text = depth === 0 && /^\\text\{([^{}\\$]*)\}/.exec(rest);
+      if (text) {
+        const words = text[1].match(/[^ ]+ *| +/g) || [""];     // each word with the spaces after it
+        out += words.map((w) => "\\text{" + w + "}").join("\\allowbreak ");
+        i += text[0].length;
+        continue;
+      }
+      const cmd = /^\\(?:[a-zA-Z]+|.)/.exec(rest);
+      if (cmd) { out += cmd[0]; i += cmd[0].length; continue; }
+      const digits = depth === 0 && /^\d[\d.]{15,}/.exec(rest);
+      if (digits) {
+        out += digits[0].match(/.{1,10}/g).join("\\allowbreak ");
+        i += digits[0].length;
+        continue;
+      }
+      const c = latex[i++];
+      if (c === "{") depth++;
+      else if (c === "}") depth--;
+      out += c;
+      if (c === "," && depth === 0) out += "\\allowbreak ";
+    }
+    return out;
+  }
+
+  /* A formula wider than its box is set again as inline math in display style, which KaTeX may break after "=",
+     "+"…; the lines after the first are indented. What still does not fit (a table, a wide matrix) scrolls
+     sideways, with a shadow on the side where there is more. Done again whenever the box changes width: rotation,
+     steps opened. */
+  const fittedWidth = new WeakMap();
+  function setMath(node, wrap) {
+    const latex = node.dataset.latex;
+    katex.render(wrap ? "\\displaystyle " + breakable(latex) : latex, node,
+                 { displayMode: !wrap, throwOnError: false, output: "html" });
+    node.classList.toggle("wrap", wrap);
+  }
+  function fitMath(node) {
+    const width = node.clientWidth;
+    if (!width || fittedWidth.get(node) === width || !node.isConnected) return;
+    fittedWidth.set(node, width);
+    try {
+      if (node.classList.contains("wrap")) setMath(node, false);
+      if (node.scrollWidth > width + 1) setMath(node, true);
+    } catch (e) { /* keep what is there */ }
+    node.classList.toggle("scrolls", node.scrollWidth > width + 1);
+  }
+  // re-rendered on the next frame, outside the observer's callback (its own size change would loop otherwise)
+  const fitter = window.ResizeObserver
+    ? new ResizeObserver((entries) => requestAnimationFrame(() => entries.forEach((e) => fitMath(e.target))))
+    : null;
+  // KaTeX's fonts often arrive after the first formulas were measured, and change their width: measure again
+  if (fitter && document.fonts && document.fonts.addEventListener) {
+    document.fonts.addEventListener("loadingdone", () => {
+      document.querySelectorAll(".math[data-latex]").forEach((node) => { fittedWidth.delete(node); fitMath(node); });
+    });
+  }
+
   function renderMath(latex, node) {
     if (window.katex) {
       try {
         katex.render(latex, node, { displayMode: true, throwOnError: false, output: "html" });
+        node.dataset.latex = latex;
+        if (fitter) fitter.observe(node);
         return;
       } catch (e) { /* fall back to raw text */ }
     }
