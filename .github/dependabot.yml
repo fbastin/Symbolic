@@ -1,0 +1,14 @@
+# Dependabot opens a pull request when a GitHub Action used by the workflows has a new version; the tests run on
+# it before it is merged. Only the actions: the Python packages are Ubuntu's (see .github/workflows/tests.yml),
+# the versions slashbin.net runs, and change with the server, not here.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: CI
