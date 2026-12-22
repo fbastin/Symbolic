@@ -34,8 +34,11 @@ that, a query waits 10 s and then gets “server busy”), `--sandbox auto|requi
 
 Online: <https://www.slashbin.net/symbolic/> (see *Hosting on slashbin.net*).
 
-Tests: `python3 -m unittest -v`; the README examples: `python3 tools/check_readme.py`. GitHub runs
-both on every push to `main`, with Ubuntu 24.04's packages (`.github/workflows/tests.yml`).
+Tests: `python3 -m unittest -v`; the README examples: `python3 tools/check_readme.py`; reference
+answers: `python3 tools/golden.py check`, which reports any changed answer among more than 2,000 queries
+(`tests/golden.json`; `python3 tools/golden.py update` records a wanted change). GitHub runs all three on
+every push to `main`, with Ubuntu 24.04's packages (`.github/workflows/tests.yml`), and
+`deploy/deploy_slashbin.sh` publishes nothing if one of them fails.
 
 ## What it can do
 
@@ -176,7 +179,8 @@ symbolic/
   server.py     HTTP server (stdlib) + isolated execution of the queries
   static/       web interface (index.html, i18n.js, app.js, plot.js, style.css)
 tests/          end-to-end tests of the engine, the confinement and the translations
-tools/          check_readme.py: runs every example of both READMEs through the engine
+tools/          check_readme.py: runs every example of both READMEs through the engine;
+                golden.py: compares the answers with those of tests/golden.json
 docs/           README screenshots
 deploy/         hosting on slashbin.net (systemd service, script), synchronization with Earth
 ```

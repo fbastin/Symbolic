@@ -17,6 +17,13 @@ echo "=== Tests ==="
 cd "$SOURCE"
 python3 -W ignore -m unittest tests.test_engine tests.test_server tests.test_i18n 2>&1 | tail -3
 
+echo "=== Exemples des README ==="
+python3 -W ignore tools/check_readme.py 2>&1 | tail -20
+
+echo "=== Réponses de référence (tests/golden.json) ==="
+# Toute réponse changée arrête la publication : si le changement est voulu, tools/golden.py update.
+python3 -W ignore tools/golden.py check 2>&1 | tail -60
+
 echo "=== Données d'Earth ==="
 python3 deploy/sync_earth.py --check "${EARTH_DIR:-$HOME/Earth}" \
     || echo "  (attention : la copie n'est pas à jour ; elle est publiée telle quelle)" >&2

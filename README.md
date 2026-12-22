@@ -35,8 +35,11 @@ requête attend 10 s puis reçoit « serveur occupé »), `--sandbox auto|requir
 
 En ligne : <https://www.slashbin.net/symbolic/> (voir *Publication sur slashbin.net*).
 
-Tests : `python3 -m unittest -v` ; exemples des README : `python3 tools/check_readme.py`. GitHub lance les
-deux à chaque envoi sur `main`, avec les paquets d'Ubuntu 24.04 (`.github/workflows/tests.yml`).
+Tests : `python3 -m unittest -v` ; exemples des README : `python3 tools/check_readme.py` ; réponses de
+référence : `python3 tools/golden.py check`, qui signale toute réponse changée parmi plus de 2 000 requêtes
+(`tests/golden.json` ; `python3 tools/golden.py update` enregistre un changement voulu). GitHub lance les
+trois à chaque envoi sur `main`, avec les paquets d'Ubuntu 24.04 (`.github/workflows/tests.yml`), et
+`deploy/deploy_slashbin.sh` ne publie rien si l'un d'eux échoue.
 
 ## Ce qu'il sait faire
 
@@ -183,7 +186,8 @@ symbolic/
   server.py     serveur HTTP (stdlib) + exécution isolée des requêtes
   static/       interface web (index.html, i18n.js, app.js, plot.js, style.css)
 tests/          tests de bout en bout du moteur, du confinement et des traductions
-tools/          check_readme.py : passe chaque exemple des deux README au moteur
+tools/          check_readme.py : passe chaque exemple des deux README au moteur ;
+                golden.py : compare les réponses à celles de tests/golden.json
 docs/           captures d'écran des README
 deploy/         publication sur slashbin.net (service systemd, script), synchronisation avec Earth
 ```

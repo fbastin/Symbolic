@@ -26,3 +26,16 @@ jobs:
         run: /usr/bin/python3 -m unittest -v
       - name: README examples
         run: /usr/bin/python3 tools/check_readme.py
+
+  golden:
+    # Every reference answer of tests/golden.json, recomputed: any change in what the engine answers fails.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install SymPy, NumPy, SciPy, mpmath (Ubuntu packages)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-sympy python3-numpy python3-scipy python3-mpmath
+      - name: Reference answers
+        run: /usr/bin/python3 tools/golden.py check
