@@ -14,7 +14,10 @@ imports only from ``common``, ``generic`` and the modules it needs, never in a c
   integers, bases, repeating decimals, integer functions, bits.
 - ``calculus``: Calculus: derivatives, integrals, limits, sums and series, convergence, Taylor expansions, areas and
   volumes, equivalents.
-- ``chemistry``: Chemistry: molar masses, reactions, element cards, pH and concentrations.
+- ``chemistry``: Chemistry: molar masses, reactions, element cards, pH and concentrations; lycée chemistry: progress
+  tables and limiting reagent, dilution, titration, Beer-Lambert, yield, pKa and buffers.
+- ``complex_analysis``: Complex analysis: singularities and residues, Laurent series (at a point or on an annulus),
+  contour integrals by the residue theorem, holomorphy and Cauchy-Riemann, harmonic conjugates, principal values.
 - ``complex_numbers``: Complex numbers: algebraic, polar and exponential forms, modulus and argument, n-th roots.
 - ``dates``: Dates: days between dates, weekdays, adding durations, Easter, Fridays the 13th.
 - ``everyday``: Everyday questions: percentages, rounding, Roman numerals, angle and number conversions, interest
@@ -28,19 +31,23 @@ imports only from ``common``, ``generic`` and the modules it needs, never in a c
 - ``homework``: Homework wording (US, UK and French classes): lines and graphs, functions, identities, triangles,
   polar coordinates, conics, formulas, calculus and statistics questions.
 - ``induction``: Proofs by induction (« par récurrence »): sums, divisibility, inequalities, sequences.
-- ``linear_algebra``: Linear algebra: vectors, matrices, matrix equations, projections, rank, kernel, bases.
+- ``linear_algebra``: Linear algebra: vectors, matrices, matrix equations, projections, rank, kernel, bases;
+  bilinear algebra: quadratic forms (Gauss reduction, signature), orthogonal diagonalization, orthogonal
+  projections, Gram matrices, inner products and Gram-Schmidt for functions.
 - ``logic_sets``: Propositional logic (truth tables, normal forms) and sets and intervals.
 - ``multivariable``: Several variables: partial derivatives, gradient, critical points, multiple integrals, limits
-  in two variables, Taylor series, line integrals.
+  in two variables, Taylor series, line integrals, double integrals over discs in polar coordinates.
 - ``numerical``: Numerical methods: numerical requests, ODEs solved numerically, Newton's method, quadrature, linear
   programming.
 - ``ode``: Differential equations: single equations and systems, equilibria and phase portraits.
-- ``physics``: Physics: temperatures, units and constants, photons, everyday physics formulas.
+- ``physics``: Physics: temperatures, units and constants, photons, everyday physics formulas; lycée physics: waves,
+  sound levels, optics, Newton's second law, momentum, electric fields.
 - ``plots``: Plots: graphs of functions and curves, parametric and polar curves, level curves, vector fields, slope
   fields, parametric surfaces.
 - ``probability``: Probability: distributions, counting, dice, probability trees, conditional probability.
 - ``sequences``: Sequences: arithmetic and geometric sequences, recurrences, guessing a rule, sums of the first
   integers.
 - ``statistics``: Statistics: summaries of data, quartiles, regression, confidence intervals, tests.
-- ``transforms``: Integral transforms (Laplace, Fourier) and Fourier series.
+- ``transforms``: Integral transforms (Laplace, Fourier) and Fourier series: named signals, piecewise functions,
+  cosine and sine series, Dirichlet's theorem, Parseval's identity.
 """

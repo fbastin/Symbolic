@@ -652,3 +652,69 @@ def _line_integral(q, low, res):
             res.add(T("Champ conservatif"), [note(T("Le champ dérive d'un potentiel : l'intégrale ne dépend que des extrémités.")),
                                              item(latex=rf"\varphi = {tex(phi)}", text=f"φ = {txt(phi)}")])
     return True
+
+
+# ================================================================== double integrals over discs, in polar coordinates
+
+_DISC_FR = (r"(?P<D>le\s+disque(?:\s+unit[eé])?(?:\s+de\s+centre\s+O)?(?:\s+(?:et\s+)?de\s+rayon\s+(?P<R>[^\s,]+))?|"
+            r"le\s+demi-disque(?:\s+sup[eé]rieur)?(?:\s+unit[eé])?(?:\s+de\s+rayon\s+(?P<R2>[^\s,]+))?(?:\s*\(?\s*y\s*(?:>=|≥)\s*0\s*\)?)?|"
+            r"le\s+quart\s+de\s+disque(?:\s+unit[eé])?(?:\s+de\s+rayon\s+(?P<R3>[^\s,]+))?(?:\s*\(?\s*x\s*,\s*y\s*(?:>=|≥)\s*0\s*\)?)?|"
+            r"la\s+couronne\s+(?P<a1>[^\s≤<]+)\s*(?:<=|≤|<)\s*r\s*(?:<=|≤|<)\s*(?P<b1>[^\s,]+)|"
+            r"(?:le\s+domaine\s+)?(?P<a2>[^\s≤<]+\s*(?:<=|≤|<)\s*)?x\s*\^?\s*2\s*\+\s*y\s*\^?\s*2\s*(?:<=|≤|<)\s*(?P<R2sq>[^\s,]+))$")
+_DISC_EN = (r"(?P<D>the\s+(?:closed\s+)?(?:unit\s+)?dis[ck](?:\s+centered\s+at\s+(?:the\s+)?origin)?(?:\s+(?:of|with)\s+radius\s+(?P<R>[^\s,]+))?|"
+            r"the\s+upper\s+half[- ]dis[ck](?:\s+of\s+radius\s+(?P<R2>[^\s,]+))?|"
+            r"the\s+(?:first\s+)?quarter[- ]dis[ck](?:\s+of\s+radius\s+(?P<R3>[^\s,]+))?|"
+            r"the\s+annulus\s+(?P<a1>[^\s≤<]+)\s*(?:<=|≤|<)\s*r\s*(?:<=|≤|<)\s*(?P<b1>[^\s,]+)|"
+            r"(?:the\s+region\s+)?(?P<a2>[^\s≤<]+\s*(?:<=|≤|<)\s*)?x\s*\^?\s*2\s*\+\s*y\s*\^?\s*2\s*(?:<=|≤|<)\s*(?P<R2sq>[^\s,]+))$")
+
+
+def handle_polar_integral(q, res):
+    m = (re.match(r"^(?:l'\s*)?int[eé]grale\s+double\s+(?:de\s+)?(?P<f>.+?)\s+sur\s+" + _DISC_FR, q.strip(), re.I)
+         or re.match(r"^(?:the\s+)?double\s+integral\s+of\s+(?P<f>.+?)\s+over\s+" + _DISC_EN, q.strip(), re.I)
+         or re.match(r"^(?:∬|∫∫)\s*(?P<f>.+?)\s+(?:sur|over)\s+" + _DISC_FR, q.strip(), re.I)
+         or re.match(r"^(?:∬|∫∫)\s*(?P<f>.+?)\s+(?:sur|over)\s+" + _DISC_EN, q.strip(), re.I))
+    if not m:
+        return False
+    g = m.groupdict()
+    ftext = re.sub(r"\s*(?:,\s*)?d\s*[xy]\s*d\s*[xy]\s*$|\s*(?:,\s*)?d\s*A\s*$", "", g["f"].strip())
+    f = parse_math(ftext)
+    x, y = Symbol("x"), Symbol("y")
+    if f.free_symbols - {x, y}:
+        raise ParseError(T("Une fonction de x et y est attendue."))
+    r, th = Symbol("r", nonnegative=True), Symbol("theta", real=True)
+    t0, t1 = sp.Integer(0), 2 * sp.pi
+    region = g["D"].lower()
+    if g.get("a1"):
+        r0, r1 = parse_math(g["a1"]), parse_math(g["b1"])
+    elif g.get("R2sq"):
+        r1 = sp.sqrt(parse_math(g["R2sq"]))
+        r0 = sp.sqrt(parse_math(re.sub(r"\s*(?:<=|≤|<)\s*$", "", g["a2"]))) if g.get("a2") else sp.Integer(0)
+    else:
+        R = g.get("R") or g.get("R2") or g.get("R3")
+        r0, r1 = sp.Integer(0), parse_math(R) if R else sp.Integer(1)
+        if re.search(r"demi|half", region):
+            t1 = sp.pi
+        elif re.search(r"quart|quarter", region):
+            t1 = sp.pi / 2
+    if not (r1.is_positive and r0.is_nonnegative is not False and r1 > r0):
+        raise ParseError(T("Domaine invalide."))
+    integrand = sp.simplify(f.subs({x: r * sp.cos(th), y: r * sp.sin(th)}) * r)
+    inner = sp.factor_terms(sp.expand(sp.simplify(sp.integrate(integrand, (r, r0, r1)))))
+    total = sp.factor_terms(sp.expand(sp.simplify(sp.integrate(inner, (th, t0, t1)))))
+    D_tex = (rf"{tex(r0)} \le r \le {tex(r1)},\ {tex(t0)} \le \theta \le {tex(t1)}")
+    res.interpretation(rf"\iint_D {tex(f)}\,dx\,dy,\quad D\colon\ {D_tex}", f"∬ {txt(f)} dx dy, D{colon()}{txt(r0)} ≤ r ≤ {txt(r1)}, "
+                                                                              f"{txt(t0)} ≤ θ ≤ {txt(t1)}")
+    if total.has(sp.Integral):
+        val = sp.N(sp.Integral(integrand, (r, r0, r1), (th, t0, t1)), 12)
+        res.add(T("Résultat"), item(latex=rf"\iint_D {tex(f)}\,dx\,dy \approx {tex(val)}", text=f"≈ {txt(val)}"), primary=True)
+        return True
+    res.add(T("Résultat"), item(latex=rf"\iint_D {tex(f)}\,dx\,dy = {tex(total)}" + (rf" \approx {tex(sp.N(total, 12))}" if not total.is_Rational else ""),
+                 text=f"∬ f dx dy = {txt(total)}"), primary=True)
+    res.add(T("Coordonnées polaires"), [
+        item(latex=r"x = r\cos\theta,\quad y = r\sin\theta,\quad dx\,dy = r\,dr\,d\theta", text="x = r cos θ, y = r sin θ, dx dy = r dr dθ"),
+        item(latex=rf"\iint_D {tex(f)}\,dx\,dy = \int_{{{tex(t0)}}}^{{{tex(t1)}}} \int_{{{tex(r0)}}}^{{{tex(r1)}}} {paren_tex(integrand)}\,dr\,d\theta",
+             text=f"∫ dθ ∫ {txt(integrand)} dr")])
+    res.add(T("Intégrales successives"), [
+        item(latex=rf"\int_{{{tex(r0)}}}^{{{tex(r1)}}} {paren_tex(integrand)}\,dr = {tex(inner)}", text=f"∫ dr → {txt(inner)}"),
+        item(latex=rf"\int_{{{tex(t0)}}}^{{{tex(t1)}}} {paren_tex(inner)}\,d\theta = {tex(total)}", text=f"∫ dθ → {txt(total)}")])
+    return True

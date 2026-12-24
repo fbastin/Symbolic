@@ -12,6 +12,8 @@ from ..parsing import ParseError
 from .common import colon, item, note, _sci, tex
 from .physics import _q
 
+Symbol = sp.Symbol
+
 
 # ================================================================== chemistry
 
@@ -434,5 +436,432 @@ def handle_solutions(q, res):
             res.add(T("Concentration massique"), massic)
         res.add(T("Données"), [_q(M, r"\mathrm{g/mol}", "g/mol", caption=T("masse molaire de %(f)s", f=f)),
                                _q(n, r"\mathrm{mol}", "mol", caption=T("quantité de matière"))])
+        return True
+    return False
+
+
+# ================================================================== lycée chemistry: dilution, titration, progress tables, …
+
+_NUM = r"(\d+(?:\.\d+)?(?:\s*(?:[eE]|[×x*]\s*10\^)\s*-?\d+)?)"
+_CONC_ANY = re.compile(_NUM + r"\s*(mol\s*/\s*l|mol\s*\.\s*l\s*\^?\s*-1|mol\s*l\s*\^?\s*-1|mmol\s*/\s*l|g\s*/\s*l|g\s*\.\s*l\s*\^?\s*-1|"
+                       r"mg\s*/\s*l|m(?![a-zA-Z/]))", re.I)
+_VOL = re.compile(_NUM + r"\s*(ml|cl|dl|l|cm3|cm³|dm3|dm³|m3|m³)(?![a-zA-Z/])", re.I)
+_VOL_UNITS = {"ml": sp.Rational(1, 1000), "cl": sp.Rational(1, 100), "dl": sp.Rational(1, 10), "l": 1, "cm3": sp.Rational(1, 1000),
+              "cm³": sp.Rational(1, 1000), "dm3": 1, "dm³": 1, "m3": 1000, "m³": 1000}
+_AVOGADRO = sp.Rational("6.02214076e23")
+_PKA = [   # (acid, base, pKa, French names, English names)
+    ("CH3COOH", "CH3COO⁻", sp.Rational("4.76"), r"acide\s+(?:ac[eé]tique|[eé]thano[iï]que)|ion\s+ac[eé]tate|ac[eé]tate|[eé]thanoate",
+     r"acetic\s+acid|ethanoic\s+acid|acetate|ethanoate"),
+    ("HCOOH", "HCOO⁻", sp.Rational("3.75"), r"acide\s+(?:formique|m[eé]thano[iï]que)|ion\s+formiate|m[eé]thanoate|formiate",
+     r"formic\s+acid|methanoic\s+acid|formate|methanoate"),
+    ("NH4⁺", "NH3", sp.Rational("9.25"), r"ammonium|ammoniac", r"ammonium|ammonia"),
+    ("HF", "F⁻", sp.Rational("3.17"), r"acide\s+fluorhydrique|fluorure", r"hydrofluoric\s+acid|fluoride"),
+    ("C6H5COOH", "C6H5COO⁻", sp.Rational("4.20"), r"acide\s+benzo[iï]que|benzoate", r"benzoic\s+acid|benzoate"),
+    ("HClO", "ClO⁻", sp.Rational("7.53"), r"acide\s+hypochloreux|hypochlorite", r"hypochlorous\s+acid|hypochlorite"),
+    ("H2CO3", "HCO3⁻", sp.Rational("6.35"), r"acide\s+carbonique|dioxyde\s+de\s+carbone|co2", r"carbonic\s+acid|carbon\s+dioxide"),
+    ("HCO3⁻", "CO3²⁻", sp.Rational("10.33"), r"(?:ion\s+)?(?:hydrog[eé]nocarbonate|bicarbonate)|carbonate", r"bicarbonate|hydrogen\s*carbonate|carbonate"),
+    ("H2PO4⁻", "HPO4²⁻", sp.Rational("7.21"), r"dihydrog[eé]nophosphate|hydrog[eé]nophosphate", r"dihydrogen\s+phosphate|hydrogen\s+phosphate"),
+    ("HCN", "CN⁻", sp.Rational("9.21"), r"acide\s+cyanhydrique|cyanure", r"hydrocyanic\s+acid|hydrogen\s+cyanide|cyanide"),
+    ("C6H5OH", "C6H5O⁻", sp.Rational("9.95"), r"ph[eé]nol|ph[eé]nolate", r"phenol|phenolate|phenoxide"),
+    ("H3O⁺", "H2O", sp.Integer(0), r"ion\s+oxonium|oxonium|hydronium", r"hydronium|oxonium"),
+    ("H2O", "HO⁻", sp.Integer(14), r"ion\s+hydroxyde|hydroxyde", r"hydroxide"),
+]
+_FORMULA_ALIASES = {"NH4+": "NH4⁺", "CH3COO-": "CH3COO⁻", "HCOO-": "HCOO⁻", "F-": "F⁻", "HCO3-": "HCO3⁻", "CO3^2-": "CO3²⁻",
+                    "CO32-": "CO3²⁻", "HO-": "HO⁻", "OH-": "HO⁻", "H3O+": "H3O⁺", "ClO-": "ClO⁻", "CN-": "CN⁻", "C6H5COO-": "C6H5COO⁻"}
+
+
+def _num(s):
+    return sp.Rational(re.sub(r"(?:[×x*]\s*10\^|[eE])\s*(-?\d+)$", r"e\1", s.replace(" ", "")))
+
+
+def _concs(text):
+    """[(value in mol/L or g/L, 'mol' or 'g', as typed, position)]."""
+    out = []
+    for m in _CONC_ANY.finditer(text):
+        u = re.sub(r"\s+", "", m.group(2).lower())
+        v = _num(m.group(1))
+        if u.startswith("mmol"):
+            v, kind = v / 1000, "mol"
+        elif u.startswith("mg"):
+            v, kind = v / 1000, "g"
+        elif u.startswith("g"):
+            kind = "g"
+        else:
+            kind = "mol"
+        out.append((v, kind, re.sub(r"\s+", " ", m.group(0).strip()), m.start()))
+    return out
+
+
+def _vols(text):
+    """[(value in L, as typed, position)]."""
+    out = []
+    for m in _VOL.finditer(text):
+        out.append((_num(m.group(1)) * _VOL_UNITS[m.group(2).lower()], re.sub(r"\s+", " ", m.group(0).strip()), m.start()))
+    return out
+
+
+def _c_unit(kind):
+    return (r"\mathrm{mol/L}", "mol/L") if kind == "mol" else (r"\mathrm{g/L}", "g/L")
+
+
+def _couple(text):
+    """A row of _PKA from « CH3COOH/CH3COO- », « acide acétique / ion acétate », « NH4+ »…"""
+    low = text.lower()
+    for row in _PKA:
+        acid, base = row[0], row[1]
+        plain = [acid.replace("⁺", "+").replace("⁻", "-").replace("²", "2"), base.replace("⁺", "+").replace("⁻", "-").replace("²", "2")]
+        if re.search(row[3], low) or re.search(row[4], low):
+            return row
+        for f in plain:
+            if re.search(r"(?<![A-Za-z0-9])" + re.escape(f) + r"(?![A-Za-z0-9])", text):
+                return row
+    return None
+
+
+def _equation_amounts(text):
+    """« 2H2 + O2 -> 2H2O avec 3 mol de H2 et 1 mol de O2 » -> (reactants, products, coefficients, {species: mol}, notes)."""
+    m = re.search(r"([A-Z0-9(][A-Za-z0-9()\s+]*?(?:->|→|=>|⟶)\s*[A-Za-z0-9()\s+]*?[A-Za-z0-9)])(?=\s*(?:,|;|:|$|\s(?:avec|with|pour|for|si|if|en\s+partant|starting|and|et)\b))", text)
+    if not m:
+        return None
+    sides = chem.split_reaction(m.group(1))
+    if not sides:
+        return None
+    try:
+        coeffs, _dim = chem.balance(*sides)
+    except chem.FormulaError:
+        return None
+    if coeffs is None:
+        raise ParseError(T("Équation impossible à équilibrer : vérifiez les formules."))
+    species = sides[0] + sides[1]
+    amounts, shown = {}, {}
+    rest = text[m.end():]
+    for a in re.finditer(r"(\d+(?:[.,]\d+)?)\s*(mol|mmol|g|mg|kg)\s+(?:de\s+|d'|of\s+)?([A-Z][A-Za-z0-9()]*)", rest):
+        sp_name = a.group(3)
+        if sp_name not in species:
+            continue
+        v = sp.Rational(a.group(1).replace(",", "."))
+        unit = a.group(2).lower()
+        if unit == "mmol":
+            v /= 1000
+        elif unit in ("g", "mg", "kg"):
+            mass = v * {"g": 1, "mg": sp.Rational(1, 1000), "kg": 1000}[unit]
+            M = sp.Rational(str(round(chem.molar_mass(chem.parse_formula(sp_name)), 4)))
+            v = mass / M
+            shown[sp_name] = f"{a.group(1)} {unit} ÷ {_sci(M)[1]} g/mol"
+        amounts[sp_name] = v
+    return sides[0], sides[1], coeffs, amounts, shown
+
+
+def _progress_table(reactants, products, coeffs, amounts, res, primary):
+    nr = len(reactants)
+    species = reactants + products
+    nu = dict(zip(species, coeffs))
+    missing = [s for s in reactants if s not in amounts]
+    if missing:
+        raise ParseError(T("Donnez la quantité initiale de chaque réactif, par ex. « avec 3 mol de H2 et 1 mol de O2 »."))
+    ratios = {s: amounts[s] / nu[s] for s in reactants}
+    xmax = min(ratios.values())
+    limiting = [s for s in reactants if ratios[s] == xmax]
+    x = Symbol("x")
+    init = {s: amounts.get(s, sp.Integer(0)) for s in species}
+    during = {s: init[s] - nu[s] * x if k < nr else init[s] + nu[s] * x for k, s in enumerate(species)}
+    final = {s: sp.simplify(e.subs(x, xmax)) for s, e in during.items()}
+    eq_tex = (" + ".join((str(c) if c != 1 else "") + chem.formula_latex(s) for s, c in zip(reactants, coeffs[:nr])) + r" \longrightarrow " +
+              " + ".join((str(c) if c != 1 else "") + chem.formula_latex(s) for s, c in zip(products, coeffs[nr:])))
+    eq_txt = (" + ".join((f"{c} " if c != 1 else "") + s for s, c in zip(reactants, coeffs[:nr])) + " → " +
+              " + ".join((f"{c} " if c != 1 else "") + s for s, c in zip(products, coeffs[nr:])))
+    res.interpretation(eq_tex, eq_txt)
+
+    def cell(v):
+        return _amount(v)[0] if v.is_number else tex(v)
+
+    head = " & ".join([r"\text{" + T("État") + "}", r"\text{" + T("Avancement") + "}"] + [chem.formula_latex(s) for s in species])
+    rows = [(T("initial"), "0", init), (T("en cours"), "x", during), (T("final"), cell(xmax), final)]
+    body = r" \\ ".join(" & ".join([rf"\text{{{name}}}", xv] + [cell(d[s]) for s in species]) for name, xv, d in rows)
+    table = (r"\begin{array}{l|c|" + "c" * len(species) + "}" + head + r" \\ \hline " + body + r"\end{array}")
+    lim_txt = ", ".join(limiting)
+    if len(limiting) == len(reactants):
+        verdict = T("Mélange stœchiométrique : tous les réactifs sont épuisés ensemble.")
+    else:
+        verdict = (T("%(s)s est entièrement consommé en premier.", s=lim_txt) if primary == "limit"
+                   else T("Réactif limitant : %(s)s.", s=lim_txt))
+    res.add(T("Réactif limitant") if primary == "limit" else T("Avancement maximal"),
+            [note(verdict), item(latex=rf"x_{{\max}} = {_amount(xmax)[0]}\ \mathrm{{mol}}", text=f"x_max = {_amount(xmax)[1]} mol")] if primary == "limit"
+            else [item(latex=rf"x_{{\max}} = {_amount(xmax)[0]}\ \mathrm{{mol}}", text=f"x_max = {_amount(xmax)[1]} mol"), note(verdict)],
+            primary=primary in ("limit", "xmax"))
+    pod = res.add(T("Tableau d'avancement"), item(latex=table, text=pick(" ; ", "; ").join(
+        f"{name}{colon()}" + ", ".join(f"{s} = {txt_v(d[s])}" for s in species) for name, _, d in rows)), primary=primary == "table")
+    res.add(T("Calcul de x_max"), [item(latex=rf"{chem.formula_latex(s)}\colon\ \frac{{{_amount(amounts[s])[0]}}}{{{nu[s]}}} = {_amount(ratios[s])[0]}\ \mathrm{{mol}}",
+                                        text=f"{s}{colon()}{_amount(amounts[s])[1]} / {nu[s]} = {_amount(ratios[s])[1]} mol")
+                                   for s in reactants] + [note(T("x_max est la plus petite de ces valeurs : le premier réactif épuisé arrête la réaction."))])
+    masses = []
+    for s in species:
+        if final[s] != 0:
+            M = sp.Rational(str(round(chem.molar_mass(chem.parse_formula(s)), 4)))
+            masses.append(item(latex=rf"{chem.formula_latex(s)}\colon\ {_sci(final[s])[0]}\ \mathrm{{mol}} = {_sci(final[s] * M)[0]}\ \mathrm{{g}}",
+                               text=f"{s}{colon()}{_sci(final[s])[1]} mol = {_sci(final[s] * M)[1]} g"))
+    res.add(T("État final"), masses)
+    return pod
+
+
+def _amount(v):
+    """(latex, text) of an amount: a decimal when it is one, else the fraction and its decimal value (2/3 ≈ 0.667)."""
+    v = sp.nsimplify(v) if isinstance(v, sp.Float) else v
+    if v.is_Rational:
+        q_ = v.q
+        while q_ % 2 == 0:
+            q_ //= 2
+        while q_ % 5 == 0:
+            q_ //= 5
+        if q_ != 1 and v.q <= 12:
+            return rf"\tfrac{{{v.p}}}{{{v.q}}}", f"{v.p}/{v.q}"
+    return _sci(v)[0], _sci(v)[1]
+
+
+def txt_v(v):
+    return _amount(v)[1] if getattr(v, "is_number", False) else str(v).replace("*", "")
+
+
+def handle_chemistry_lycee(q, res):
+    low = q.lower().replace("’", "'")
+
+    # ---- progress table, limiting reagent, maximum extent
+    if re.search(r"r[eé]actif\s+limitant|r[eé]actif\s+en\s+d[eé]faut|limiting\s+(?:reagent|reactant)|avancement\s+maximal|tableau\s+d'avancement|"
+                 r"(?:maximum|maximal)\s+(?:extent|advancement)|extent\s+of\s+(?:the\s+)?reaction|progress\s+table|ice\s+table|"
+                 r"r[eé]actif\s+en\s+exc[eè]s|excess\s+(?:reagent|reactant)", low):
+        parsed = _equation_amounts(q)
+        if not parsed:
+            return False
+        reactants, products, coeffs, amounts, shown = parsed
+        primary = ("table" if re.search(r"tableau|table", low) else "xmax" if re.search(r"avancement|extent|advancement", low) else "limit")
+        _progress_table(reactants, products, coeffs, amounts, res, primary)
+        if shown:
+            res.add(T("Conversion en moles"), [item(latex=rf"n({chem.formula_latex(s)}) = \text{{{v}}} = {_sci(amounts[s])[0]}\ \mathrm{{mol}}",
+                                                    text=f"n({s}) = {v} = {_sci(amounts[s])[1]} mol") for s, v in shown.items()])
+        return True
+
+    # ---- dilution
+    if re.search(r"dilu|solution\s+m[eè]re|stock\s+solution|solution\s+fille|facteur\s+de\s+dilution|dilution\s+factor", low):
+        cs, vs = _concs(q), _vols(q)
+        mf = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:fois|times|x\b)|facteur\s+(?:de\s+dilution\s+)?(?:de\s+|=\s*)?(\d+(?:[.,]\d+)?)|"
+                       r"(?:dilution\s+)?factor\s+(?:of\s+)?(\d+(?:[.,]\d+)?)|au\s+(dixi[eè]me|centi[eè]me|demi)", low)
+        F = None
+        if mf:
+            g = next(x for x in mf.groups() if x)
+            F = {"dixième": 10, "dixieme": 10, "centième": 100, "centieme": 100, "demi": 2}.get(g) or sp.Rational(g.replace(",", "."))
+        if cs and len({k for _, k, _, _ in cs}) > 1:
+            raise ParseError(T("Les concentrations doivent avoir la même unité (mol/L ou g/L)."))
+        unit_tex, unit_txt = _c_unit(cs[0][1]) if cs else (r"\mathrm{mol/L}", "mol/L")
+        law = item(latex=r"c_m\,V_m = c_f\,V_f", text="c_m V_m = c_f V_f", caption=T("la quantité de soluté se conserve"))
+        if len(cs) == 2 and len(vs) == 1:
+            (c1, _, r1, _), (c2, _, r2, _) = cs
+            ci, cf = (c1, c2) if c1 >= c2 else (c2, c1)
+            Vf = vs[0][0]
+            Vi = cf * Vf / ci
+            res.interpretation(rf"\text{{{T('dilution')}}}\colon\ c_m = {_sci(ci)[0]}\ {unit_tex},\ c_f = {_sci(cf)[0]}\ {unit_tex},\ V_f = \text{{{vs[0][1]}}}",
+                               f"{T('dilution')}{colon()}c_m = {_sci(ci)[1]} {unit_txt}, c_f = {_sci(cf)[1]} {unit_txt}, V_f = {vs[0][1]}")
+            res.add(T("Formule"), law)
+            res.add(T("Volume de solution mère"), [_q(Vi * 1000, r"\mathrm{mL}", "mL"),
+                                                   item(latex=rf"V_m = \frac{{c_f\,V_f}}{{c_m}} = \frac{{{_sci(cf)[0]} \times {_sci(Vf * 1000)[0]}}}{{{_sci(ci)[0]}}}\ \mathrm{{mL}}",
+                                                        text=f"V_m = c_f V_f / c_m")], primary=True)
+            res.add(T("Facteur de dilution"), item(latex=rf"F = \frac{{c_m}}{{c_f}} = \frac{{V_f}}{{V_m}} = {_sci(ci / cf)[0]}", text=f"F = {_sci(ci / cf)[1]}"))
+            res.add(T("Protocole"), note(T("Prélever %(v)s mL de solution mère à la pipette jaugée, les verser dans une fiole jaugée de "
+                                           "%(f)s mL, compléter avec de l'eau distillée jusqu'au trait de jauge et homogénéiser.",
+                                           v=_sci(Vi * 1000)[1], f=_sci(Vf * 1000)[1])))
+            return True
+        if len(cs) == 1 and len(vs) == 2:
+            c0 = cs[0][0]
+            (v1, r1, _), (v2, r2, _) = vs
+            Vi, Vf = (v1, v2) if v1 <= v2 else (v2, v1)
+            cf = c0 * Vi / Vf
+            res.interpretation(rf"\text{{{T('dilution')}}}\colon\ c_m = \text{{{cs[0][2]}}},\ V_m = {_sci(Vi * 1000)[0]}\ \mathrm{{mL}},\ V_f = {_sci(Vf * 1000)[0]}\ \mathrm{{mL}}",
+                               f"{T('dilution')}{colon()}c_m = {cs[0][2]}, V_m = {_sci(Vi * 1000)[1]} mL, V_f = {_sci(Vf * 1000)[1]} mL")
+            res.add(T("Formule"), law)
+            res.add(T("Concentration finale"), item(latex=rf"c_f = \frac{{c_m\,V_m}}{{V_f}} = {_sci(cf)[0]}\ {unit_tex}", text=f"c_f = {_sci(cf)[1]} {unit_txt}"),
+                    primary=True)
+            res.add(T("Facteur de dilution"), item(latex=rf"F = \frac{{V_f}}{{V_m}} = {_sci(Vf / Vi)[0]}", text=f"F = {_sci(Vf / Vi)[1]}"))
+            return True
+        if len(cs) == 1 and F:
+            c0 = cs[0][0]
+            res.interpretation(rf"\text{{{T('dilution')}}}\colon\ c_m = \text{{{cs[0][2]}}},\ F = {_sci(F)[0]}",
+                               f"{T('dilution')}{colon()}c_m = {cs[0][2]}, F = {_sci(F)[1]}")
+            res.add(T("Concentration finale"), item(latex=rf"c_f = \frac{{c_m}}{{F}} = \frac{{{_sci(c0)[0]}}}{{{_sci(F)[0]}}} = {_sci(c0 / F)[0]}\ {unit_tex}",
+                                                    text=f"c_f = {_sci(c0 / F)[1]} {unit_txt}"), primary=True)
+            extra = [note(T("Diluer F fois : V_f = F × V_m, par ex. %(v)s mL de solution mère complétés à %(f)s mL.",
+                            v=_sci(100 / F if F <= 100 else 1)[1], f=_sci(100 if F <= 100 else F)[1]))]
+            if vs:
+                extra.append(_q(vs[0][0] * F * 1000, r"\mathrm{mL}", "mL", caption=T("volume final pour %(v)s de solution mère", v=vs[0][1])))
+            res.add(T("Méthode"), extra)
+            return True
+        if len(cs) == 2 and not vs:
+            (c1, _, r1, _), (c2, _, r2, _) = cs
+            ci, cf = (c1, c2) if c1 >= c2 else (c2, c1)
+            res.interpretation(rf"\text{{{T('dilution')}}}\colon\ c_m = {_sci(ci)[0]}\ {unit_tex},\ c_f = {_sci(cf)[0]}\ {unit_tex}",
+                               f"{T('dilution')}{colon()}c_m = {_sci(ci)[1]} {unit_txt}, c_f = {_sci(cf)[1]} {unit_txt}")
+            res.add(T("Facteur de dilution"), item(latex=rf"F = \frac{{c_m}}{{c_f}} = {_sci(ci / cf)[0]}", text=f"F = {_sci(ci / cf)[1]}"), primary=True)
+            return True
+        return False
+
+    # ---- acid-base titration: equivalence
+    if re.search(r"titrage|titration|dosage|titrate|[eé]quivalence|equivalence\s+point", low) and _concs(q):
+        cs, vs = _concs(q), _vols(q)
+        me = re.search(r"(?:[eé]quivalence|equivalence(?:\s+point)?|v_?e\s*=|vé?q\s*=)\s*(?:est\s+|is\s+)?(?:atteinte\s+|obtenue\s+|reached\s+|at\s+|à\s+|pour\s+|=\s*|apr[eè]s\s+)*"
+                       + _NUM + r"\s*(ml|cl|l)\b", q, re.I)
+        ve = None
+        if me:
+            ve = _num(me.group(1)) * _VOL_UNITS[me.group(2).lower()]
+            vs = [v for v in vs if not (v[2] >= me.start() and v[2] <= me.end())]
+        if len(cs) == 2 and len(vs) == 1 and ve is None:
+            ca, cb = cs[0][0], cs[1][0]
+            Va = vs[0][0]
+            Ve = ca * Va / cb
+            res.interpretation(rf"\text{{{T('titrage')}}}\colon\ V_a = \text{{{vs[0][1]}}},\ c_a = \text{{{cs[0][2]}}},\ c_b = \text{{{cs[1][2]}}}",
+                               f"{T('titrage')}{colon()}V_a = {vs[0][1]}, c_a = {cs[0][2]}, c_b = {cs[1][2]}")
+            res.add(T("Volume à l'équivalence"), [_q(Ve * 1000, r"\mathrm{mL}", "mL"),
+                                                  item(latex=rf"V_E = \frac{{c_a\,V_a}}{{c_b}} = \frac{{{_sci(ca)[0]} \times {_sci(Va * 1000)[0]}}}{{{_sci(cb)[0]}}}\ \mathrm{{mL}}",
+                                                       text="V_E = c_a V_a / c_b")], primary=True)
+        elif len(cs) == 1 and len(vs) == 1 and ve is not None:
+            cb, Va = cs[0][0], vs[0][0]
+            ca = cb * ve / Va
+            res.interpretation(rf"\text{{{T('titrage')}}}\colon\ V_a = \text{{{vs[0][1]}}},\ c_b = \text{{{cs[0][2]}}},\ V_E = {_sci(ve * 1000)[0]}\ \mathrm{{mL}}",
+                               f"{T('titrage')}{colon()}V_a = {vs[0][1]}, c_b = {cs[0][2]}, V_E = {_sci(ve * 1000)[1]} mL")
+            res.add(T("Concentration de la solution titrée"), item(
+                latex=rf"c_a = \frac{{c_b\,V_E}}{{V_a}} = \frac{{{_sci(cb)[0]} \times {_sci(ve * 1000)[0]}}}{{{_sci(Va * 1000)[0]}}} = {_sci(ca)[0]}\ \mathrm{{mol/L}}",
+                text=f"c_a = {_sci(ca)[1]} mol/L"), primary=True)
+        else:
+            return False
+        res.add(T("Relation à l'équivalence"), item(latex=r"n_a = n_b \iff c_a\,V_a = c_b\,V_E", text="c_a V_a = c_b V_E",
+                                                     caption=T("réactifs introduits dans les proportions stœchiométriques, réaction 1 : 1")))
+        res.add(T("Remarque"), note(T("Pour une réaction a A + b B, la relation devient n_A / a = n_B / b.")))
+        return True
+
+    # ---- number of entities: N = n N_A
+    if re.search(r"nombre\s+(?:de\s+|d')(?:mol[eé]cules|atomes|ions|entit[eé]s|particules)|number\s+of\s+(?:molecules|atoms|ions|particles|entities)", low):
+        mn = re.search(_NUM + r"\s*(mol|mmol|moles)\b", q, re.I)
+        mm = re.search(_NUM + r"\s*(g|mg|kg)\s+(?:de\s+|d'|of\s+)?(.+?)\s*$", q, re.I)
+        if mn:
+            n = _num(mn.group(1)) / (1000 if mn.group(2).lower() == "mmol" else 1)
+            res.interpretation(rf"N = n \times N_A,\quad n = \text{{{mn.group(0)}}}", f"N = n × N_A, n = {mn.group(0)}")
+        elif mm:
+            s = _species(mm.group(3)) or (chem.NAMES.get(mm.group(3).lower()) and _species(chem.NAMES[mm.group(3).lower()]))
+            if not s:
+                return False
+            formula, counts = s
+            M = sp.Rational(str(round(chem.molar_mass(counts), 4)))
+            mass = _num(mm.group(1)) * {"g": 1, "mg": sp.Rational(1, 1000), "kg": 1000}[mm.group(2).lower()]
+            n = mass / M
+            res.interpretation(rf"N = \frac{{m}}{{M}} \times N_A,\quad m = \text{{{mm.group(1)} {mm.group(2)}}},\ M({chem.formula_latex(formula)}) = {_sci(M)[0]}\ \mathrm{{g/mol}}",
+                               f"N = m/M × N_A, m = {mm.group(1)} {mm.group(2)}, M({formula}) = {_sci(M)[1]} g/mol")
+            res.add(T("Quantité de matière"), _q(n, r"\mathrm{mol}", "mol", caption="n = m / M"))
+        else:
+            return False
+        N = n * _AVOGADRO
+        res.add(T("Nombre d'entités"), item(latex=rf"N = {_sci(n)[0]} \times 6{{,}}022 \times 10^{{23}} \approx {_sci(N)[0]}" if pick("fr", "en") == "fr"
+                                              else rf"N = {_sci(n)[0]} \times 6.022 \times 10^{{23}} \approx {_sci(N)[0]}",
+                                              text=f"N ≈ {_sci(N)[1]}"), primary=True)
+        res.add(T("Constante d'Avogadro"), note(T("N_A = 6,022 × 10²³ mol⁻¹ : le nombre d'entités dans une mole.")))
+        return True
+
+    # ---- Beer–Lambert law
+    if re.search(r"absorbance|beer[- ]lambert|loi\s+de\s+beer", low):
+        meps = re.search(r"(?:ε|epsilon|coefficient\s+d'(?:absorption|extinction)\s+molaire|molar\s+(?:absorptivity|extinction\s+coefficient))\s*(?:=|:|de|of)?\s*"
+                         + _NUM, q, re.I)
+        ml = re.search(r"(?:\bl\b|ℓ|longueur\s+de\s+(?:la\s+)?cuve|path\s+length|[eé]paisseur)\s*(?:=|:|de|of)?\s*" + _NUM + r"\s*(cm|mm|m)\b", q, re.I)
+        mA = re.search(r"\bA\s*=\s*" + _NUM + r"|absorbance\s+(?:de|of|=)\s*" + _NUM, q)
+        cs = _concs(q)
+        if not meps or not ml:
+            raise ParseError(T("Donnez ε (L/mol/cm), la longueur de cuve l et la concentration ou l'absorbance."))
+        eps = _num(meps.group(1))
+        l_cm = _num(ml.group(1)) * {"cm": 1, "mm": sp.Rational(1, 10), "m": 100}[ml.group(2).lower()]
+        law = item(latex=r"A = \varepsilon\,\ell\,c", text="A = ε l c", caption=T("loi de Beer-Lambert"))
+        if cs and not mA:
+            c = cs[0][0]
+            A = eps * l_cm * c
+            res.interpretation(rf"\text{{Beer-Lambert}}\colon\ \varepsilon = {_sci(eps)[0]},\ \ell = {_sci(l_cm)[0]}\ \mathrm{{cm}},\ c = \text{{{cs[0][2]}}}",
+                               f"Beer-Lambert{colon()}ε = {_sci(eps)[1]}, l = {_sci(l_cm)[1]} cm, c = {cs[0][2]}")
+            res.add(T("Formule"), law)
+            res.add(T("Absorbance"), item(latex=rf"A = {_sci(eps)[0]} \times {_sci(l_cm)[0]} \times {_sci(c)[0]} = {_sci(A)[0]}", text=f"A = {_sci(A)[1]}"),
+                    primary=True)
+        elif mA:
+            A = _num(mA.group(1) or mA.group(2))
+            c = A / (eps * l_cm)
+            res.interpretation(rf"\text{{Beer-Lambert}}\colon\ A = {_sci(A)[0]},\ \varepsilon = {_sci(eps)[0]},\ \ell = {_sci(l_cm)[0]}\ \mathrm{{cm}}",
+                               f"Beer-Lambert{colon()}A = {_sci(A)[1]}, ε = {_sci(eps)[1]}, l = {_sci(l_cm)[1]} cm")
+            res.add(T("Formule"), law)
+            res.add(T("Concentration"), item(latex=rf"c = \frac{{A}}{{\varepsilon\,\ell}} = {_sci(c)[0]}\ \mathrm{{mol/L}}", text=f"c = {_sci(c)[1]} mol/L"),
+                    primary=True)
+        else:
+            raise ParseError(T("Donnez ε (L/mol/cm), la longueur de cuve l et la concentration ou l'absorbance."))
+        res.add(T("Unités"), note(T("ε en L·mol⁻¹·cm⁻¹, ℓ en cm, c en mol/L : A est sans unité.")))
+        return True
+
+    # ---- yield of a synthesis
+    if re.search(r"rendement|percent(?:age)?\s+yield|\byield\b", low) and re.search(
+            r"synth[eè]se|r[eé]action|obtenu|th[eé]orique|attendu|exp[eé]rimental|obtained|expected|theoretical|actual|\bg\b|\bmol\b", low) \
+            and not re.search(r"placement|investissement|taux|investment|interest|bond|obligation", low):
+        found = [(m.group(0), _num(m.group(1)), m.start(), m.end()) for m in re.finditer(_NUM + r"\s*(?:g|mg|kg|mol|mmol)\b", q, re.I)]
+        if len(found) != 2:
+            return False
+        obtained = next((f for f in found if re.match(r"\s*(?:obtenus?|r[eé]cup[eé]r[eé]s?|obtained|actual|recovered|exp[eé]rimental)", q[f[3]:], re.I)), None)
+        expected = next((f for f in found if re.match(r"\s*(?:attendus?|th[eé]oriques?|pr[eé]vus?|expected|theoretical|possible)", q[f[3]:], re.I)), None)
+        if obtained and not expected:
+            expected = next(f for f in found if f is not obtained)
+        elif expected and not obtained:
+            obtained = next(f for f in found if f is not expected)
+        elif not obtained:
+            obtained, expected = found
+        eta = obtained[1] / expected[1]
+        res.interpretation(rf"\text{{{T('rendement')}}}\colon\ \text{{{T('obtenu')}}} = \text{{{obtained[0]}}},\ \text{{{T('attendu')}}} = \text{{{expected[0]}}}",
+                           f"{T('rendement')}{colon()}{T('obtenu')} = {obtained[0]}, {T('attendu')} = {expected[0]}")
+        res.add(T("Rendement"), [_q(eta * 100, r"\%", "%"), item(latex=rf"\eta = \frac{{m_{{\text{{{T('obtenu')}}}}}}}{{m_{{\text{{{T('attendu')}}}}}}} = \frac{{{_sci(obtained[1])[0]}}}{{{_sci(expected[1])[0]}}}",
+                                                               text=f"η = {_sci(obtained[1])[1]} / {_sci(expected[1])[1]}")], primary=True)
+        if eta > 1:
+            res.add(T("Remarque"), note(T("Un rendement supérieur à 100 % signale un produit impur ou encore humide.")))
+        return True
+
+    # ---- pKa of a couple, predominance
+    if re.search(r"\bpka\b|\bka\b|pr[eé]dominance|esp[eè]ce\s+pr[eé]dominante|predominant\s+species|dominant\s+species", low) and \
+            not re.search(r"tampon|buffer|\[", low):
+        row = _couple(q)
+        if row is None:
+            return False
+        acid, base, pka = row[0], row[1], row[2]
+        res.interpretation(rf"\text{{{T('couple')}}}\ \mathrm{{{acid}}}\,/\,\mathrm{{{base}}}", f"{T('couple')} {acid}/{base}")
+        res.add(T("pKa"), item(latex=rf"\mathrm{{p}}K_a = {_sci(pka)[0]}", text=f"pKa = {_sci(pka)[1]}", caption=T("à 25 °C")), primary=True)
+        res.add(T("Constante d'acidité"), item(latex=rf"K_a = 10^{{-{_sci(pka)[0]}}} \approx {_sci(sp.Float(10) ** (-pka))[0]}",
+                                               text=f"Ka ≈ {_sci(sp.Float(10) ** (-pka))[1]}"))
+        mph = re.search(r"\bph\s*(?:=|de|of)?\s*(\d+(?:[.,]\d+)?)", low)
+        rows = [note(T("pH < pKa : %(a)s prédomine ; pH > pKa : %(b)s prédomine.", a=acid, b=base))]
+        if mph:
+            ph = sp.Rational(mph.group(1).replace(",", "."))
+            ratio = sp.Float(10) ** (ph - pka)
+            rows.insert(0, note(T("À pH %(p)s, %(s)s prédomine.", p=_sci(ph)[1], s=base if ph > pka else acid if ph < pka else T("aucune des deux formes"))))
+            rows.append(item(latex=rf"\frac{{[\mathrm{{{base}}}]}}{{[\mathrm{{{acid}}}]}} = 10^{{\mathrm{{pH}} - \mathrm{{p}}K_a}} \approx {_sci(ratio)[0]}",
+                             text=f"[{base}]/[{acid}] ≈ {_sci(ratio)[1]}"))
+        res.add(T("Domaines de prédominance"), rows)
+        return True
+
+    # ---- buffer pH: Henderson–Hasselbalch
+    if re.search(r"tampon|buffer|henderson", low):
+        mp = re.search(r"pka\s*(?:=|de|of|:)?\s*(\d+(?:[.,]\d+)?)", low)
+        pka = sp.Rational(mp.group(1).replace(",", ".")) if mp else None
+        row = _couple(q) if pka is None else None
+        if pka is None and row:
+            pka = row[2]
+        mb = re.search(r"\[\s*(?:a\s*-|a⁻|base|b)\s*\]\s*=\s*(\d+(?:[.,]\d+)?(?:\s*(?:[eE]|[×x*]\s*10\^)\s*-?\d+)?)", low)
+        ma = re.search(r"\[\s*(?:ah|ha|acide|acid)\s*\]\s*=\s*(\d+(?:[.,]\d+)?(?:\s*(?:[eE]|[×x*]\s*10\^)\s*-?\d+)?)", low)
+        if pka is None or not mb or not ma:
+            raise ParseError(T("Donnez le pKa, [A⁻] et [AH], par ex. « pH d'un tampon avec pKa = 4,8, [A-] = 0,1 et [AH] = 0,2 »."))
+        b, a = _num(mb.group(1).replace(",", ".")), _num(ma.group(1).replace(",", "."))
+        if a == 0 or b == 0:
+            raise ParseError(T("Les deux concentrations doivent être non nulles."))
+        ph = pka + sp.log(b / a, 10)
+        res.interpretation(rf"\text{{{T('tampon')}}}\colon\ \mathrm{{p}}K_a = {_sci(pka)[0]},\ [\mathrm{{A^-}}] = {_sci(b)[0]},\ [\mathrm{{AH}}] = {_sci(a)[0]}",
+                           f"{T('tampon')}{colon()}pKa = {_sci(pka)[1]}, [A-] = {_sci(b)[1]}, [AH] = {_sci(a)[1]}")
+        res.add(T("Formule"), item(latex=r"\mathrm{pH} = \mathrm{p}K_a + \log_{10}\frac{[\mathrm{A^-}]}{[\mathrm{AH}]}", text="pH = pKa + log([A-]/[AH])",
+                                   caption=T("relation de Henderson-Hasselbalch")))
+        res.add(T("pH"), item(latex=rf"\mathrm{{pH}} = {_sci(pka)[0]} + \log_{{10}}\frac{{{_sci(b)[0]}}}{{{_sci(a)[0]}}} \approx {_sci(sp.N(ph, 15))[0]}",
+                              text=f"pH ≈ {_sci(sp.N(ph, 15))[1]}"), primary=True)
+        res.add(T("Remarque"), note(T("Un tampon garde un pH proche du pKa : il varie peu par ajout modéré d'acide, de base ou d'eau.")))
         return True
     return False

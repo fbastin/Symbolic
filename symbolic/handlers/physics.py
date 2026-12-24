@@ -312,7 +312,8 @@ def handle_physics(q, res):
         return True
     if re.search(r"chute\s+libre|free\s+fall|tomb(?:er|e)\s+(?:de|d'une\s+hauteur\s+de)|(?:falls?|drop(?:ped)?)\s+from|"
                  r"time\s+to\s+(?:fall|drop)|how\s+long\s+(?:does\s+it\s+take\s+)?(?:for\s+\w+\s+)?to\s+fall|fall(?:ing)?\s+time|"
-                 r"(?:temps|dur[eé]e)\s+de\s+(?:la\s+)?chute", low):
+                 r"(?:temps|dur[eé]e)\s+de\s+(?:la\s+)?chute|hauteur\s+de\s+(?:la\s+)?chute|fall\s+height|height\s+of\s+(?:the\s+)?fall|"
+                 r"distance\s+fallen", low):
         if "l" in vals:
             h = vals["l"][0]
             t = sp.sqrt(2 * h / g)
@@ -327,6 +328,10 @@ def handle_physics(q, res):
         t = _one(vals, "t", T("durée"))
         h = g * t ** 2 / 2
         _phys_interp(res, T("chute libre"), raw, [('t', 't')])
+        if re.search(r"\bvitesse\b|\bspeed\b|\bvelocity\b", low) and not re.search(r"hauteur|height|distance", low):
+            _phys_pods(res, T("Vitesse atteinte"), r"v = g\, t", "v = g t", rf"v = {g_tex} \times {_sci(t)[0]}", g * t, r"\mathrm{m/s}", "m/s",
+                       [_q(g * t * sp.Rational(18, 5), r"\mathrm{km/h}", "km/h"), _q(h, r"\mathrm{m}", "m", caption=T("hauteur de chute"))])
+            return True
         _phys_pods(res, T("Hauteur de chute"), r"h = \tfrac{1}{2}\, g\, t^2", "h = ½ g t²",
                    rf"h = \tfrac{{1}}{{2}} \times {g_tex} \times {_sci(t)[0]}^2", h, r"\mathrm{m}", "m",
                    [_q(g * t, r"\mathrm{m/s}", "m/s", caption=T("vitesse atteinte"))])
@@ -727,7 +732,8 @@ def handle_physics_more(q, res):
                     note(T("ρ = %(r)s kg/m³ (%(f)s)", r=_sci(rho)[1], f=fluid))])
         return True
     # ---- ideal gas law, molar volume
-    if re.search(r"gaz\s+parfaits?|ideal\s+gas|\bpv\s*=\s*nrt|volume\s+molaire|molar\s+volume", low):
+    if re.search(r"gaz\s+parfaits?|ideal\s+gas|\bpv\s*=\s*nrt|volume\s+molaire|molar\s+volume|"
+                 r"volume\s+(?:occup[eé]\s+par\s+|de\s+|of\s+)[\d.,\s]+(?:mol|moles|mmol)\s+(?:de\s+|d'|of\s+)?(?:gaz|gas)\b", low):
         Rg = sp.Rational("8.314462618")
         temps = _temperatures(q)
         Tk = temps[0][0] if temps else None
@@ -806,6 +812,17 @@ def handle_physics_more(q, res):
                 raise ParseError(T("Donnez l'isotope (carbone 14…) ou la demi-vie, et la durée écoulée."))
             name, half = None, sp.Rational(mh.group(1)) * _PV_UNITS.get(mh.group(2), _PV_UNITS.get(mh.group(2) + "s", ("t", 1)))[1]
             t = next((x for x in ts if x != half), ts[-1])
+        if t is None and iso and re.search(r"demi[- ]vie|half[- ]life|p[eé]riode\s+radioactive", low):
+            lam = sp.log(2) / half
+            shown = pick(name, {"carbone 14": "carbon 14", "iode 131": "iodine 131", "césium 137": "caesium 137",
+                                "radon 222": "radon 222"}.get(name, name))
+            res.interpretation(rf"\text{{{T('demi-vie du %(n)s', n=shown)}}}", T("demi-vie du %(n)s", n=shown))
+            res.add(T("Demi-vie"), _duration_text(half), primary=True)
+            res.add(T("Constante radioactive"), [_q(sp.N(lam, 15), r"\mathrm{s^{-1}}", "s⁻¹", caption="λ = ln 2 / T½"),
+                                                 _q(sp.N(lam * 31557600, 15), r"\mathrm{an^{-1}}" if pick("fr", "en") == "fr" else r"\mathrm{yr^{-1}}",
+                                                    pick("an⁻¹", "yr⁻¹"))])
+            res.add(T("Définition"), note(T("Durée au bout de laquelle la moitié des noyaux d'un échantillon se sont désintégrés.")))
+            return True
         if t is None:
             raise ParseError(T("Précisez la durée écoulée, par ex. « après 1000 ans »."))
         frac = sp.Rational(1, 2) ** (t / half)
@@ -918,5 +935,224 @@ def handle_physics_more(q, res):
         _phys_pods(res, T("Accélération moyenne"), r"a = \frac{\Delta v}{\Delta t}", "a = Δv / Δt",
                    rf"a = \frac{{{_sci(v2 - v1)[0]}\ \mathrm{{m/s}}}}{{{_sci(t)[0]}\ \mathrm{{s}}}}", a, r"\mathrm{m/s^2}", "m/s²",
                    [_q(a / _G0, "g", "g", caption=T("en multiples de g"))])
+        return True
+    return False
+
+
+# ================================================================== lycée physics: waves, sound levels, optics, mechanics
+
+_SOUND_SPEED = {"air": 340, "eau": 1500, "water": 1500, "acier": 5900, "steel": 5900}
+_C = sp.Integer(299792458)
+_I0 = sp.Rational(1, 10**12)
+_COUNT_WORDS = {"deux": 2, "two": 2, "trois": 3, "three": 3, "quatre": 4, "four": 4, "cinq": 5, "five": 5, "dix": 10, "ten": 10,
+                "cent": 100, "hundred": 100}
+_DB = re.compile(r"(-?\d+(?:\.\d+)?)\s*(?:dB|d[eé]cibels?|decibels?)\b", re.I)
+
+
+def handle_physics_lycee(q, res):
+    low = q.lower().replace("’", "'")
+    vals, raw = _pv(q)
+
+    def one(kind, label):
+        if kind not in vals:
+            raise ParseError(T("Il manque une donnée : %(p)s.", p=label))
+        return vals[kind][0]
+
+    # ---- wavelength, frequency, period of a wave: λ = v / f = v T
+    if re.search(r"longueur\s+d'onde|wavelength", low) and re.search(
+            r"\bson\b|sonore|ultra-?sons?|sound|ultrasound|acousti|onde\s+radio|radio\s+wave|c[eé]l[eé]rit[eé]|\bspeed\b|\bvitesse\b|"
+            r"\bcorde\b|\bstring\b|houle|vague|\bwave\b|\bonde\b", low) and ("f" in vals or "t" in vals) and \
+            not re.search(r"photon|lumi[eè]re|light|radiation|rayonnement", low):
+        f = vals["f"][0] if "f" in vals else 1 / vals["t"][0]
+        given_v = [v for v in vals.get("v", [])]
+        medium = next((k for k in _SOUND_SPEED if re.search(rf"\b{k}\b", low)), None)
+        if given_v:
+            v, vnote = given_v[0], None
+        elif re.search(r"radio|[eé]lectromagn|electromagn", low):
+            v, vnote = _C, T("onde électromagnétique : v = c")
+        else:
+            v = sp.Integer(_SOUND_SPEED[medium or "air"])
+            vnote = {"air": lambda: T("vitesse du son dans l'air : 340 m/s"), "eau": lambda: T("vitesse du son dans l'eau : 1500 m/s"),
+                     "water": lambda: T("vitesse du son dans l'eau : 1500 m/s"), "acier": lambda: T("vitesse du son dans l'acier : 5900 m/s"),
+                     "steel": lambda: T("vitesse du son dans l'acier : 5900 m/s")}[medium or "air"]()
+        lam = v / f
+        parts = [("f", raw["f"][0])] if "f" in vals else [("T", raw["t"][0])]
+        if given_v:
+            parts.append(("v", raw["v"][0]))
+        _interp_parts(res, T("longueur d'onde"), parts)
+        _phys_pods(res, T("Longueur d'onde"), r"\lambda = \frac{v}{f} = v\,T", "λ = v / f",
+                   rf"\lambda = \frac{{{_sci(v)[0]}}}{{{_sci(f)[0]}}}", lam, r"\mathrm{m}", "m",
+                   [_q(1 / f, r"\mathrm{s}", "s", caption=T("période T = 1/f"))] + ([note(vnote)] if vnote else []))
+        return True
+    # ---- frequency from a period, period from a frequency, angular frequency
+    if re.search(r"\bfr[eé]quence\b|\bfrequency\b", low) and re.search(r"p[eé]riode|period", low) and "t" in vals and "f" not in vals \
+            and not re.search(r"pendul", low):
+        Tp = vals["t"][0]
+        _interp_parts(res, T("fréquence"), [("T", raw["t"][0])])
+        _phys_pods(res, T("Fréquence"), r"f = \frac{1}{T}", "f = 1 / T", rf"f = \frac{{1}}{{{_sci(Tp)[0]}}}", 1 / Tp, r"\mathrm{Hz}", "Hz",
+                   [_q(2 * sp.pi / Tp, r"\mathrm{rad/s}", "rad/s", caption=T("pulsation ω = 2π f"))])
+        return True
+    if re.search(r"\bp[eé]riode\b|\bperiod\b", low) and "f" in vals and "t" not in vals and not re.search(r"pendul|radioacti|demi", low):
+        f = vals["f"][0]
+        _interp_parts(res, T("période"), [("f", raw["f"][0])])
+        _phys_pods(res, T("Période"), r"T = \frac{1}{f}", "T = 1 / f", rf"T = \frac{{1}}{{{_sci(f)[0]}}}", 1 / f, r"\mathrm{s}", "s",
+                   [_q(1000 / f, r"\mathrm{ms}", "ms"), _q(2 * sp.pi * f, r"\mathrm{rad/s}", "rad/s", caption=T("pulsation ω = 2π f"))])
+        return True
+    # ---- speed of light in a medium, refractive index
+    if re.search(r"vitesse\s+de\s+(?:la\s+)?lumi[eè]re\s+dans|c[eé]l[eé]rit[eé]\s+de\s+la\s+lumi[eè]re\s+dans|speed\s+of\s+light\s+in", low):
+        mn = re.search(r"(?:indice(?:\s+de\s+r[eé]fraction)?|index(?:\s+of\s+refraction)?|\bn\s*=)\s*(?:de\s+|of\s+)?(\d+(?:[.,]\d+)?)", low)
+        if mn:
+            n_ = sp.Rational(mn.group(1).replace(",", "."))
+            label = f"n = {mn.group(1)}"
+        else:
+            mat = next((k for k in _REFRACTION if re.search(rf"\b{k}\b", low)), None)
+            if mat is None:
+                raise ParseError(T("Donnez l'indice du milieu, par ex. « dans l'eau d'indice 1,33 »."))
+            n_ = _REFRACTION[mat]
+            label = f"n = {_sci(n_)[1]}"
+        if n_ < 1:
+            raise ParseError(T("Un indice de réfraction est au moins égal à 1."))
+        v = _C / n_
+        res.interpretation(rf"\text{{{T('vitesse de la lumière dans un milieu')}}}\colon\ {label}", f"{T('vitesse de la lumière dans un milieu')}, {label}")
+        _phys_pods(res, T("Vitesse"), r"v = \frac{c}{n}", "v = c / n", rf"v = \frac{{299\,792\,458}}{{{_sci(n_)[0]}}}", v, r"\mathrm{m/s}", "m/s",
+                   [_q(v / 1000, r"\mathrm{km/s}", "km/s"), _q(v / _C * 100, r"\%", "%", caption=T("de la vitesse dans le vide"))])
+        return True
+    if re.search(r"indice\s+de\s+r[eé]fraction|refractive\s+index|index\s+of\s+refraction", low) and "v" in vals:
+        v = vals["v"][0]
+        res.interpretation(rf"\text{{{T('indice de réfraction')}}}\colon\ v = \text{{{raw['v'][0]}}}", f"{T('indice de réfraction')}, v = {raw['v'][0]}")
+        _phys_pods(res, T("Indice de réfraction"), r"n = \frac{c}{v}", "n = c / v", rf"n = \frac{{299\,792\,458}}{{{_sci(v)[0]}}}", _C / v, "", "")
+        return True
+    # ---- vergence of a thin lens
+    md = re.search(r"(-?\d+(?:[.,]\d+)?)\s*(?:δ|dioptries?|dioptres?|diopters?)\b", q, re.I)
+    if re.search(r"vergence|dioptr|diopter|optical\s+power", low) and ("l" in vals or md):
+        if md and ("l" not in vals or re.search(r"focale|focal", low) and md):
+            V = sp.Rational(md.group(1).replace(",", "."))
+            if V == 0:
+                raise ParseError(T("Une vergence nulle n'a pas de distance focale."))
+            _interp_parts(res, T("lentille mince"), [("V", md.group(0))])
+            _phys_pods(res, T("Distance focale"), r"f' = \frac{1}{V}", "f' = 1 / V", rf"f' = \frac{{1}}{{{_sci(V)[0]}}}", 1 / V,
+                       r"\mathrm{m}", "m", [_q(100 / V, r"\mathrm{cm}", "cm"),
+                                            note(T("Lentille convergente.") if V > 0 else T("Lentille divergente."))])
+            return True
+        f = vals["l"][0]
+        sign = -1 if re.search(r"-\s*\d+(?:[.,]\d+)?\s*(?:cm|mm|m)\b", q) or re.search(r"divergente|diverging", low) else 1
+        f = sign * abs(f)
+        _interp_parts(res, T("lentille mince"), [("f'", ("-" if sign < 0 and not raw["l"][0].startswith("-") else "") + raw["l"][0])])
+        _phys_pods(res, T("Vergence"), r"V = \frac{1}{f'}", "V = 1 / f'", rf"V = \frac{{1}}{{{_sci(f)[0]}\ \mathrm{{m}}}}", 1 / f,
+                   r"\delta", "δ", [note(T("La dioptrie (δ) vaut 1 m⁻¹ ; f' en mètres.")),
+                                    note(T("Lentille convergente.") if f > 0 else T("Lentille divergente."))])
+        return True
+    # ---- Newton's second law: two of F, m, a
+    if re.search(r"deuxi[eè]me\s+loi\s+de\s+newton|seconde\s+loi\s+de\s+newton|principe\s+fondamental\s+de\s+la\s+dynamique|\bpfd\b|"
+                 r"newton'?s\s+second\s+law|\bf\s*=\s*m\s*a\b|acc[eé]l[eé]ration|accelerat", low) and "t" not in vals and \
+            len({"F", "m", "a"} & set(vals)) == 2:
+        F, m, a = (vals[k][0] if k in vals else None for k in ("F", "m", "a"))
+        _interp_parts(res, T("deuxième loi de Newton"), [(k, raw[k][0]) for k in ("F", "m", "a") if k in vals])
+        if a is None:
+            if m == 0:
+                raise ParseError(T("La masse ne peut pas être nulle."))
+            _phys_pods(res, T("Accélération"), r"a = \frac{F}{m}", "a = F / m", rf"a = \frac{{{_sci(F)[0]}}}{{{_sci(m)[0]}}}", F / m,
+                       r"\mathrm{m/s^2}", "m/s²", [_q(F / m / _G0, "g", "g", caption=T("en multiples de g"))])
+        elif F is None:
+            _phys_pods(res, T("Force"), r"F = m\,a", "F = m a", rf"F = {_sci(m)[0]} \times {_sci(a)[0]}", m * a, r"\mathrm{N}", "N")
+        else:
+            if a == 0:
+                raise ParseError(T("L'accélération ne peut pas être nulle."))
+            _phys_pods(res, T("Masse"), r"m = \frac{F}{a}", "m = F / a", rf"m = \frac{{{_sci(F)[0]}}}{{{_sci(a)[0]}}}", F / a,
+                       r"\mathrm{kg}", "kg")
+        return True
+    # ---- momentum
+    if re.search(r"quantit[eé]\s+de\s+mouvement|\bmomentum\b|impulsion\s+(?:d'un|du|of)", low):
+        m, v = one("m", T("masse")), one("v", T("vitesse"))
+        _interp_parts(res, T("quantité de mouvement"), [("m", raw["m"][0]), ("v", raw["v"][0])])
+        _phys_pods(res, T("Quantité de mouvement"), r"p = m\,v", "p = m v", rf"p = {_sci(m)[0]} \times {_sci(v)[0]}", m * v,
+                   r"\mathrm{kg\,m/s}", "kg·m/s")
+        return True
+    # ---- mechanical energy
+    if re.search(r"[eé]nergie\s+m[eé]canique|mechanical\s+energy", low):
+        m, v, h = one("m", T("masse")), one("v", T("vitesse")), one("l", T("hauteur"))
+        Ec, Ep = m * v ** 2 / 2, m * _G0 * h
+        _interp_parts(res, T("énergie mécanique"), [("m", raw["m"][0]), ("v", raw["v"][0]), ("h", raw["l"][0])])
+        _phys_pods(res, T("Énergie mécanique"), r"E_m = E_c + E_p = \tfrac{1}{2}\,m\,v^2 + m\,g\,h", "Em = ½ m v² + m g h",
+                   rf"E_m = {tex(sp.N(Ec, 6))} + {tex(sp.N(Ep, 6))}", Ec + Ep, r"\mathrm{J}", "J",
+                   [_q(Ec, r"\mathrm{J}", "J", caption=T("énergie cinétique")), _q(Ep, r"\mathrm{J}", "J", caption=T("énergie potentielle")),
+                    note(T("g = %(g)s m/s²", g=_sci(_G0)[1]))])
+        return True
+    # ---- electric field: point charge, or between two plates
+    if re.search(r"champ\s+[eé]lectrique|electric\s+field", low):
+        if "U" in vals and "l" in vals and re.search(r"plaques|plates|condensateur|capacitor|armatures", low):
+            U, d = vals["U"][0], vals["l"][0]
+            _interp_parts(res, T("champ entre deux plaques"), [("U", raw["U"][0]), ("d", raw["l"][0])])
+            _phys_pods(res, T("Champ électrique"), r"E = \frac{U}{d}", "E = U / d", rf"E = \frac{{{_sci(U)[0]}}}{{{_sci(d)[0]}}}", U / d,
+                       r"\mathrm{V/m}", "V/m", [note(T("Champ uniforme entre les plaques."))])
+            return True
+        if "q" in vals and "l" in vals:
+            qq, r = vals["q"][0], vals["l"][0]
+            k = sp.Rational("8.9875517923e9")
+            E = k * abs(qq) / r ** 2
+            _interp_parts(res, T("champ d'une charge ponctuelle"), [("q", raw["q"][0]), ("r", raw["l"][0])])
+            _phys_pods(res, T("Champ électrique"), r"E = k\,\frac{|q|}{r^2}", "E = k |q| / r²",
+                       r"E = 8{,}99 \times 10^{9}\,\frac{|q|}{r^2}" if pick("fr", "en") == "fr" else r"E = 8.99 \times 10^{9}\,\frac{|q|}{r^2}",
+                       E, r"\mathrm{V/m}", "V/m", [note(T("Dirigé vers l'extérieur si q > 0, vers la charge si q < 0."))])
+            return True
+    # ---- sound levels in decibels
+    dbs = [sp.Rational(m.group(1)) for m in _DB.finditer(q)]
+    if re.search(r"niveau\s+(?:sonore|d'intensit[eé]\s+sonore)|sound\s+(?:intensity\s+)?level|intensit[eé]\s+(?:sonore|acoustique)|"
+                 r"sound\s+intensity|d[eé]cibels?|decibels?|\bdb\b", low):
+        mI = re.search(r"(\d+(?:[.,]\d+)?(?:\s*(?:[eE]|[×x*]\s*10\^)\s*-?\d+)?)\s*W\s*/\s*m\s*(?:\^?\s*2|²)", q)
+        if mI and not dbs:
+            num = re.sub(r"(?:[×x*]\s*10\^|[eE])\s*(-?\d+)$", r"e\1", mI.group(1).replace(",", ".").replace(" ", ""))
+            Iv = sp.Rational(num)
+            L = 10 * sp.log(Iv / _I0, 10)
+            _interp_parts(res, T("niveau sonore"), [("I", mI.group(0))])
+            _phys_pods(res, T("Niveau sonore"), r"L = 10 \log_{10}\frac{I}{I_0}", "L = 10 log(I / I0)",
+                       rf"L = 10 \log_{{10}}\frac{{{_sci(Iv)[0]}}}{{10^{{-12}}}}", sp.N(L, 15), r"\mathrm{dB}", "dB",
+                       [note(T("I₀ = 10⁻¹² W/m², seuil d'audibilité."))])
+            return True
+        if not dbs:
+            return False
+        if re.search(r"intensit[eé]|intensity", low) and not re.search(r"sources|machines|haut-parleurs|instruments|speakers|enceintes", low) \
+                and len(dbs) == 1:
+            L = dbs[0]
+            Iv = _I0 * 10 ** (L / 10)
+            _interp_parts(res, T("intensité sonore"), [("L", _DB.search(q).group(0))])
+            _phys_pods(res, T("Intensité sonore"), r"I = I_0 \times 10^{L/10}", "I = I0 × 10^(L/10)",
+                       rf"I = 10^{{-12}} \times 10^{{{_sci(L)[0]}/10}}", Iv, r"\mathrm{W/m^2}", "W/m²",
+                       [note(T("I₀ = 10⁻¹² W/m², seuil d'audibilité."))])
+            return True
+        md2 = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:m|cm|km)\b.*?(\d+(?:[.,]\d+)?)\s*(?:m|cm|km)\b", low)
+        if re.search(r"\b[aà]\s+\d+(?:[.,]\d+)?\s*m\b.*\b[aà]\s+\d+(?:[.,]\d+)?\s*m\b|\bat\s+\d+(?:\.\d+)?\s*m\b.*\bat\s+\d+(?:\.\d+)?\s*m\b", low) \
+                and len(vals.get("l", [])) == 2 and len(dbs) == 1:
+            d1, d2 = vals["l"]
+            r1, r2 = raw["l"]
+            ref = re.search(r"(?:dB|d[eé]cibels?|decibels?)\s+(?:[aà]|at)\s+(\d+(?:[.,]\d+)?\s*(?:m|cm|km))\b", q, re.I)
+            if ref and re.sub(r"\s+", " ", ref.group(1)) == re.sub(r"\s+", " ", r2):
+                d1, d2, r1, r2 = d2, d1, r2, r1
+            L2 = dbs[0] - 20 * sp.log(d2 / d1, 10)
+            _interp_parts(res, T("atténuation avec la distance"), [("L₁", _DB.search(q).group(0)), ("d₁", r1), ("d₂", r2)])
+            _phys_pods(res, T("Niveau sonore"), r"L_2 = L_1 - 20 \log_{10}\frac{d_2}{d_1}", "L2 = L1 − 20 log(d2/d1)",
+                       rf"L_2 = {_sci(dbs[0])[0]} - 20 \log_{{10}}\frac{{{_sci(d2)[0]}}}{{{_sci(d1)[0]}}}", sp.N(L2, 15), r"\mathrm{dB}", "dB",
+                       [note(T("Source ponctuelle, sans réflexion : l'intensité décroît comme 1/d²."))])
+            return True
+        count = None
+        mc = re.search(r"\b(\d+|deux|trois|quatre|cinq|dix|cent|two|three|four|five|ten|hundred)\s+(?:identical\s+)?"
+                       r"(?:\d+(?:\.\d+)?\s*(?:db|d[eé]cibels?)\s+)?(?:sources|machines|haut-parleurs|instruments|"
+                       r"speakers|enceintes|moteurs|engines|voitures|cars|personnes|people|identical\s+sources|sources\s+identiques)", low)
+        if mc:
+            w = mc.group(1)
+            count = int(w) if w.isdigit() else _COUNT_WORDS[w]
+        levels = dbs * count if count and len(dbs) == 1 else dbs
+        if len(levels) < 2:
+            return False
+        total = 10 * sp.log(sum(10 ** (L / 10) for L in levels), 10)
+        _interp_parts(res, T("niveaux sonores additionnés"), [(f"L{i + 1}", f"{_sci(L)[1]} dB") for i, L in enumerate(levels[:6])])
+        if count and len(dbs) == 1:
+            ftex, ftxt = rf"L = L_1 + 10 \log_{{10}} {count}", f"L = L1 + 10 log({count})"
+            num = rf"L = {_sci(dbs[0])[0]} + 10 \log_{{10}} {count}"
+        else:
+            ftex, ftxt = r"L = 10 \log_{10}\left(\sum_i 10^{L_i/10}\right)", "L = 10 log(Σ 10^(Li/10))"
+            num = r"L = 10 \log_{10}\left(" + " + ".join(rf"10^{{{_sci(L)[0]}/10}}" for L in levels[:6]) + r"\right)"
+        _phys_pods(res, T("Niveau sonore total"), ftex, ftxt, num, sp.N(total, 15), r"\mathrm{dB}", "dB",
+                   [note(T("Les intensités s'ajoutent, pas les niveaux en décibels : doubler l'intensité ajoute environ 3 dB."))])
         return True
     return False

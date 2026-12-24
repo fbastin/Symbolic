@@ -8,9 +8,9 @@ import sympy as sp
 from sympy import Matrix, S, Symbol
 
 from .. import steps as st
-from ..i18n import T
+from ..i18n import T, pick
 from ..parsing import ParseError, parse_math, split_relation, split_top, strip_accents
-from .common import (_cmd, _dots, eq_item, HANDLERS, is_simple_number, item, _lead_cmd, note, paren_tex, _point, _sci,
+from .common import (_cmd, colon, _dots, eq_item, HANDLERS, is_simple_number, item, _lead_cmd, note, paren_tex, _point, _sci,
                      _strip_solve, tex, txt, _vector)
 from .generic import matrix_pods
 from .algebra import _quadratic_form, _quadratic_form_pods
@@ -699,5 +699,496 @@ def handle_linear_algebra_more(q, res):
         primary = "signature" if kind.startswith("sign") else "nature" if kind.startswith("nat") else "matrix"
         res.interpretation(tex(e), txt(e))
         _quadratic_form_pods(Q, V, e, res, primary)
+        return True
+    return False
+
+
+# ================================================================== bilinear algebra (L2)
+# quadratic forms (matrix, polar form, Gauss reduction, signature, rank, kernel, isotropic cone), orthogonal
+# diagonalisation, orthogonal projection onto a subspace, orthogonal complement, Gram matrices, inner products of
+# functions (L²)
+
+_QF_ASK_FR = (r"signature|matrice|nature|rang|noyau|r[eé]duction(?:\s+de\s+gauss)?|r[eé]duite\s+de\s+gauss|"
+              r"d[eé]composition\s+en\s+(?:somme\s+de\s+)?carr[eé]s|forme\s+polaire|forme\s+bilin[eé]aire\s+(?:sym[eé]trique\s+)?associ[eé]e|"
+              r"c[oô]ne\s+isotrope")
+_QF_ASK_EN = (r"signature|matrix|nature|rank|kernel|gauss(?:ian)?\s+reduction|polar\s+form|(?:symmetric\s+)?bilinear\s+form|"
+              r"isotropic\s+cone|sum\s+of\s+squares")
+
+
+def _qf_kind(ask):
+    a = (ask or "").lower()
+    for key, pat in (("signature", r"signature"), ("matrix", r"matri"), ("nature", r"nature"), ("rank", r"rang|rank"),
+                     ("kernel", r"noyau|kernel"), ("gauss", r"gauss|carr|squares|r[eé]duction|r[eé]duite|reduce|complete"),
+                     ("polar", r"polaire|polar|bilin"), ("cone", r"isotrop")):
+        if re.search(pat, a):
+            return key
+    return "matrix"
+
+
+def _qf_expr(text):
+    """(expression, variables, matrix) of « q(x,y) = … », « la forme quadratique … », else None."""
+    t = re.sub(r"^(?:de\s+|of\s+|for\s+|à\s+|in\s+)?(?:la\s+forme\s+quadratique\s+|the\s+quadratic\s+form\s+|q\s*:\s*)?", "",
+               text.strip().rstrip("?").strip(), flags=re.I)
+    t = re.sub(r"^q\s*\([^)]*\)\s*=\s*", "", t)
+    t = re.sub(r"^q\s*=\s*", "", t)
+    try:
+        qf = _quadratic_form(t)
+    except Exception:
+        return None
+    if qf is None:
+        return None
+    Q, V, e = qf
+    return e, V, Q
+
+
+def _gauss_reduction(e, V):
+    """Gauss's algorithm: [(coefficient, linear form)] with q = Σ c L², and the steps."""
+    e = sp.expand(e)
+    left = list(V)
+    out, steps = [], []
+    while e != 0 and left:
+        P = sp.Poly(e, *left)
+        sq = next((v for v in left if P.coeff_monomial(v ** 2) != 0), None)
+        if sq is not None:
+            a = P.coeff_monomial(sq ** 2)
+            B = sp.expand((e - a * sq ** 2 - e.subs(sq, 0)) / sq)          # coefficient of sq, linear in the others
+            L = sq + B / (2 * a)
+            rest = sp.expand(e - a * L ** 2)
+            steps.append(st.Step(T("Termes en %(v)s : on complète le carré.", v=rf"\({tex(sq)}\)"),
+                                 rf"{tex(a * sq ** 2 + B * sq)} = {tex(a)}\left({tex(L)}\right)^2 {('-' if (B ** 2 / (4 * a)).could_extract_minus_sign() is False else '+')} "
+                                 rf"{tex(sp.expand(abs(1) * B ** 2 / (4 * a)) if not (B ** 2 / (4 * a)).could_extract_minus_sign() else sp.expand(-B ** 2 / (4 * a)))}"
+                                 if B != 0 else rf"{tex(a * sq ** 2)} = {tex(a)}\,{tex(sq)}^2"))
+            out.append((a, L))
+            e = rest
+            left.remove(sq)
+            continue
+        # no square left: c·u·v with a cross term, then u v = ¼((u + v)² − (u − v)²)
+        pair = next(((u, v) for i, u in enumerate(left) for v in left[i + 1:] if P.coeff_monomial(u * v) != 0), None)
+        if pair is None:
+            break
+        u, v = pair
+        c = P.coeff_monomial(u * v)
+        rest_uv = sp.expand(e - c * u * v)
+        Bu = sp.expand(sp.diff(rest_uv, u))          # terms u·Bu (Bu free of u, v)
+        Bv = sp.expand(sp.diff(rest_uv, v))
+        D = sp.expand(rest_uv - u * Bu - v * Bv)
+        U, W = u + Bv / c, v + Bu / c
+        steps.append(st.Step(T("Pas de carré : on écrit %(t)s comme un produit, puis uv = ¼((u + v)² − (u − v)²).",
+                               t=rf"\({tex(sp.expand(c * u * v + u * Bu + v * Bv))}\)"),
+                             rf"{tex(sp.expand(c * u * v + u * Bu + v * Bv))} = {tex(c)}\left({tex(U)}\right)\left({tex(W)}\right) "
+                             rf"- {paren_tex(sp.expand(Bu * Bv / c))}"))
+        out += [(c / 4, sp.expand(U + W)), (-c / 4, sp.expand(U - W))]
+        e = sp.expand(D - Bu * Bv / c)
+        left = [w for w in left if w not in (u, v)]
+    return out, steps
+
+
+def _squares_tex(forms):
+    parts = []
+    for i, (c, L) in enumerate(forms):
+        body = tex(L) if L.is_Symbol else rf"\left({tex(L)}\right)"
+        coef = "" if c == 1 else "-" if c == -1 else tex(c)
+        if coef and not (coef == "-") and not c.is_Integer:
+            coef = (rf"\frac{{{tex(sp.fraction(c)[0])}}}{{{tex(sp.fraction(c)[1])}}}" if c.is_Rational else tex(c))
+        term = f"{coef}{body}^2" if coef in ("", "-") else f"{coef}\\,{body}^2"
+        if i and not term.startswith("-"):
+            term = "+ " + term
+        elif i:
+            term = "- " + term[1:]
+        parts.append(term)
+    return " ".join(parts) or "0"
+
+
+def _squares_txt(forms):
+    parts = []
+    for c, L in forms:
+        body = txt(L) if L.is_Symbol else f"({txt(L)})"
+        parts.append(f"{txt(c)}·{body}²" if c not in (1, -1) else (f"-{body}²" if c == -1 else f"{body}²"))
+    return " + ".join(parts).replace("+ -", "- ") or "0"
+
+
+def _qf_card(e, V, Q, res, primary):
+    n = len(V)
+    forms, steps = _gauss_reduction(e, V)
+    ok = sp.expand(sum(c * L ** 2 for c, L in forms) - e) == 0
+    pos = sum(1 for c, _ in forms if c > 0)
+    neg = sum(1 for c, _ in forms if c < 0)
+    rank = Q.rank()
+    if ok and pos + neg != rank:
+        ok = False
+    if not ok:
+        evs = Q.eigenvals()
+        pos = sum(k for v, k in evs.items() if sp.N(v) > 1e-12)
+        neg = sum(k for v, k in evs.items() if sp.N(v) < -1e-12)
+    nature = (T("définie positive") if pos == n else T("définie négative") if neg == n else
+              T("positive (non définie)") if neg == 0 else T("négative (non définie)") if pos == 0 else T("non définie (indéfinie)"))
+    primes = [Symbol(f"{v}'") for v in V]
+    polar = sp.expand((sp.Matrix(V).T * Q * sp.Matrix(primes))[0])
+    ker = Q.nullspace()
+    pods = {}
+    pods["matrix"] = (T("Matrice de la forme quadratique"), item(latex=rf"A = {tex(Q)},\quad q(X) = X^T A X", text=txt(Q)))
+    pods["polar"] = (T("Forme polaire"), item(latex=rf"B\left(({', '.join(map(tex, V))}), ({', '.join(map(tex, primes))})\right) = {tex(polar)}",
+                                             text=f"B(X, X') = {txt(polar)}",
+                                             caption=T("B(X, Y) = ½ (q(X + Y) − q(X) − q(Y)) = Xᵀ A Y")))
+    if ok:
+        pods["gauss"] = (T("Réduction de Gauss"), item(latex=rf"q = {_squares_tex(forms)}", text=f"q = {_squares_txt(forms)}",
+                                                      caption=T("formes linéaires indépendantes")))
+    pods["signature"] = (T("Signature"), item(latex=rf"({pos}, {neg})", text=f"({pos}, {neg})",
+                                              caption=T("(nombre de carrés positifs, nombre de carrés négatifs)")))
+    pods["rank"] = (T("Rang"), item(latex=rf"\operatorname{{rg}} q = {rank}" if pick("fr", "en") == "fr" else rf"\operatorname{{rank}} q = {rank}",
+                                    text=f"{rank}", caption=T("rang de la matrice = nombre de carrés")))
+    pods["kernel"] = (T("Noyau"), [item(latex=_vtex(v), text=_vtxt(v)) for v in ker] if ker else
+                      item(latex=r"\ker q = \{0\}", text="{0}", caption=T("forme non dégénérée")))
+    pods["nature"] = (T("Nature"), note(T("La forme est %(n)s.", n=nature)))
+    if n == 2:
+        x, y = V
+        sols = sp.solve(e, y)
+        real = [s for s in sols if s.is_real is not False and all(sp.im(sp.N(s.subs(x, 1))) == 0 for _ in [0])]
+        if e.subs({x: 0, y: 1}) == 0:
+            real.append(None)
+        lines = [item(latex=rf"{tex(y)} = {tex(s)}", text=f"{y} = {txt(s)}") if s is not None else item(latex=rf"{tex(x)} = 0", text=f"{x} = 0")
+                 for s in real]
+        pods["cone"] = (T("Cône isotrope"), lines or item(latex=r"\{(0, 0)\}", text="{(0, 0)}", caption=T("seul le vecteur nul : q est définie")))
+    elif primary == "cone":
+        pods["cone"] = (T("Cône isotrope"), item(latex=rf"\left\{{X \mid {tex(e)} = 0\right\}}", text=f"q(X) = 0"))
+    order = [primary or "nature"] + [k for k in ("gauss", "signature", "matrix", "polar", "rank", "kernel", "nature", "cone")
+                                     if k != (primary or "nature")]
+    for k in order:
+        if k in pods:
+            pod = res.add(pods[k][0], pods[k][1], primary=k == primary)
+            if k == "gauss" and steps:
+                res.attach_steps(pod, lambda: steps + [st.Step(T("D'où la réduction :"), rf"q = {_squares_tex(forms)}")])
+    res.add(T("Valeurs propres"), [item(latex=rf"\lambda = {tex(v)}" + (rf"\ (\times {k})" if k > 1 else ""), text=f"λ = {txt(v)}")
+                                   for v, k in Q.eigenvals().items()])
+    return True
+
+
+def _symmetric_matrix(text):
+    t = text.strip()
+    if not re.match(r"^(?:\[\s*\[|\{\s*\{|Matrix\()", t):
+        return None
+    M = parse_math(t)
+    return M if isinstance(M, sp.MatrixBase) else None
+
+
+def _orthogonal_diagonalisation(A, res):
+    if A.rows != A.cols or A != A.T:
+        raise ParseError(T("La diagonalisation en base orthonormée demande une matrice symétrique réelle."))
+    if not all(x.is_real for x in A):
+        raise ParseError(T("La diagonalisation en base orthonormée demande une matrice symétrique réelle."))
+    cols, diag, rows = [], [], []
+    for lam, mult, vecs in sorted(A.eigenvects(), key=lambda t: sp.N(t[0])):
+        ortho = sp.GramSchmidt(vecs, True)
+        for v in ortho:
+            v = v.applyfunc(sp.radsimp)
+            cols.append(v)
+            diag.append(lam)
+        rows.append(item(latex=rf"\lambda = {tex(lam)}\colon\ " + r",\ ".join(_vtex(v.applyfunc(sp.radsimp)) for v in ortho),
+                         text=f"λ = {txt(lam)}{colon()}" + ", ".join(_vtxt(v) for v in ortho),
+                         caption=T("base orthonormée du sous-espace propre") if mult > 1 else None))
+    P = sp.Matrix.hstack(*cols)
+    D = sp.diag(*diag)
+    res.interpretation(rf"\text{{{T('diagonalisation en base orthonormée de')}}}\ {tex(A)}", f"{T('diagonalisation en base orthonormée de')} {txt(A)}")
+    res.add(T("Diagonalisation orthogonale"), item(latex=rf"A = P D P^T,\quad P = {tex(P)},\quad D = {tex(D)}",
+                                                   text=f"P = {txt(P)}, D = {txt(D)}"), primary=True)
+    res.add(T("Vecteurs propres orthonormés"), rows)
+    check = (P.T * P).applyfunc(sp.simplify)
+    res.add(T("Vérification"), [item(latex=rf"P^T P = {tex(check)}", text=f"PᵀP = {txt(check)}", caption=T("P est orthogonale : P⁻¹ = Pᵀ")),
+                                 item(latex=rf"P^T A P = {tex((P.T * A * P).applyfunc(sp.simplify))}",
+                                      text=f"PᵀAP = {txt((P.T * A * P).applyfunc(sp.simplify))}")])
+    res.add(T("Théorème spectral"), note(T("Une matrice symétrique réelle est diagonalisable en base orthonormée : ses sous-espaces "
+                                           "propres sont orthogonaux entre eux.")))
+    return True
+
+
+def _span_vectors(text):
+    """Vectors of « vect((1,1,0), (0,1,1)) », « span{(1,1,0)} », « la droite engendrée par (1,1,0) », or None."""
+    t = text.strip()
+    t = re.sub(r"^(?:F\s*=\s*)?(?:le\s+sous-espace\s+|the\s+subspace\s+)?(?:engendr[eé]\s+par\s+|spanned\s+by\s+)?", "", t, flags=re.I)
+    m = re.match(r"^(?:vect|span)\s*[({]\s*(.+)\s*[)}]$", t, re.I)
+    if m:
+        t = m.group(1)
+    else:
+        m = re.match(r"^(?:la\s+droite|le\s+plan|the\s+line|the\s+plane)\s+(?:vectorielle\s+)?(?:engendr[eé]e?\s+par|dirig[eé]e\s+par|spanned\s+by)\s+(.+)$",
+                     t, re.I)
+        if not m:
+            return None
+        t = m.group(1)
+    vs = _vectors_arg(t)
+    return vs
+
+
+def _plane_equation(text):
+    """« le plan x + y + z = 0 » -> (normal, d) with n·X = d, or None."""
+    m = re.match(r"^(?:le\s+plan|the\s+plane|plan|plane)\s*(?:\(?P\)?\s*)?(?:d'[eé]quation\s+|:\s*|with\s+equation\s+)?(.+=.+)$", text.strip(), re.I)
+    if not m:
+        return None
+    lhs, rhs = m.group(1).split("=", 1)
+    e = sp.expand(parse_math(lhs) - parse_math(rhs))
+    xs = [Symbol(c) for c in "xyz"]
+    if not e.free_symbols <= set(xs) or not e.free_symbols:
+        return None
+    P = sp.Poly(e, *xs)
+    if P.total_degree() != 1:
+        return None
+    nvec = sp.Matrix([P.coeff_monomial(v) for v in xs])
+    d = -P.coeff_monomial(1)
+    return nvec, d
+
+
+def _projection_onto(u, text, res, utext):
+    plane = _plane_equation(text)
+    if plane is not None and u.rows == 3:
+        nvec, d = plane
+        nn = nvec.dot(nvec)
+        k = sp.simplify((u.dot(nvec) - d) / nn)
+        p = (u - k * nvec).applyfunc(sp.simplify)
+        dist = sp.simplify(abs(u.dot(nvec) - d) / sp.sqrt(nn))
+        X = sp.Matrix(sp.symbols("x y z"))
+        res.interpretation(rf"\text{{{T('projection orthogonale de')}}}\ {_vtex(u)}\ \text{{{T('sur le plan')}}}\ "
+                           rf"{tex(sp.Eq(sp.expand((nvec.T * X)[0]), d))}", f"{T('projection orthogonale de')} {utext} {T('sur le plan')} {txt(sp.Eq(sp.expand((nvec.T * X)[0]), d))}")
+        res.add(T("Projection"), item(latex=_vtex(p), text=_vtxt(p)), primary=True)
+        res.add(T("Formule"), item(latex=rf"p = u - \frac{{u \cdot n - d}}{{n \cdot n}}\, n,\quad n = {_vtex(nvec)},\ \frac{{{tex(u.dot(nvec) - d)}}}{{{tex(nn)}}} = {tex(k)}",
+                                   text=f"p = u − ((u·n − d)/(n·n)) n, n = {_vtxt(nvec)}"))
+        res.add(T("Distance au plan"), eq_item(Symbol("d"), dist))
+        return True
+    vs = _span_vectors(text)
+    if not vs or any(v.shape != u.shape for v in vs):
+        return False
+    A = sp.Matrix.hstack(*vs)
+    basis = A.columnspace()
+    B = sp.Matrix.hstack(*basis)
+    G = B.T * B
+    coeffs = G.inv() * B.T * u
+    p = (B * coeffs).applyfunc(sp.simplify)
+    dist = sp.simplify(sp.sqrt((u - p).dot(u - p)))
+    res.interpretation(rf"\text{{{T('projection orthogonale de')}}}\ {_vtex(u)}\ \text{{{T('sur')}}}\ \operatorname{{vect}}\left({', '.join(_vtex(v) for v in vs)}\right)",
+                       f"{T('projection orthogonale de')} {utext} {T('sur')} vect({', '.join(_vtxt(v) for v in vs)})")
+    res.add(T("Projection"), item(latex=_vtex(p), text=_vtxt(p)), primary=True)
+    res.add(T("Méthode"), [item(latex=rf"p = \sum_i \lambda_i v_i,\quad G \lambda = \left(\langle u, v_i\rangle\right)_i,\quad G = {tex(G)}",
+                                text=f"G λ = (⟨u, v_i⟩), G = {txt(G)}", caption=T("équations normales : u − p est orthogonal à chaque v_i")),
+                           item(latex=rf"\lambda = {_vtex(coeffs)}", text=f"λ = {_vtxt(coeffs)}")])
+    res.add(T("Distance au sous-espace"), eq_item(Symbol("d"), dist))
+    res.add(T("Composante orthogonale"), item(latex=_vtex((u - p).applyfunc(sp.simplify)), text=_vtxt(u - p)))
+    return True
+
+
+def _interval(text):
+    m = re.fullmatch(r"\s*[\[\]]\s*(.+?)\s*[,;]\s*(.+?)\s*[\[\]]\s*", text)
+    if not m:
+        return None
+    a, b = parse_math(m.group(1)), parse_math(m.group(2))
+    if not (a.is_real and b.is_real and b > a):
+        raise ParseError(T("Intervalle invalide."))
+    return a, b
+
+
+_L2 = r"(?:\s+(?:sur|on|over)\s+|\s+(?:dans|in)\s+L\s*\^?\s*2\s*\(\s*|\s+(?:dans|in)\s+L²\s*\(\s*)(?P<I>[\[\]][^\[\]]+[\[\]])\s*\)?(?:\s+(?:avec|with)\s+(?:le\s+poids|the\s+weight|weight)\s+(?:w\s*\(\s*x\s*\)\s*=\s*)?(?P<w>.+))?$"
+
+
+def _fx(text):
+    e = parse_math(re.sub(r"^[fgh]\s*\(\s*x\s*\)\s*=\s*", "", text.strip()))
+    free = e.free_symbols
+    if len(free) > 1:
+        raise ParseError(T("Des fonctions d'une variable sont attendues."))
+    return e.subs(next(iter(free)), Symbol("x")) if free else e
+
+
+def handle_bilinear(q, res):
+    q = q.strip().rstrip("?").strip()
+    low = q.lower().replace("’", "'")
+    x = Symbol("x")
+
+    # ---- quadratic forms
+    m = (re.match(r"^(?:la\s+|le\s+|une\s+)?(?P<ask>" + _QF_ASK_FR + r")\s+(?:de\s+|à\s+|d')?(?P<q>.+)$", q, re.I)
+         or re.match(r"^(?:the\s+)?(?P<ask>" + _QF_ASK_EN + r")\s+(?:of|associated\s+with|for|to)\s+(?P<q>.+)$", q, re.I)
+         or re.match(r"^(?P<ask>r[eé]duire|d[eé]composer\s+en\s+(?:somme\s+de\s+)?carr[eé]s|[eé]crire\s+comme\s+(?:une\s+)?somme\s+de\s+carr[eé]s|"
+                     r"reduce|diagonali[sz]e|complete\s+the\s+squares?\s+(?:for|in|of))\s+(?P<q>(?:la\s+forme\s+quadratique|the\s+quadratic\s+form|q\s*\().+)$",
+                     q, re.I))
+    if m and (re.search(r"forme\s+quadratique|quadratic\s+form|^\s*q\s*\(|^\s*q\s*=", m.group("q"), re.I)
+              or re.search(r"gauss|carr|square|polaire|polar|bilin|isotrop", m.group("ask"), re.I)):
+        qf = _qf_expr(m.group("q"))
+        if qf is not None:
+            e, V, Q = qf
+            res.interpretation(rf"q({', '.join(map(tex, V))}) = {tex(e)}", f"q = {txt(e)}")
+            return _qf_card(e, V, Q, res, _qf_kind(m.group("ask")))
+    m = (re.match(r"^(?:la\s+forme\s+quadratique\s+|q\s*\([^)]*\)\s*=\s*)(?P<q>.+?)\s+est[- ]elle\s+(?P<p>.+)$", q, re.I)
+         or re.match(r"^is\s+(?:the\s+quadratic\s+form\s+|q\s*\([^)]*\)\s*=\s*)(?P<q>.+?)\s+(?P<p>positive|negative|positive\s+definite|"
+                     r"negative\s+definite|definite|degenerate|non-?degenerate|indefinite)$", q, re.I))
+    if m:
+        qf = _qf_expr(m.group("q"))
+        if qf is None:
+            return False
+        e, V, Q = qf
+        evs = Q.eigenvals()
+        pos = sum(k for v, k in evs.items() if sp.N(v) > 1e-12)
+        neg = sum(k for v, k in evs.items() if sp.N(v) < -1e-12)
+        n = len(V)
+        p = m.group("p").lower()
+        if re.search(r"d[eé]g[eé]n[eé]r|degenerate", p):
+            yes = (pos + neg < n) != bool(re.search(r"non", p))
+        elif re.search(r"ind[eé]finie|indefinite", p):
+            yes = pos > 0 and neg > 0
+        elif re.search(r"n[eé]gative|negative", p):
+            yes = neg == n if re.search(r"d[eé]finie|definite", p) else pos == 0
+        elif re.search(r"positive", p):
+            yes = pos == n if re.search(r"d[eé]finie|definite", p) else neg == 0
+        else:
+            yes = pos == n or neg == n
+        res.interpretation(rf"q({', '.join(map(tex, V))}) = {tex(e)}", f"q = {txt(e)}")
+        res.add(T("Résultat"), note(T("Oui.") if yes else T("Non.")), primary=True)
+        return _qf_card(e, V, Q, res, None)
+
+    # ---- orthogonal diagonalisation of a symmetric matrix
+    m = (re.match(r"^(?:diagonaliser|diagonalisation\s+de)\s+(?:la\s+matrice\s+)?(?:sym[eé]trique\s+)?(?P<m>.+?)\s+(?:en|dans\s+une)\s+base\s+orthonorm[eé]e$", q, re.I)
+         or re.match(r"^(?:diagonaliser|diagonalisation\s+de)\s+(?:en|dans\s+une)\s+base\s+orthonorm[eé]e\s+(?:la\s+matrice\s+)?(?P<m>.+)$", q, re.I)
+         or re.match(r"^(?:la\s+)?diagonalisation\s+orthogonale\s+de\s+(?:la\s+matrice\s+)?(?P<m>.+)$", q, re.I)
+         or re.match(r"^(?:orthogonally\s+diagonali[sz]e|(?:the\s+)?orthogonal\s+diagonali[sz]ation\s+of|(?:the\s+)?spectral\s+decomposition\s+of)\s+"
+                     r"(?:the\s+(?:symmetric\s+)?matrix\s+)?(?P<m>.+)$", q, re.I)
+         or re.match(r"^diagonali[sz]e\s+(?P<m>.+?)\s+(?:with|using|by)\s+an?\s+orthogonal\s+matrix$", q, re.I))
+    if m:
+        A = _symmetric_matrix(m.group("m"))
+        if A is None:
+            return False
+        return _orthogonal_diagonalisation(A, res)
+
+    # ---- orthogonal projection onto a plane or a span
+    m = re.match(r"^(?:la\s+|the\s+)?(?:projection|projet[eé])\s+(?:orthogonale?\s+)?(?:de\s+|du\s+vecteur\s+|of\s+(?:the\s+vector\s+)?)?"
+                 r"(?P<u>\(.+?\)|\[.+?\])\s+(?:sur|onto|on)\s+(?P<v>.+)$", q, re.I)
+    if m and re.match(r"(?:le\s+plan|the\s+plane|plan|plane|vect|span|la\s+droite|the\s+line|F\s*=|le\s+sous-espace|the\s+subspace)",
+                      m.group("v").strip(), re.I):
+        u = _vector(m.group("u"))
+        if u is None:
+            return False
+        return _projection_onto(u, m.group("v").strip(), res, m.group("u"))
+
+    # ---- orthogonal complement
+    m = (re.match(r"^(?:l'\s*)?(?:orthogonal|suppl[eé]mentaire\s+orthogonal)\s+(?:de\s+|du\s+)(?P<v>.+)$", q, re.I)
+         or re.match(r"^(?:the\s+)?orthogonal\s+complement\s+of\s+(?P<v>.+)$", q, re.I))
+    if m:
+        text = m.group("v").strip()
+        plane = _plane_equation(text)
+        vs = [plane[0]] if plane is not None and plane[1] == 0 else _span_vectors(text)
+        if not vs:
+            return False
+        if plane is not None:
+            res.interpretation(rf"\text{{{T('orthogonal de')}}}\ {tex(parse_math(text.split('=')[0].split(' ', 2)[-1]))} = 0",
+                               f"{T('orthogonal de')} {text}")
+            res.add(T("Orthogonal"), item(latex=rf"\operatorname{{vect}}{_vtex(vs[0])}", text=f"vect{_vtxt(vs[0])}",
+                                          caption=T("la droite dirigée par le vecteur normal")), primary=True)
+            return True
+        A = sp.Matrix.vstack(*[v.T for v in vs])
+        basis = A.nullspace()
+        n = A.cols
+        names = [Symbol(c) for c in "xyzt"][:n] if n <= 4 else list(sp.symbols(f"x1:{n + 1}"))
+        X = sp.Matrix(names)
+        eqs = [sp.Eq(sp.expand((v.T * X)[0]), 0) for v in vs]
+        res.interpretation(rf"\left(\operatorname{{vect}}\left({', '.join(_vtex(v) for v in vs)}\right)\right)^\perp",
+                           f"(vect({', '.join(_vtxt(v) for v in vs)}))⊥")
+        res.add(T("Base de l'orthogonal"), [item(latex=_vtex(b), text=_vtxt(b)) for b in basis] or
+                item(latex=r"\{0\}", text="{0}"), primary=True)
+        res.add(T("Équations"), [item(e) for e in eqs], )
+        res.add(T("Dimension"), item(latex=rf"\dim F^\perp = {n} - {A.rank()} = {len(basis)}", text=f"{len(basis)}"))
+        return True
+
+    # ---- Gram matrix
+    m = (re.match(r"^(?:la\s+)?matrice\s+de\s+gram\s+(?:de\s+|des\s+vecteurs\s+)?(?P<v>.+)$", q, re.I)
+         or re.match(r"^(?:the\s+)?gram\s+matrix\s+of\s+(?:the\s+vectors\s+)?(?P<v>.+)$", q, re.I))
+    if m:
+        text = m.group("v")
+        mi = re.search(_L2, text, re.I)
+        if mi:
+            a, b = _interval(mi.group("I"))
+            fs = [_fx(s) for s in split_top(re.sub(r"^\(|\)$", "", text[:mi.start()].strip()), (",", ";"))]
+            G = sp.Matrix(len(fs), len(fs), lambda i, j: sp.integrate(fs[i] * fs[j], (x, a, b)))
+            label = ", ".join(txt(f) for f in fs)
+        else:
+            vs = _vectors_arg(text)
+            if not vs:
+                return False
+            G = sp.Matrix(len(vs), len(vs), lambda i, j: vs[i].dot(vs[j]))
+            label = ", ".join(_vtxt(v) for v in vs)
+        det = sp.simplify(G.det())
+        res.interpretation(rf"\text{{{T('matrice de Gram de')}}}\ {label}", f"{T('matrice de Gram de')} {label}")
+        res.add(T("Matrice de Gram"), item(latex=rf"G = \left(\langle v_i, v_j\rangle\right)_{{i,j}} = {tex(G)}", text=txt(G)), primary=True)
+        res.add(T("Déterminant de Gram"), item(latex=rf"\det G = {tex(det)}", text=txt(det),
+                                               caption=T("non nul : la famille est libre") if det != 0 else T("nul : la famille est liée")))
+        return True
+
+    # ---- inner products, norms, orthogonality and Gram–Schmidt for functions (L²)
+    m = (re.match(r"^(?:le\s+)?produit\s+scalaire\s+(?:de\s+|entre\s+)?(?P<f>.+?)\s+(?:et|and)\s+(?P<g>.+?)" + _L2, q, re.I)
+         or re.match(r"^(?:the\s+)?(?:l2\s+|L²\s+)?inner\s+product\s+(?:of\s+|between\s+)?(?P<f>.+?)\s+and\s+(?P<g>.+?)" + _L2, q, re.I)
+         or re.match(r"^⟨\s*(?P<f>.+?)\s*,\s*(?P<g>.+?)\s*⟩" + _L2, q, re.I))
+    mo = (re.match(r"^(?P<f>.+?)\s+et\s+(?P<g>.+?)\s+sont[- ](?:elles|ils)\s+orthogona(?:les|ux)" + _L2, q, re.I)
+          or re.match(r"^are\s+(?P<f>.+?)\s+and\s+(?P<g>.+?)\s+orthogonal" + _L2, q, re.I))
+    if m or mo:
+        mm = m or mo
+        if _vector(mm.group("f")) is not None:
+            return False
+        a, b = _interval(mm.group("I"))
+        f, g = _fx(mm.group("f")), _fx(mm.group("g"))
+        w = _fx(mm.group("w")) if mm.group("w") else sp.Integer(1)
+        ip = sp.simplify(sp.integrate(f * g * w, (x, a, b)))
+        nf, ng = sp.sqrt(sp.integrate(f ** 2 * w, (x, a, b))), sp.sqrt(sp.integrate(g ** 2 * w, (x, a, b)))
+        wt = "" if w == 1 else rf"{paren_tex(w)}\,"
+        res.interpretation(rf"\langle {tex(f)}, {tex(g)} \rangle = \int_{{{tex(a)}}}^{{{tex(b)}}} {wt}{paren_tex(f)}\,{paren_tex(g)}\,dx",
+                           f"⟨{txt(f)}, {txt(g)}⟩ = ∫ [{txt(a)}, {txt(b)}]")
+        if mo:
+            res.add(T("Orthogonales ?"), note(T("Oui : ⟨f, g⟩ = 0.") if ip == 0 else T("Non : ⟨f, g⟩ = %(v)s ≠ 0.", v=txt(ip))), primary=True)
+            res.add(T("Produit scalaire"), eq_item(sp.Symbol("⟨f, g⟩"), ip))
+        else:
+            res.add(T("Produit scalaire"), item(latex=rf"\langle f, g \rangle = {tex(ip)}" + (rf" \approx {tex(sp.N(ip, 10))}" if not ip.is_Rational else ""),
+                                                text=f"⟨f, g⟩ = {txt(ip)}"), primary=True)
+            res.add(T("Orthogonales ?"), note(T("Oui.") if ip == 0 else T("Non.")))
+        if nf != 0 and ng != 0 and ip.is_number:
+            c = sp.simplify(ip / (nf * ng))
+            res.add(T("Normes et angle"), [item(latex=rf"\|f\| = {tex(sp.simplify(nf))},\quad \|g\| = {tex(sp.simplify(ng))}",
+                                                text=f"‖f‖ = {txt(sp.simplify(nf))}, ‖g‖ = {txt(sp.simplify(ng))}"),
+                                           item(latex=rf"\cos\theta = \frac{{\langle f, g\rangle}}{{\|f\|\,\|g\|}} = {tex(c)}" +
+                                                (rf" \approx {tex(sp.N(c, 8))}" if not c.is_Rational else ""), text=f"cos θ = {txt(c)}",
+                                                caption=T("inégalité de Cauchy-Schwarz : |cos θ| ≤ 1"))])
+        return True
+    m = (re.match(r"^(?:la\s+)?norme\s+(?:L\s*\^?\s*2\s+|L²\s+|quadratique\s+)?(?:de\s+)?(?P<f>.+?)" + _L2, q, re.I)
+         or re.match(r"^(?:the\s+)?(?:L\s*\^?\s*2\s+|L²\s+)?norm\s+of\s+(?P<f>.+?)" + _L2, q, re.I))
+    if m and _vector(m.group("f")) is None:
+        a, b = _interval(m.group("I"))
+        f = _fx(m.group("f"))
+        w = _fx(m.group("w")) if m.group("w") else sp.Integer(1)
+        sq = sp.simplify(sp.integrate(f ** 2 * w, (x, a, b)))
+        nrm = sp.simplify(sp.sqrt(sq))
+        res.interpretation(rf"\|{tex(f)}\|_2 = \sqrt{{\int_{{{tex(a)}}}^{{{tex(b)}}} {paren_tex(f)}^2\,dx}}", f"‖{txt(f)}‖₂ {pick('sur', 'on')} [{txt(a)}, {txt(b)}]")
+        res.add(T("Norme"), eq_item(Symbol("‖f‖"), nrm, label="‖f‖"), primary=True)
+        res.add(T("Carré de la norme"), item(latex=rf"\|f\|^2 = \int_{{{tex(a)}}}^{{{tex(b)}}} {paren_tex(f)}^2\,dx = {tex(sq)}",
+                                             text=f"‖f‖² = {txt(sq)}"))
+        return True
+    m = (re.match(r"^(?:orthonormali[sz](?:er|e|ez)|orthonormalisation\s+(?:de\s+)?|(?:le\s+)?proc[eé]d[eé]\s+de\s+gram[- ]schmidt\s+(?:sur|pour|appliqu[eé]\s+[aà]|de)\s+|"
+                  r"gram[- ]schmidt\s+(?:sur|de|on|to|of)\s+|(?:apply\s+)?gram[- ]schmidt\s+(?:on|to)\s+|orthonormali[sz]e\s+)(?:la\s+famille\s+|the\s+functions\s+|the\s+polynomials\s+)?"
+                  r"(?P<fs>.+?)" + _L2, q, re.I))
+    if m:
+        a, b = _interval(m.group("I"))
+        body = m.group("fs").strip()
+        if body[:1] + body[-1:] in ("()", "{}", "[]"):
+            vec = _vector(body)
+            if vec is not None and not any(c.free_symbols for c in vec):
+                return False
+            body = body[1:-1]
+        fs = [_fx(s) for s in split_top(re.sub(r"\s+(?:et|and)\s+", ", ", body), (",", ";"))]
+        w = _fx(m.group("w")) if m.group("w") else sp.Integer(1)
+        ip = lambda u, v: sp.integrate(sp.expand(u * v * w), (x, a, b))
+        out, rows = [], []
+        for f in fs:
+            v = f - sum(ip(f, e) * e for e in out)
+            v = sp.expand(v)
+            nv = sp.sqrt(ip(v, v))
+            if nv == 0:
+                raise ParseError(T("La famille est liée : Gram-Schmidt s'arrête."))
+            e = sp.expand(sp.radsimp(v / nv))
+            out.append(e)
+            rows.append(item(latex=rf"e_{{{len(out)}}} = {tex(sp.simplify(e))}", text=f"e{len(out)} = {txt(sp.simplify(e))}"))
+        res.interpretation(rf"\text{{Gram-Schmidt}}\left({', '.join(map(tex, fs))}\right),\ \langle f, g\rangle = \int_{{{tex(a)}}}^{{{tex(b)}}} f g\,dx",
+                           f"Gram-Schmidt({', '.join(map(txt, fs))}) {pick('sur', 'on')} [{txt(a)}, {txt(b)}]")
+        res.add(T("Base orthonormée"), rows, primary=True)
+        if a == -1 and b == 1 and w == 1:
+            res.add(T("Remarque"), note(T("À un facteur près, ce sont les polynômes de Legendre.")))
         return True
     return False

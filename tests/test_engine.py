@@ -1689,5 +1689,103 @@ class HomeworkTests(unittest.TestCase):
         self.assertIn("x = 4*pi/3", texts(self.en("solve 2cos^2(x) - cos(x) - 1 = 0 for 0 ≤ x < 2π")["Solutions in the interval"]))
 
 
+class ThirteenthRoundTests(unittest.TestCase):
+    """Round 13: complex analysis, Fourier series, bilinear algebra (L2), lycée physics and chemistry."""
+
+    def fr(self, query):
+        return answer_pods(query, "fr")
+
+    def en(self, query):
+        return answer_pods(query, "en")
+
+    def test_singularities_and_residues(self):
+        self.assertEqual(texts(self.fr("nature de la singularité de sin(z)/z en 0")["Nature"]),
+                         "Singularité apparente (effaçable) : f se prolonge par 1.")
+        self.assertEqual(texts(self.fr("ordre du pôle de 1/(z-1)^3 en 1")["Ordre du pôle"]), "Pôle d'ordre 3.")
+        self.assertEqual(texts(self.en("residue of e^(1/z) at 0")["Residue"]), "Res = 1")
+        self.assertEqual(texts(self.fr("résidus de 1/(z^2+1)")["Singularités"]), "z = -I : pôle simple, Res = I/2 | z = I : pôle simple, Res = -I/2")
+
+    def test_laurent_and_contours(self):
+        self.assertEqual(texts(self.fr("série de Laurent de 1/((z-1)(z-2)) sur 1 < |z| < 2")["Série de Laurent"]),
+                         "f(z) = -Σ_(n≥0) 2^(-n - 1)*z^n - Σ_(n≥0) z^(-n - 1)")
+        self.assertEqual(texts(self.fr("intégrale de 1/(z^2+1) sur le cercle |z| = 2")["Résultat"]), "∮ f(z) dz = 0")
+        self.assertEqual(texts(self.en("contour integral of 1/z around the unit circle")["Result"]), "∮ f(z) dz = 2*I*pi")
+
+    def test_holomorphy(self):
+        self.assertIn("f'(z) = 2*z", texts(self.fr("f(z) = z^2 est-elle holomorphe")["Holomorphe ?"]))
+        self.assertTrue(texts(self.en("is f(z) = conj(z) analytic")["Holomorphic?"]).startswith("No."))
+        self.assertEqual(texts(self.fr("conjuguée harmonique de u = x^2 - y^2")["Conjuguée harmonique"]), "v(x, y) = 2*x*y + C")
+        self.assertEqual(texts(self.fr("partie réelle et imaginaire de e^(iz)")["Parties réelle et imaginaire"]),
+                         "Re f = exp(-y)*cos(x) | Im f = exp(-y)*sin(x)")
+        self.assertIn("log(2)/2 + I*pi/4", texts(self.en("principal value of log(1+i)")["Principal value"]))
+
+    def test_fourier_series(self):
+        self.assertIn("b_(2k+1) = 4/(pi*(2*k + 1)), b_(2k) = 0", texts(self.fr("série de Fourier du signal carré")["Coefficients"]))
+        self.assertIn("Σ_(n≥1) 1/n^2 = pi^2/6", texts(self.fr("égalité de Parseval pour f(x) = x sur [-pi, pi]")["Égalité de Parseval"]))
+        self.assertEqual(texts(self.en("Fourier cosine series of x on [0, pi]")["Fourier series"]),
+                         "f(x) ~ pi/2 + Σ_(n≥1) 2*((-1)^n - 1)*cos(n*x)/(pi*n^2)")
+        c = texts(self.fr("développement en série de Fourier de |sin x|")["Coefficients"])
+        self.assertIn("a_1 = 0", c)
+        self.assertIn("a_(2k) = -4/(pi*(4*k^2 - 1))", c)
+
+    def test_quadratic_forms(self):
+        self.assertEqual(texts(self.fr("signature de q(x,y,z) = x^2 + y^2 - z^2 + 2xz")["Signature"]), "(2, 1)")
+        self.assertEqual(texts(self.fr("réduction de Gauss de x^2 + 4xy + y^2")["Réduction de Gauss"]), "q = (x + 2*y)² - 3·y²")
+        self.assertEqual(texts(self.en("matrix of the quadratic form 2x^2 + 2xy + y^2")["Matrix of the quadratic form"]), "[[2, 1], [1, 1]]")
+        self.assertIn("D = [[1, 0], [0, 3]]", texts(self.fr("diagonaliser en base orthonormée [[2,1],[1,2]]")["Diagonalisation orthogonale"]))
+
+    def test_inner_products(self):
+        p = self.fr("projection orthogonale de (1,2,3) sur le plan x + y + z = 0")
+        self.assertEqual(texts(p["Projection"]), "(-1, 0, 1)")
+        self.assertIn("d = 2*sqrt(3)", texts(p["Distance au plan"]))
+        self.assertEqual(texts(self.en("orthogonal complement of span{(1,1,0)}")["Basis of the orthogonal complement"]), "(-1, 1, 0) | (0, 0, 1)")
+        self.assertEqual(texts(self.fr("produit scalaire de x et x^2 sur [0,1]")["Produit scalaire"]), "⟨f, g⟩ = 1/4")
+        self.assertEqual(texts(self.en("Gram-Schmidt on 1, x, x^2 on [-1, 1]")["Orthonormal basis"]),
+                         "e1 = sqrt(2)/2 | e2 = sqrt(6)*x/2 | e3 = sqrt(10)*(3*x^2 - 1)/4")
+
+    def test_polar_double_integrals(self):
+        self.assertEqual(texts(self.fr("intégrale double de x^2 + y^2 sur le disque unité")["Résultat"]), "∬ f dx dy = pi/2")
+        self.assertEqual(texts(self.en("double integral of e^(-x^2-y^2) over the disk of radius 2")["Result"]), "∬ f dx dy = pi*(1 - exp(-4))")
+
+    def test_waves_and_sound(self):
+        self.assertEqual(texts(self.fr("longueur d'onde d'un son de 440 Hz dans l'air")["Longueur d'onde"]), "≈ 0.772727 m")
+        self.assertEqual(texts(self.fr("niveau sonore de deux sources de 60 dB")["Niveau sonore total"]), "≈ 63.0103 dB")
+        self.assertEqual(texts(self.en("sound level of two 60 dB sources")["Total sound level"]), "≈ 63.0103 dB")
+        self.assertEqual(texts(self.fr("niveau sonore à 10 m d'une source de 80 dB à 1 m")["Niveau sonore"]), "≈ 60 dB")
+        self.assertEqual(texts(self.fr("intensité sonore pour 60 dB")["Intensité sonore"]), "0.000001 W/m²")
+
+    def test_optics_and_mechanics(self):
+        self.assertEqual(texts(self.fr("vergence d'une lentille de focale 20 cm")["Vergence"]), "5 δ")
+        self.assertEqual(texts(self.en("speed of light in glass")["Speed"]), "≈ 1.99862 × 10^8 m/s")
+        self.assertEqual(texts(self.fr("deuxième loi de Newton avec F = 10 N et m = 2 kg")["Accélération"]), "5 m/s²")
+        self.assertEqual(texts(self.en("momentum of a 2 kg mass at 3 m/s")["Momentum"]), "6 kg·m/s")
+        self.assertEqual(texts(self.fr("hauteur de chute en 2 s")["Hauteur de chute"]), "19.6133 m")
+        self.assertEqual(texts(self.fr("vitesse après 3 s de chute libre")["Vitesse atteinte"]), "29.41995 m/s")
+        self.assertEqual(texts(self.fr("champ électrique d'une charge de 1 µC à 10 cm")["Champ électrique"]), "≈ 898755 V/m")
+        self.assertEqual(texts(self.fr("demi-vie du carbone 14")["Demi-vie"]), "5730 ans")
+        self.assertEqual(texts(self.en("half-life of carbon 14")["Half-life"]), "5730 years")
+
+    def test_progress_tables(self):
+        self.assertEqual(texts(self.fr("réactif limitant de 2H2 + O2 -> 2H2O avec 3 mol de H2 et 1 mol de O2")["Réactif limitant"]),
+                         "O2 est entièrement consommé en premier. | x_max = 1 mol")
+        self.assertEqual(texts(self.fr("tableau d'avancement de N2 + 3H2 -> 2NH3 avec 1 mol de N2 et 2 mol de H2")["Tableau d'avancement"]),
+                         "initial : N2 = 1, H2 = 2, NH3 = 0 ; en cours : N2 = 1 - x, H2 = 2 - 3x, NH3 = 2x ; final : N2 = 1/3, H2 = 0, NH3 = 4/3")
+        self.assertEqual(texts(self.en("limiting reagent of N2 + 3H2 -> 2NH3 with 14 g N2 and 4 g H2")["Limiting reagent"]),
+                         "N2 is used up first. | x_max = 0.49975 mol")
+
+    def test_solutions(self):
+        self.assertIn("10 mL", texts(self.fr("volume de solution mère à 0,1 mol/L pour préparer 100 mL à 0,01 mol/L")["Volume de solution mère"]))
+        self.assertEqual(texts(self.en("dilute a 0.1 mol/L solution 10 times")["Final concentration"]), "c_f = 0.01 mol/L")
+        self.assertEqual(texts(self.fr("titrage de 20 mL d'acide par de la soude à 0,1 mol/L, équivalence à 12 mL")["Concentration de la solution titrée"]),
+                         "c_a = 0.06 mol/L")
+        self.assertIn("20 mL", texts(self.en("titration equivalence: 10 mL of 0.1 M HCl with 0.05 M NaOH")["Equivalence volume"]))
+        self.assertEqual(texts(self.fr("nombre de molécules dans 18 g d'eau")["Nombre d'entités"]), "N ≈ 6.01713 × 10^23")
+        self.assertEqual(texts(self.fr("absorbance pour epsilon = 100, l = 1 cm, c = 0,01 mol/L")["Absorbance"]), "A = 1")
+        self.assertIn("62.5 %", texts(self.fr("rendement d'une synthèse : 5 g obtenus pour 8 g attendus")["Rendement"]))
+        self.assertEqual(texts(self.en("pKa of ammonium")["pKa"]), "pKa = 9.25")
+        self.assertEqual(texts(self.fr("pH d'un tampon avec pKa = 4,8, [A-] = 0,1 et [AH] = 0,2")["pH"]), "pH ≈ 4.49897")
+        self.assertIn("≈ 48.7477 L", texts(self.fr("volume de 2 mol de gaz à 20 °C et 1 bar")["Volume"]))
+
+
 if __name__ == "__main__":
     unittest.main()
