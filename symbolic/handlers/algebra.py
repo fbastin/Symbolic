@@ -58,7 +58,7 @@ def _simplify(e):
     if isinstance(e, sp.Basic) and r.has(sp.tan, sp.cot, sp.sec, sp.csc, sp.sin, sp.cos) and r != 0:
         try:                                    # tan + cot − sec·csc: in sines and cosines it is 0
             with time_limit(3):
-                r2 = sp.simplify(_r12_trig_sides(e))
+                r2 = sp.simplify(_trig_sides(e))
                 r2 = r2 if r2 == 0 else sp.trigsimp(r2)
             if r2 == 0 or sp.count_ops(r2) < sp.count_ops(r):
                 r = r2
@@ -837,7 +837,7 @@ _ORTHO = {   # name: (letter, sympy function, interval, weight latex, weight tex
 _ORTHO_NAMES = r"(?P<f>t?ch[eé]by(?:ch|sh|sch)?e[vf]f?|legendre|hermite|laguerre)"
 
 
-def _r10_orthogonal(low, res):
+def _orthogonal_polynomial(low, res):
     m = (re.match(r"^(?:le\s+)?(?:(?P<k1>\d+)\s*(?:e|ème|eme)\s+)?polyn[oô]me\s+(?:de\s+|d'\s*)" + _ORTHO_NAMES +
                   r"(?:\s+de\s+(?P<kind>premi[eè]re|seconde|deuxi[eè]me)\s+esp[eè]ce)?\s*(?:d'ordre\s+|de\s+degr[eé]\s+|n\s*=\s*|num[eé]ro\s+)?"
                   r"(?:[tuphl]_?\{?)?(?P<n>\d+)?\}?(?:\s*\(\s*x\s*\))?$", low)
@@ -883,7 +883,7 @@ def _r10_orthogonal(low, res):
     return True
 
 
-def _r12_trig_sides(e):
+def _trig_sides(e):
     """Write e with sin and cos only."""
     e = e.replace(sp.tan, lambda a: sp.sin(a) / sp.cos(a)).replace(sp.cot, lambda a: sp.cos(a) / sp.sin(a))
     return e.replace(sp.sec, lambda a: 1 / sp.cos(a)).replace(sp.csc, lambda a: 1 / sp.sin(a))

@@ -792,7 +792,7 @@ def handle_statistics_more(q, res):
 
 # ================================================================== χ² tests of independence
 
-def _r10_chi_square(q, low, res):
+def _chi_square_independence(q, low, res):
     """Chi-square test of independence on a contingency table (the goodness-of-fit test is in handle_statistics_more)."""
     m = (re.match(r"^(?:le\s+)?test\s+(?:d'ind[eé]pendance\s+)?(?:du\s+)?(?:khi|chi)[- ]?(?:deux|2|²|carr[eé])\s*(?:d'ind[eé]pendance\s+)?"
                   r"(?:sur\s+|de\s+|pour\s+|:)?\s*(\[\[.+)$", low)

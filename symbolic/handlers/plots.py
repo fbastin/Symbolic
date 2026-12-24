@@ -299,7 +299,7 @@ def handle_plot(q, res):
     return True
 
 
-def _r10_contour(q, low, res):
+def _contour_plot(q, low, res):
     m = (re.match(r"^(?:trace[rz]?\s+|tracer\s+|dessine[rz]?\s+)?(?:les\s+)?(?:courbes|lignes)\s+de\s+niveau\s+(?:de\s+|d'\s*|du\s+)?(?:la\s+fonction\s+)?(.+)$", q, re.I)
          or re.match(r"^(?:plot\s+|draw\s+)?(?:the\s+)?(?:contour\s+plot|contour\s+lines|contours|level\s+curves|level\s+sets)\s+(?:of\s+)?(?:the\s+function\s+)?(.+)$", q, re.I))
     if not m:

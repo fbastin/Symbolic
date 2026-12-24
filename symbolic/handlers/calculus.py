@@ -1643,7 +1643,7 @@ def _promote(res, title):
 
 # ================================================================== special functions, infinite products
 
-def _r10_special_values(low, res):
+def _special_function_value(low, res):
     """« fonction de Bessel J0(2) », « W de Lambert de 1 », « intégrale elliptique K(1/2) »: rewritten as functions."""
     expr = None
     m = re.match(r"^(?:la\s+|the\s+)?(?:fonction\s+de\s+bessel|bessel(?:\s+function)?)\s+(?:de\s+premi[eè]re\s+esp[eè]ce\s+|of\s+the\s+first\s+kind\s+)?"
@@ -1662,7 +1662,7 @@ def _r10_special_values(low, res):
     return handle_generic(expr, res)
 
 
-def _r10_infinite_product(low, res):
+def _infinite_product(low, res):
     m = (re.match(r"^(?:le\s+)?produit\s+infini\s+(?:de\s+|des\s+)?(.+?)\s+pour\s+([a-z])\s+(?:de|allant\s+de|=)\s+(.+?)(?:\s+(?:à|a|jusqu'à)\s+(?:oo|infini|∞))?$", low)
          or re.match(r"^(?:the\s+)?infinite\s+product\s+(?:of\s+)?(.+?)\s+(?:for\s+)?(?:from\s+)?([a-z])\s*(?:from|=)\s*(.+?)(?:\s+to\s+(?:oo|infinity|∞))?$", low))
     if not m:

@@ -15,7 +15,7 @@ from ..parsing import ParseError, make_relation, parse_math, split_relation
 from .common import (colon, _decimal, item, _lang_is_fr, note, num_str, paren_tex, parse_display, tex, _TextPrinter,
                      time_limit, Timeout, txt)
 from .generic import equation_pods, _interval_solve
-from .algebra import _r12_trig_sides
+from .algebra import _trig_sides
 
 
 # ================================================================== homework wording (US, UK and French classes)
@@ -24,13 +24,13 @@ _FX = r"(?:(?:the\s+)?(?:function\s+|line\s+|curve\s+|graph\s+(?:of\s+)?|la\s+fo
 _THETA = r"(?:θ|theta|α|alpha|β|beta|x|t)"
 
 
-def _r12_expr(text, var="x"):
+def _hw_expr(text, var="x"):
     """Parse « y = … » or « f(x) = … » or an expression; returns the expression."""
     text = re.sub(r"^\s*(?:y|[fgh]\s*\(\s*[a-zθ]\s*\))\s*=\s*", "", text.strip(), flags=re.I)
     return parse_math(text)
 
 
-def _r12_var(e, default="x"):
+def _hw_var(e, default="x"):
     fs = sorted(e.free_symbols, key=lambda s_: s_.name)
     if not fs:
         return Symbol(default)
@@ -41,11 +41,11 @@ def _r12_var(e, default="x"):
     return fs[0]
 
 
-def _r12_num(s_):
+def _hw_num(s_):
     return sp.nsimplify(parse_math(s_.replace(",", ".") if re.fullmatch(r"\s*-?\d+,\d+\s*", s_) else s_), rational=True)
 
 
-def _r12_relation(text):
+def _hw_relation(text):
     """« 2x + 3y = 6 » -> 2x + 3y - 6 (an expression equal to zero); « y = 2x + 1 » too; a bare expression means y = expr."""
     rel = split_relation(text)
     if rel:
@@ -58,7 +58,7 @@ def _r12_relation(text):
 
 # ---------------------------------------------------------------------------------------------------- lines and graphs
 
-def _r12_intercepts(q, low, res):
+def _hw_intercepts(q, low, res):
     m = (re.match(r"^(?:the\s+)?(?:(?:(x|y)[- ]intercepts?|intercepts?)(?:\s+and\s+(?:the\s+)?(?:x|y)[- ]intercepts?)?)\s+(?:of\s+)?" + _FX.replace("=\\s*)?)", "=\\s*)?)")
                   + r"(.+)$", q, re.I)
          or re.match(r"^(?:les\s+)?points?\s+d'intersection\s+(?:de\s+(?:la\s+courbe\s+|la\s+droite\s+)?(.+?)\s+)?avec\s+les\s+axes(?:\s+de\s+(.+))?$()", q, re.I)
@@ -75,7 +75,7 @@ def _r12_intercepts(q, low, res):
     elif which.startswith("absciss"):
         which = "x"
     x, y = Symbol("x"), Symbol("y")
-    F = _r12_relation(body)
+    F = _hw_relation(body)
     if F is None or F.free_symbols - {x, y} or not F.has(x, y):
         return False
     rel_ = split_relation(body)
@@ -101,23 +101,23 @@ def _r12_intercepts(q, low, res):
     return True
 
 
-def _r12_line_slope(text):
+def _hw_line_slope(text):
     """Slope of a line given by an equation or y = expression; None for a vertical line."""
     x, y = Symbol("x"), Symbol("y")
-    F = _r12_relation(text)
+    F = _hw_relation(text)
     if F is None or F.free_symbols - {x, y} or sp.Poly(F, x, y).total_degree() != 1:
-        raise _R12Error(T("Je n'ai pas reconnu l'équation d'une droite."))
+        raise _HomeworkError(T("Je n'ai pas reconnu l'équation d'une droite."))
     a, b = F.coeff(x), F.coeff(y)
     return None if b == 0 else sp.simplify(-a / b)
 
 
-def _r12_perp_slope(q, low, res):
+def _hw_perp_slope(q, low, res):
     m = (re.match(r"^(?:the\s+)?(?:slope|gradient)\s+of\s+(?:a|the|any)\s+line\s+(perpendicular|parallel)\s+to\s+(?:the\s+line\s+)?(.+)$", q, re.I)
          or re.match(r"^(?:la\s+)?(?:pente|coefficient\s+directeur)\s+d'une\s+droite\s+(perpendiculaire|parall[èe]le)\s+[àa]\s+(?:la\s+droite\s+)?(.+)$",
                      q, re.I))
     if not m:
         return False
-    mm = _r12_line_slope(m.group(2))
+    mm = _hw_line_slope(m.group(2))
     perp = m.group(1).lower().startswith("perp")
     res.interpretation(rf"\text{{{T('droite perpendiculaire à') if perp else T('droite parallèle à')}}}\ " + tex(Eq(*map(parse_math, split_relation(m.group(2))[::2])))
                        if split_relation(m.group(2)) else tex(parse_math(m.group(2))), m.group(2))
@@ -136,7 +136,7 @@ def _r12_perp_slope(q, low, res):
     return True
 
 
-def _r12_variation(q, low, res):
+def _hw_variation(q, low, res):
     """« y varies directly with x and y = 12 when x = 3, find y when x = 5 », « y est inversement proportionnel à x … »."""
     m = (re.match(r"^([a-z])\s+(?:varies|is)\s+(directly|inversely)?\s*(?:as|with|proportional\s+to)\s+(?:the\s+(square|cube|square\s+root)\s+of\s+)?"
                   r"([a-z])\s*(?:,|and|\.)?\s*(?:if\s+)?\1\s*=\s*(-?[\d./]+)\s+(?:when|if)\s+\4\s*=\s*(-?[\d./]+)\s*[,.;]?\s*"
@@ -148,7 +148,7 @@ def _r12_variation(q, low, res):
         return False
     yv, kind, power, xv = m.group(1), (m.group(2) or "directly").lower(), (m.group(3) or "").lower(), m.group(4)
     inverse = kind.startswith("invers")
-    y1, x1, x2 = (_r12_num(m.group(i).replace(",", ".")) for i in (5, 6, 7))
+    y1, x1, x2 = (_hw_num(m.group(i).replace(",", ".")) for i in (5, 6, 7))
     p = {"square": 2, "carré": 2, "carre": 2, "cube": 3, "square root": sp.Rational(1, 2)}.get(power, 1)
     X, Y = Symbol(xv), Symbol(yv)
     law = (X ** p if not inverse else 1 / X ** p)
@@ -164,21 +164,21 @@ def _r12_variation(q, low, res):
     return True
 
 
-def _r12_is_solution(q, low, res):
+def _hw_is_solution(q, low, res):
     m = (re.match(r"^is\s+(?:the\s+point\s+)?(?:[A-Z]\s*)?\(\s*([^()]+?)\s*,\s*([^()]+?)\s*\)\s+(?:a\s+solution\s+(?:of|to)|on)\s+"
                   r"(?:the\s+(?:line|graph|curve|equation|system)\s+(?:of\s+)?)?(.+?)\s*\??$", q, re.I)
          or re.match(r"^(?:le\s+point\s+)?(?:[A-Z]\s*)?\(\s*([^()]+?)\s*[,;]\s*([^()]+?)\s*\)\s+(?:est-il\s+(?:une\s+)?solution\s+(?:de|du\s+syst[èe]me)|"
                      r"appartient-il\s+[àa])\s+(?:la\s+(?:droite|courbe)\s+(?:d'[ée]quation\s+)?|l'[ée]quation\s+)?(.+?)\s*\??$", q, re.I))
     point = None
     if m:
-        point = {Symbol("x"): _r12_num(m.group(1)), Symbol("y"): _r12_num(m.group(2))}
+        point = {Symbol("x"): _hw_num(m.group(1)), Symbol("y"): _hw_num(m.group(2))}
         body = m.group(3)
     else:
         m = (re.match(r"^is\s+([a-z])\s*=\s*([^\s]+)\s+a\s+(?:solution|root)\s+(?:of|to)\s+(?:the\s+(?:equation|inequality)\s+)?(.+?)\s*\??$", q, re.I)
              or re.match(r"^([a-z])\s*=\s*([^\s]+)\s+est-il\s+(?:une\s+)?(?:solution|racine)\s+de\s+(?:l'[ée]quation\s+|l'in[ée]quation\s+)?(.+?)\s*\??$", q, re.I))
         if not m:
             return False
-        point = {Symbol(m.group(1)): _r12_num(m.group(2))}
+        point = {Symbol(m.group(1)): _hw_num(m.group(2))}
         body = m.group(3)
     rels = [r_.strip() for r_ in re.split(r"\s+(?:and|et)\s+|\s*;\s*", body) if r_.strip()]
     rows, ok_all = [], True
@@ -207,7 +207,7 @@ def _r12_is_solution(q, low, res):
     return True
 
 
-def _r12_logcombine(q, low, res):
+def _hw_logcombine(q, low, res):
     m = (re.match(r"^(?:condense|combine(?:\s+the\s+logarithms?)?|write\s+(.+?)\s+as\s+a\s+single\s+logarithm|express\s+(.+?)\s+as\s+a\s+single\s+logarithm|"
                   r"(?:write|express)\s+as\s+a\s+single\s+logarithm)\s*:?\s*(.*)$", q, re.I)
          or re.match(r"^(?:[ée]crire|exprimer)\s+(.+?)\s+(?:sous\s+la\s+forme\s+d'un\s+seul\s+logarithme|avec\s+un\s+seul\s+logarithme)()()$", q, re.I))
@@ -229,7 +229,7 @@ def _r12_logcombine(q, low, res):
 _GROWTH_WORDS = {"doubles": 2, "double": 2, "triples": 3, "triple": 3, "quadruples": 4, "halves": sp.Rational(1, 2), "est divisée par deux": sp.Rational(1, 2)}
 
 
-def _r12_growth(q, low, res):
+def _hw_growth(q, low, res):
     """« a population of 2000 doubles every 3 years, how many after 10 years », half-lives, percentage growth."""
     num = r"(\d[\d,\s]*(?:\.\d+)?)"
     m = (re.match(r"^(?:an?|the)\s+(?:[\w-]+\s+){0,3}?(?:of\s+)?" + num + r"\s*(?:[a-z]+\s+){0,2}?(doubles|triples|quadruples|halves)\s+every\s+([\d.]+)\s+(\w+)"
@@ -294,13 +294,13 @@ def _r12_growth(q, low, res):
 
 # ---------------------------------------------------------------------------------------------------- functions
 
-def _r12_end_behavior(q, low, res):
+def _hw_end_behavior(q, low, res):
     m = (re.match(r"^(?:the\s+)?end\s+behaviou?r\s+(?:of\s+)?" + _FX + r"(.+)$", q, re.I)
          or re.match(r"^(?:le\s+)?comportement\s+(?:aux\s+bornes|en\s+(?:l'infini|±\s*∞|\+?-?\s*(?:∞|l'infini))|[àa]\s+l'infini|asymptotique)\s+de\s+" + _FX + r"(.+)$", q, re.I))
     if not m:
         return False
-    f = _r12_expr(m.group(1))
-    x = _r12_var(f)
+    f = _hw_expr(m.group(1))
+    x = _hw_var(f)
     if f.free_symbols - {x}:
         return False
     lm, lp = sp.limit(f, x, -oo), sp.limit(f, x, oo)
@@ -316,14 +316,14 @@ def _r12_end_behavior(q, low, res):
     return True
 
 
-def _r12_discontinuities(q, low, res):
+def _hw_discontinuities(q, low, res):
     m = (re.match(r"^(?:the\s+)?(holes?|removable\s+discontinuit(?:y|ies)|discontinuit(?:y|ies)|points\s+of\s+discontinuity)\s+(?:in|of|for)\s+"
                   r"(?:the\s+graph\s+of\s+)?" + _FX + r"(.+)$", q, re.I)
          or re.match(r"^(?:les\s+)?(discontinuit[ée]s|points\s+de\s+discontinuit[ée]|trous|discontinuit[ée]s\s+r[ée]parables)\s+de\s+" + _FX + r"(.+)$", q, re.I))
     if not m:
         return False
-    f = _r12_expr(m.group(2))
-    x = _r12_var(f)
+    f = _hw_expr(m.group(2))
+    x = _hw_var(f)
     if f.free_symbols - {x}:
         return False
     num, den = sp.fraction(sp.together(f))
@@ -355,9 +355,9 @@ def _r12_discontinuities(q, low, res):
     return True
 
 
-def _r12_is_zero(d):
+def _hw_is_zero(d):
     for f in (sp.simplify, sp.trigsimp, lambda e: sp.simplify(sp.fu(e)), lambda e: sp.simplify(sp.expand_trig(e)),
-              lambda e: sp.simplify(_r12_trig_sides(e).rewrite(sp.exp))):
+              lambda e: sp.simplify(_trig_sides(e).rewrite(sp.exp))):
         try:
             if f(d) == 0:
                 return True
@@ -366,7 +366,7 @@ def _r12_is_zero(d):
     return False
 
 
-def _r12_same(a, b):
+def _hw_same(a, b):
     """Same written expression, up to expansion (not up to trigonometric identities)."""
     if a == b:
         return True
@@ -376,7 +376,7 @@ def _r12_same(a, b):
         return False
 
 
-def _r12_pyth(e, to, raw=False):
+def _hw_pyth(e, to, raw=False):
     """Replace cos² by 1 − sin² (to = sin), or sin² by 1 − cos² (to = cos), then expand each factor (unless raw)."""
     other = sp.cos if to is sp.sin else sp.sin
     e = e.replace(lambda t: t.is_Pow and t.exp.is_Integer and t.exp >= 2 and t.exp % 2 == 0 and isinstance(t.base, other),
@@ -388,7 +388,7 @@ def _r12_pyth(e, to, raw=False):
     return tidy(num) / tidy(den)
 
 
-def _r12_factor_shown(num, den):
+def _hw_factor_shown(num, den):
     """(1 − cos²)/(1 − cos) -> (1 − cos)(cos + 1)/(1 − cos), the common factor written alike."""
     f = sp.factor(num)
     coeff, facs = f.as_coeff_mul()
@@ -404,13 +404,13 @@ def _r12_factor_shown(num, den):
     return sp.Mul(shown, sp.Pow(den, -1, evaluate=False), evaluate=False)
 
 
-def _r12_chain(L, R):
+def _hw_chain(L, R):
     """Steps (expression, caption) turning L into R, or None."""
-    targets = [R, _r12_trig_sides(R)]
+    targets = [R, _trig_sides(R)]
     if R.has(sp.sin, sp.cos, sp.tan):
         targets.append(sp.expand(sp.expand_trig(targets[1])))
     cur, steps = L, []
-    done = lambda: bool(steps) and any(_r12_same(cur, t_) for t_ in targets)   # noqa: E731
+    done = lambda: bool(steps) and any(_hw_same(cur, t_) for t_ in targets)   # noqa: E731
 
     def push(e, cap):
         nonlocal cur
@@ -424,15 +424,15 @@ def _r12_chain(L, R):
     for _ in range(2):
         if multiple(cur) - want_multiple and push(sp.expand_trig(cur), T("formules d'angle double et d'addition")):
             return steps
-        if push(_r12_trig_sides(cur), T("en sinus et cosinus")):
+        if push(_trig_sides(cur), T("en sinus et cosinus")):
             return steps
         if sp.together(cur) != cur and any(sp.fraction(t)[1] != 1 for t in sp.preorder_traversal(cur) if t.is_Add or t.is_Pow) \
                 and push(sp.together(cur), T("au même dénominateur")):
             return steps
         if cur.has(sp.sin, sp.cos):
             target = targets[-1]
-            cands = [_r12_pyth(cur, sp.cos), _r12_pyth(cur, sp.sin)]
-            best = next((c for c in cands if any(_r12_same(c, t_) for t_ in targets)), None)
+            cands = [_hw_pyth(cur, sp.cos), _hw_pyth(cur, sp.sin)]
+            best = next((c for c in cands if any(_hw_same(c, t_) for t_ in targets)), None)
             if best is None:
                 if not target.has(sp.sin) and target.has(sp.cos):
                     best = cands[0]
@@ -442,7 +442,7 @@ def _r12_chain(L, R):
                     best = min(cands, key=sp.count_ops)
                     best = best if sp.count_ops(best) < sp.count_ops(cur) else cur
             if best != cur:
-                raw = _r12_pyth(cur, sp.cos if best is cands[0] else sp.sin, raw=True)
+                raw = _hw_pyth(cur, sp.cos if best is cands[0] else sp.sin, raw=True)
                 if raw != best and sp.count_ops(raw) <= 2 * sp.count_ops(cur) + 6:
                     if push(raw, T("sin² + cos² = 1")) or push(best, T("on développe")):
                         return steps
@@ -450,7 +450,7 @@ def _r12_chain(L, R):
                     return steps
         num, den = sp.fraction(cur)
         if den != 1:
-            shown = _r12_factor_shown(num, den)
+            shown = _hw_factor_shown(num, den)
             if sp.fraction(sp.factor(num))[0] != num and sp.cancel(sp.together(cur)) != cur:
                 steps.append((shown, T("on factorise")))
                 cur = shown
@@ -461,7 +461,7 @@ def _r12_chain(L, R):
     return None
 
 
-def _r12_identity(q, low, res):
+def _hw_identity(q, low, res):
     m = (re.match(r"^(?:verify|prove|show|check|confirm|establish)\s+(?:that\s+)?(?:the\s+(?:trigonometric\s+|trig\s+)?identity\s*:?\s*)?(.+?=.+?)"
                   r"(?:\s+is\s+an\s+identity)?\s*\.?$", q, re.I)
          or re.match(r"^is\s+(.+?=.+?)\s+an\s+identity\s*\??$", q, re.I)
@@ -486,12 +486,12 @@ def _r12_identity(q, low, res):
     wtex = lambda e: re.sub(r"(?<![\d.}])1 \\cdot ", "", sp.latex(e, order="none"))   # noqa: E731   (1/tan x, unevaluated: 1·1/tan x)
     res.interpretation(rf"{wtex(Ld)} = {wtex(Rd)}", f"{wtxt(Ld)} = {wtxt(Rd)}")
     trig = (L - R).has(sp.sin, sp.cos, sp.tan, sp.cot, sp.sec, sp.csc)
-    if _r12_is_zero(d):
+    if _hw_is_zero(d):
         res.add(T("Résultat"), note(T("L'identité est vraie pour toutes les valeurs où les deux membres sont définis.")), primary=True)
         chain = None
         try:
             with time_limit(4):
-                chain = _r12_chain(L, R)
+                chain = _hw_chain(L, R)
         except (Timeout, Exception):  # noqa: BLE001
             chain = None
         if chain:
@@ -499,22 +499,22 @@ def _r12_identity(q, low, res):
             out += [item(latex=rf"= {tex(e)}", text=f"= {txt(e)}", caption=c) for e, c in chain[1:]]
             if chain[-1][0] != R:
                 last = chain[-1][0]
-                exp_target = sp.expand(sp.expand_trig(_r12_trig_sides(R)))
-                if not _r12_same(last, R) and not _r12_same(last, _r12_trig_sides(R)) and last != exp_target and R.has(sp.sin, sp.cos, sp.tan):
+                exp_target = sp.expand(sp.expand_trig(_trig_sides(R)))
+                if not _hw_same(last, R) and not _hw_same(last, _trig_sides(R)) and last != exp_target and R.has(sp.sin, sp.cos, sp.tan):
                     out.append(item(latex=rf"= {tex(exp_target)}", text=f"= {txt(exp_target)}", caption=T("on développe")))
                 out.append(item(latex=rf"= {tex(R)}", text=f"= {txt(R)}",
-                                caption=T("on développe") if _r12_same(last, R) else T("membre de droite") if _r12_same(last, _r12_trig_sides(R))
+                                caption=T("on développe") if _hw_same(last, R) else T("membre de droite") if _hw_same(last, _trig_sides(R))
                                 else T("formules d'angle double et d'addition")))
             res.add(T("Démonstration"), out)
             return True
         try:                                    # otherwise L − R = … = 0
             with time_limit(4):
                 diff = sp.Add(L, -R, evaluate=False)
-                chain = _r12_chain(sp.together(_r12_trig_sides(L - R)) if trig else sp.together(L - R), S.Zero)
+                chain = _hw_chain(sp.together(_trig_sides(L - R)) if trig else sp.together(L - R), S.Zero)
         except (Timeout, Exception):  # noqa: BLE001
             chain = None
         if chain is not None:
-            first = sp.together(_r12_trig_sides(L - R)) if trig else sp.together(L - R)
+            first = sp.together(_trig_sides(L - R)) if trig else sp.together(L - R)
             out = [item(latex=rf"{tex(L)} - {paren_tex(R)} = {tex(first)}", text=f"{txt(L)} - {'(' + txt(R) + ')' if R.is_Add else txt(R)} = {txt(first)}",
                         caption=T("on étudie la différence des deux membres, au même dénominateur"))]
             out += [item(latex=rf"= {tex(e)}", text=f"= {txt(e)}", caption=c) for e, c in chain]
@@ -525,7 +525,7 @@ def _r12_identity(q, low, res):
             return True
         steps = []
         for side, e in ((T("membre de gauche"), L), (T("membre de droite"), R)):
-            e1 = _r12_trig_sides(e) if trig else e
+            e1 = _trig_sides(e) if trig else e
             e2 = sp.trigsimp(sp.together(e1)) if trig else sp.simplify(e1)
             if e1 != e:
                 steps.append(item(latex=rf"{tex(e)} = {tex(e1)}", text=f"{txt(e)} = {txt(e1)}",
@@ -536,7 +536,7 @@ def _r12_identity(q, low, res):
         steps.append(note(T("Les deux membres se réduisent à la même expression.")))
         res.add(T("Démonstration"), steps)
         return True
-    v = _r12_var(d)
+    v = _hw_var(d)
     import random
     rng = random.Random(1)
     bad = None
@@ -572,14 +572,14 @@ def _r12_identity(q, low, res):
     return True
 
 
-def _r12_amplitude(q, low, res):
+def _hw_amplitude(q, low, res):
     m = (re.match(r"^(?:the\s+)?(?:amplitude|period|phase\s+shift|vertical\s+shift|midline|frequency)(?:\s*(?:,|and)\s*(?:the\s+)?(?:amplitude|period|phase\s+shift|"
                   r"vertical\s+shift|midline|frequency))*\s+of\s+(?:the\s+(?:graph|function)\s+(?:of\s+)?)?" + _FX + r"(.+)$", q, re.I)
          or re.match(r"^(?:l')?amplitude(?:\s*(?:,|et)\s*(?:la\s+|le\s+)?(?:p[ée]riode|d[ée]phasage|d[ée]calage))*\s+de\s+" + _FX + r"(.+)$", q, re.I))
     if not m or not re.search(r"\b(?:sin|cos)", m.group(1)):
         return False
-    e = _r12_expr(m.group(1))
-    x = _r12_var(e)
+    e = _hw_expr(m.group(1))
+    x = _hw_var(e)
     A, B, C, D = (sp.Wild(n_, exclude=[x]) for n_ in "ABCD")
     for fn in (sp.sin, sp.cos):
         mt = sp.expand(e).match(A * fn(B * x + C) + D) or e.match(A * fn(B * x + C) + D)
@@ -603,7 +603,7 @@ _QUAD_WORDS = {"i": 1, "1": 1, "first": 1, "ii": 2, "2": 2, "second": 2, "iii": 
                "premier": 1, "deuxième": 2, "second ": 2, "troisième": 3, "quatrième": 4}
 
 
-def _r12_trig_given(q, low, res):
+def _hw_trig_given(q, low, res):
     """« find tan(2θ) if tan θ = 3/4 », « cos(2x) sachant que sin x = 1/3 et x ∈ [π/2, π] »."""
     m = (re.match(r"^(.+?)\s+(?:if|given\s+that|given|when|where|sachant\s+que|si)\s+(sin|cos|tan|sec|csc|cot)\s*\(?\s*(" + _THETA[3:-1] +
                   r")\s*\)?\s*=\s*([^,;]+?)\s*(?:(?:,|;|and|et)\s*(.+))?$", q, re.I))
@@ -614,12 +614,12 @@ def _r12_trig_given(q, low, res):
     E = parse_math(m.group(1).replace(m.group(3), vname) if m.group(3) in "θαβ" else m.group(1))
     if E.free_symbols - {th}:
         return False
-    fn, v = m.group(2).lower(), _r12_num(m.group(4))
+    fn, v = m.group(2).lower(), _hw_num(m.group(4))
     base = {"sec": "cos", "csc": "sin", "cot": "tan"}.get(fn, fn)
     if fn in ("sec", "csc", "cot"):
         v = 1 / v
     if (base in ("sin", "cos") and abs(v) > 1):
-        raise _R12Error(T("Un sinus ou un cosinus est compris entre −1 et 1."))
+        raise _HomeworkError(T("Un sinus ou un cosinus est compris entre −1 et 1."))
     c1 = {"sin": sp.asin(v), "cos": sp.acos(v), "tan": sp.atan(v)}[base]
     c2 = {"sin": sp.pi - c1, "cos": -c1, "tan": c1 + sp.pi}[base]
     cands = [c1, c2]
@@ -646,7 +646,7 @@ def _r12_trig_given(q, low, res):
             vals.append(val)
     res.interpretation(rf"{tex(E)},\quad \{fn}\,{tex(th)} = {tex(v if fn not in ('sec', 'csc', 'cot') else 1 / v)}", f"{txt(E)}, {fn}({th}) = {m.group(4)}")
     if not vals:
-        raise _R12Error(T("Aucun angle ne vérifie ces conditions."))
+        raise _HomeworkError(T("Aucun angle ne vérifie ces conditions."))
     if len(vals) == 1:
         res.add(T("Résultat"), item(vals[0]), primary=True)
     else:
@@ -662,7 +662,7 @@ def _r12_trig_given(q, low, res):
 
 # ---------------------------------------------------------------------------------------------------- triangles (laws of sines and cosines)
 
-def _r12_triangle(q, low, res):
+def _hw_triangle(q, low, res):
     m = (re.match(r"^(?:(?:use\s+the\s+)?law\s+of\s+(?:sines|cosines)|solve\s+(?:the\s+)?triangle|(?:the\s+)?triangle(?:\s+abc)?|"
                   r"r[ée]soudre\s+le\s+triangle(?:\s+abc)?|loi\s+des\s+(?:sinus|cosinus)|(?:th[ée]or[èe]me\s+d'|formule\s+d')?al[- ]kashi|"
                   r"le\s+triangle(?:\s+abc)?)\s*(?:with|avec|tel\s+que|:|,)?\s*(.+)$", q, re.I))
@@ -677,7 +677,7 @@ def _r12_triangle(q, low, res):
     if len(data) != 3 or not sides or len(m.group(1).split("=")) - 1 != 3:
         return False
     if sum(angles.values()) >= sp.pi:
-        raise _R12Error(T("La somme des angles donnés dépasse 180°."))
+        raise _HomeworkError(T("La somme des angles donnés dépasse 180°."))
     names = "abc"
     sols, law = [], None
 
@@ -695,7 +695,7 @@ def _r12_triangle(q, low, res):
         law = "cos"
         a, b, c = (sides[k] for k in names)
         if a + b <= c or a + c <= b or b + c <= a:
-            raise _R12Error(T("Ces longueurs ne vérifient pas l'inégalité triangulaire."))
+            raise _HomeworkError(T("Ces longueurs ne vérifient pas l'inégalité triangulaire."))
         an = {k: sp.acos(sp.nsimplify((sides[o1] ** 2 + sides[o2] ** 2 - sides[k] ** 2) / (2 * sides[o1] * sides[o2])))
               for k, o1, o2 in (("a", "b", "c"), ("b", "a", "c"), ("c", "a", "b"))}
         sols.append((sides, an))
@@ -716,7 +716,7 @@ def _r12_triangle(q, low, res):
             other = next(k for k in sides if k != k_ang)
             s_ = sp.nsimplify(sides[other] * sp.sin(ang) / sides[k_ang])
             if s_ > 1:
-                raise _R12Error(T("Aucun triangle : sin %(k)s vaudrait %(v)s > 1.", k=other.upper(), v=txt(sp.N(s_, 6))))
+                raise _HomeworkError(T("Aucun triangle : sin %(k)s vaudrait %(v)s > 1.", k=other.upper(), v=txt(sp.N(s_, 6))))
             for B_ in ([sp.asin(s_)] + ([sp.pi - sp.asin(s_)] if s_ != 1 else [])):
                 if ang + B_ < sp.pi - sp.Rational(1, 10 ** 12):
                     sols.append(complete(sides, {k_ang: ang, other: B_}))
@@ -724,7 +724,7 @@ def _r12_triangle(q, low, res):
         law = "sin"
         sols.append(complete(sides, angles))
     else:
-        raise _R12Error(T("Il faut au moins un côté parmi les trois données."))
+        raise _HomeworkError(T("Il faut au moins un côté parmi les trois données."))
 
     def deg(r_):
         v = sp.nsimplify(r_ * 180 / sp.pi)
@@ -750,7 +750,7 @@ def _r12_triangle(q, low, res):
 
 # ---------------------------------------------------------------------------------------------------- polar coordinates
 
-def _r12_polar_point(q, low, res):
+def _hw_polar_point(q, low, res):
     m = (re.match(r"^(?:convert\s+)?(?:the\s+point\s+)?\(\s*([^()]+?(?:\([^()]*\))?[^()]*?)\s*,\s*([^()]+?(?:\([^()]*\))?[^()]*?)\s*\)\s+(?:from\s+(?:polar|rectangular|cartesian)\s+)?"
                   r"(?:to|into|in)\s+(polar|rectangular|cartesian)(?:\s+(?:coordinates|form))?$", q, re.I)
          or re.match(r"^(polar|rectangular|cartesian)\s+coordinates\s+of\s+(?:the\s+point\s+)?\(\s*(.+?)\s*,\s*(.+?)\s*\)$()", q, re.I)
@@ -785,10 +785,10 @@ def _r12_polar_point(q, low, res):
     return True
 
 
-def _r12_polar_to_cartesian(fr, th):
+def _hw_polar_to_cartesian(fr, th):
     """r = fr(θ) -> F(x, y) = 0, a polynomial when possible."""
     x, y, r = Symbol("x"), Symbol("y"), Symbol("r", positive=True)
-    e = sp.expand_trig(_r12_trig_sides(fr))
+    e = sp.expand_trig(_trig_sides(fr))
     e = e.subs({sp.cos(th): x / r, sp.sin(th): y / r})
     if e.has(th):
         return None
@@ -804,7 +804,7 @@ def _r12_polar_to_cartesian(fr, th):
     return sp.expand(F)
 
 
-def _r12_polar_equation(q, low, res):
+def _hw_polar_equation(q, low, res):
     m = (re.match(r"^(?:(?:convert|write|rewrite)\s+)?(?:the\s+polar\s+equation\s+)?r\s*=\s*(.+?)\s+(?:in|into|to)\s+(?:rectangular|cartesian)(?:\s+(?:form|coordinates|equation))?$",
                   q, re.I)
          or re.match(r"^(?:the\s+)?(?:rectangular|cartesian)\s+(?:equation|form)\s+(?:of|for)\s+(?:the\s+polar\s+(?:curve|equation)\s+)?r\s*=\s*(.+)$", q, re.I)
@@ -816,22 +816,22 @@ def _r12_polar_equation(q, low, res):
     th = next((s_ for s_ in fr.free_symbols if s_.name in ("theta", "t", "x")), Symbol("theta"))
     if fr.free_symbols - {th}:
         return False
-    F = _r12_polar_to_cartesian(fr, th)
+    F = _hw_polar_to_cartesian(fr, th)
     if F is None:
-        raise _R12Error(T("Je ne sais pas éliminer θ de cette équation polaire."))
+        raise _HomeworkError(T("Je ne sais pas éliminer θ de cette équation polaire."))
     x, y = Symbol("x"), Symbol("y")
     res.interpretation(rf"r = {tex(fr)}", f"r = {txt(fr)}")
     res.add(T("Équation cartésienne"), item(latex=rf"{tex(F)} = 0", text=f"{txt(F)} = 0"), primary=True)
     res.add(T("Méthode"), note(T("x = r cos θ, y = r sin θ, r² = x² + y² : on multiplie par une puissance de r pour faire apparaître x, y et r², "
                                  "puis on élève au carré si un r isolé subsiste.")))
     if sp.Poly(F, x, y).total_degree() == 2:
-        _r12_conic_pods(F, res, primary=False)
+        _hw_conic_pods(F, res, primary=False)
     return True
 
 
 # ---------------------------------------------------------------------------------------------------- conics
 
-def _r12_conic_pods(F, res, primary=True, want=None):
+def _hw_conic_pods(F, res, primary=True, want=None):
     """Axis-aligned conic A x² + C y² + D x + E y + F0 = 0: nature, reduced equation, centre or vertex, foci, vertices, asymptotes, directrix."""
     x, y = Symbol("x"), Symbol("y")
     P = sp.Poly(sp.expand(F), x, y)
@@ -924,7 +924,7 @@ def _r12_conic_pods(F, res, primary=True, want=None):
     return True
 
 
-def _r12_conic(q, low, res):
+def _hw_conic(q, low, res):
     words = r"(?:foci|focus|vertices|vertex|asymptotes?|directrix|eccentricity|cent(?:er|re)|axes|axis|foyers?|sommets?|directrice|excentricit[ée]|centre|nature|[ée]l[ée]ments\s+caract[ée]ristiques)"
     m = (re.match(r"^(?:(?:the\s+|les?\s+|la\s+|l')?" + words + r"(?:\s*(?:,|and|et)\s*(?:the\s+|les?\s+|la\s+|l')?" + words + r")*\s+(?:of|de)\s+)?"
                   r"(?:the\s+|la\s+|l'|une?\s+)?(ellipse|hyperbola|hyperbole|parabola|parabole|conic(?:\s+section)?|conique)\s+(?:d'[ée]quation\s+|with\s+equation\s+)?(.+=.+)$", q, re.I))
@@ -941,8 +941,8 @@ def _r12_conic(q, low, res):
             and not parse_math(rel[2]).has(y):
         return False                            # y = ax² + bx + c: the function's vertex has its own pods
     res.interpretation(rf"{tex(parse_math(rel[0]))} = {tex(parse_math(rel[2]))}", m.group(2))
-    if not _r12_conic_pods(F, res):
-        raise _R12Error(T("Je ne traite que les coniques d'axes parallèles aux axes de coordonnées (sans terme en xy)."))
+    if not _hw_conic_pods(F, res):
+        raise _HomeworkError(T("Je ne traite que les coniques d'axes parallèles aux axes de coordonnées (sans terme en xy)."))
     return True
 
 
@@ -952,12 +952,12 @@ _KEEP_WORDS = {"sin", "cos", "tan", "cot", "sec", "csc", "sqrt", "ln", "log", "e
                "arccos", "arctan", "oo", "inf"}
 
 
-def _r12_split_letters(text):
+def _hw_split_letters(text):
     """« v = u + at » -> « v = u + a t » (single-letter variables in physics formulas)."""
     return re.sub(r"(?<![A-Za-z_])([A-Za-z]{2,})(?![A-Za-z_(])", lambda m_: m_.group(1) if m_.group(1).lower() in _KEEP_WORDS else " ".join(m_.group(1)), text)
 
 
-def _r12_subject(q, low, res):
+def _hw_subject(q, low, res):
     m = (re.match(r"^make\s+([a-zA-Z])\s+the\s+subject\s+(?:of\s+)?(?:the\s+formula\s+)?(.+?=.+)$", q, re.I)
          or re.match(r"^rearrange\s+(?:the\s+formula\s+)?(.+?=.+?)\s+(?:to\s+make|making|for)\s+([a-zA-Z])(?:\s+the\s+subject)?$()", q, re.I)
          or re.match(r"^(?:isoler|exprimer)\s+([a-zA-Z])\s+(?:dans|de|à\s+partir\s+de)\s+(?:la\s+formule\s+)?(.+?=.+)$", q, re.I))
@@ -967,14 +967,14 @@ def _r12_subject(q, low, res):
         formula, v = m.group(1), m.group(2)
     else:
         v, formula = m.group(1), m.group(2)
-    fixed = _r12_split_letters(formula)
+    fixed = _hw_split_letters(formula)
     if fixed == formula and re.match(r"^(?:isoler|exprimer)", q, re.I):
         return False
     equation_pods(fixed, res, vars_text=v)
     return True
 
 
-def _r12_solve_interval(q, low, res):
+def _hw_solve_interval(q, low, res):
     """« solve 2 sin x = 1 for 0 ≤ x ≤ 360° » (degrees), « solve 2 sin x − 1 = 0 on [0, 2π) », « for 0 ≤ x < 2π » (half-open intervals)."""
     m = re.match(r"^(?:solve|r[ée]soudre)\s+(.+?=.+?)\s*,?\s*(?:for|on|where|pour|sur|avec)\s+(-?[^\s≤<]+?)\s*(°)?\s*(≤|<=|<)\s*([a-zθ])\s*(≤|<=|<)\s*"
                  r"([^\s≤<]+?)\s*(°)?\s*$", q, re.I)
@@ -1019,7 +1019,7 @@ def _r12_solve_interval(q, low, res):
     return True
 
 
-def _r12_factor_theorem(q, low, res):
+def _hw_factor_theorem(q, low, res):
     m = (re.match(r"^(?:show|prove|verify)\s+that\s+\(?\s*([^()]+?)\s*\)?\s+is\s+a\s+factor\s+of\s+(.+)$", q, re.I)
          or re.match(r"^is\s+\(?\s*([^()]+?)\s*\)?\s+a\s+factor\s+of\s+(.+?)\s*\??$", q, re.I)
          or re.match(r"^(?:montrer|d[ée]montrer|v[ée]rifier)\s+que\s+\(?\s*([^()]+?)\s*\)?\s+(?:est\s+un\s+facteur\s+de|divise)\s+(.+)$", q, re.I)
@@ -1027,7 +1027,7 @@ def _r12_factor_theorem(q, low, res):
     if not m:
         return False
     d, P = parse_math(m.group(1)), parse_math(m.group(2))
-    x = _r12_var(P)
+    x = _hw_var(P)
     if (d.free_symbols | P.free_symbols) - {x} or not d.is_polynomial(x) or sp.degree(d, x) != 1 or not P.is_polynomial(x):
         return False
     a = sp.solve(d, x)[0]
@@ -1047,18 +1047,18 @@ def _r12_factor_theorem(q, low, res):
 
 # ---------------------------------------------------------------------------------------------------- calculus
 
-def _r12_normal_line(q, low, res):
+def _hw_normal_line(q, low, res):
     m = (re.match(r"^(?:the\s+)?(?:equation\s+of\s+(?:the\s+)?)?normal(?:\s+line)?\s+(?:to|of)\s+(?:the\s+curve\s+|the\s+graph\s+of\s+)?" + _FX +
                   r"(.+?)\s+at\s+(?:the\s+point\s+)?(?:x\s*=\s*([^,()]+?)|\(\s*([^,()]+?)\s*,\s*[^()]+?\))\s*$", q, re.I)
          or re.match(r"^(?:l')?(?:[ée]quation\s+de\s+la\s+)?normale\s+[àa]\s+(?:la\s+courbe\s+(?:de\s+)?)?" + _FX +
                      r"(.+?)\s+(?:en|au\s+point)\s+(?:x\s*=\s*|d'abscisse\s+)?(?:([^,()\s]+)|\(\s*([^,()]+?)\s*[,;]\s*[^()]+?\))\s*$", q, re.I))
     if not m:
         return False
-    f = _r12_expr(m.group(1))
-    x = _r12_var(f)
+    f = _hw_expr(m.group(1))
+    x = _hw_var(f)
     if f.free_symbols - {x}:
         return False
-    a = _r12_num(m.group(2) or m.group(3))
+    a = _hw_num(m.group(2) or m.group(3))
     fa, d = sp.simplify(f.subs(x, a)), sp.simplify(sp.diff(f, x).subs(x, a))
     y = Symbol("y")
     res.interpretation(rf"y = {tex(f)},\ x = {tex(a)}", f"y = {txt(f)}, x = {txt(a)}")
@@ -1073,7 +1073,7 @@ def _r12_normal_line(q, low, res):
     return True
 
 
-def _r12_linear_approx(q, low, res):
+def _hw_linear_approx(q, low, res):
     m = (re.match(r"^(?:(?:use\s+)?(?:a|the)\s+)?(?:linear\s+approximation|linearization|linearisation|tangent\s+line\s+approximation|local\s+linearization)\s+"
                   r"(?:of|for|to)\s+" + _FX + r"(.+?)\s+(?:at|near|about|around)\s+(?:x\s*=\s*|a\s*=\s*)?([^\s,]+)"
                   r"(?:\s*,?\s*(?:and\s+)?(?:to\s+)?(?:estimate|approximate)\s+(.+?))?\s*$", q, re.I)
@@ -1081,11 +1081,11 @@ def _r12_linear_approx(q, low, res):
                      r"(?:\s*,?\s*(?:pour\s+)?(?:estimer|approcher|calculer)\s+(.+?))?\s*$", q, re.I))
     if not m:
         return False
-    f = _r12_expr(m.group(1))
-    x = _r12_var(f)
+    f = _hw_expr(m.group(1))
+    x = _hw_var(f)
     if f.free_symbols - {x}:
         return False
-    a = _r12_num(m.group(2))
+    a = _hw_num(m.group(2))
     fa, d = sp.simplify(f.subs(x, a)), sp.simplify(sp.diff(f, x).subs(x, a))
     L = fa + d * (x - a)
     res.interpretation(rf"{tex(f)},\ x = {tex(a)}", f"{txt(f)}, x = {txt(a)}")
@@ -1116,16 +1116,16 @@ def _r12_linear_approx(q, low, res):
     return True
 
 
-def _r12_differentiable(q, low, res):
+def _hw_differentiable(q, low, res):
     m = (re.match(r"^is\s+(?:the\s+function\s+)?" + _FX + r"(.+?)\s+(differentiable|continuous)\s+at\s+(?:x\s*=\s*)?(.+?)\s*\??$", q, re.I)
          or re.match(r"^(?:la\s+fonction\s+)?" + _FX + r"(.+?)\s+est-elle\s+(d[ée]rivable|continue)\s+en\s+(?:x\s*=\s*)?(.+?)\s*\??$", q, re.I))
     if not m:
         return False
-    f = _r12_expr(m.group(1))
-    x = _r12_var(f)
+    f = _hw_expr(m.group(1))
+    x = _hw_var(f)
     if f.free_symbols - {x}:
         return False
-    a = _r12_num(m.group(3))
+    a = _hw_num(m.group(3))
     h = Symbol("h")
     res.interpretation(rf"{tex(f)},\ x = {tex(a)}", f"{txt(f)}, x = {txt(a)}")
     fa = f.subs(x, a)
@@ -1153,7 +1153,7 @@ def _r12_differentiable(q, low, res):
     return True
 
 
-def _r12_mvt(q, low, res):
+def _hw_mvt(q, low, res):
     m = (re.match(r"^(?:(?:the\s+)?(?:value|values|number|all\s+values|a\s+number)\s+(?:of\s+)?)?(?:c\s+(?:that\s+(?:satisf(?:y|ies)|is\s+guaranteed\s+by)|guaranteed\s+by|"
                   r"which\s+satisf(?:y|ies)|from|in)\s+)?(?:the\s+)?(mean\s+value|rolle'?s?)\s+theorem\s+(?:for|on|to|applied\s+to)\s+" + _FX +
                   r"(.+?)\s+(?:on|over|in)\s+\[\s*(.+?)\s*,\s*(.+?)\s*\]\s*$", q, re.I)
@@ -1162,11 +1162,11 @@ def _r12_mvt(q, low, res):
     if not m:
         return False
     rolle = "rolle" in m.group(1).lower()
-    f = _r12_expr(m.group(2))
-    x = _r12_var(f)
+    f = _hw_expr(m.group(2))
+    x = _hw_var(f)
     if f.free_symbols - {x}:
         return False
-    a, b = _r12_num(m.group(3)), _r12_num(m.group(4))
+    a, b = _hw_num(m.group(3)), _hw_num(m.group(4))
     fa, fb = sp.simplify(f.subs(x, a)), sp.simplify(f.subs(x, b))
     slope = sp.simplify((fb - fa) / (b - a))
     dom = sp.calculus.util.continuous_domain(f, x, sp.Interval(a, b))
@@ -1191,7 +1191,7 @@ def _r12_mvt(q, low, res):
     return True
 
 
-def _r12_polar_area(q, low, res):
+def _hw_polar_area(q, low, res):
     m = (re.match(r"^(?:the\s+)?area\s+(?:inside|enclosed\s+by|bounded\s+by|of\s+the\s+region\s+(?:inside|enclosed\s+by|bounded\s+by)|of|within)\s+"
                   r"(?:the\s+(?:polar\s+)?(?:curve|graph|cardioid|rose|circle|lima[cç]on)\s+|one\s+(?:petal|loop|leaf)\s+of\s+)?r\s*=\s*(.+?)"
                   r"(?:\s+(?:from|for|between)\s+(?:θ|theta|t)\s*=\s*(.+?)\s+(?:to|and)\s+(?:θ|theta|t)\s*=\s*(.+?))?\s*$", q, re.I)
@@ -1224,7 +1224,7 @@ def _r12_polar_area(q, low, res):
     return True
 
 
-def _r12_param_parts(text):
+def _hw_param_parts(text):
     mx = re.search(r"\bx\s*(?:\(\s*t\s*\))?\s*=\s*(.+?)\s*(?:,|;|\band\b|\bet\b)\s*y\s*(?:\(\s*t\s*\))?\s*=\s*(.+?)\s*$", text, re.I)
     if not mx:
         return None
@@ -1235,7 +1235,7 @@ def _r12_param_parts(text):
     return X, Y, t
 
 
-def _r12_eliminate(X, Y, t):
+def _hw_eliminate(X, Y, t):
     """Cartesian equation F(x, y) = 0 of x = X(t), y = Y(t)."""
     x, y = Symbol("x"), Symbol("y")
     if X.is_polynomial(t) and Y.is_polynomial(t):
@@ -1258,7 +1258,7 @@ def _r12_eliminate(X, Y, t):
     return None
 
 
-def _r12_parametric(q, low, res):
+def _hw_parametric(q, low, res):
     m = (re.match(r"^(?:dy\s*/\s*dx|the\s+derivative|derivative|slope|d2y\s*/\s*dx2|second\s+derivative)\s+(?:for|of|if|given)\s+(?:the\s+)?(?:parametric\s+(?:curve|equations?)\s+)?"
                   r"(x\s*(?:\(\s*t\s*\))?\s*=.+?)(?:\s+at\s+t\s*=\s*(.+?))?\s*$", q, re.I)
          or re.match(r"^(?:la\s+)?d[ée]riv[ée]e\s+(?:dy/dx\s+)?(?:de\s+la\s+courbe\s+param[ée]tr[ée]e\s+|pour\s+)(x\s*(?:\(\s*t\s*\))?\s*=.+?)(?:\s+en\s+t\s*=\s*(.+?))?\s*$", q, re.I))
@@ -1267,22 +1267,22 @@ def _r12_parametric(q, low, res):
           or re.match(r"^(?:l')?[ée]quation\s+cart[ée]sienne\s+de\s+(?:la\s+courbe\s+(?:param[ée]tr[ée]e\s+)?)?(x\s*(?:\(\s*t\s*\))?\s*=.+)$", q, re.I))
     if not (m or mc):
         return False
-    parts = _r12_param_parts((m or mc).group(1))
+    parts = _hw_param_parts((m or mc).group(1))
     if not parts:
         return False
     X, Y, t = parts
     res.interpretation(rf"x = {tex(X)},\ y = {tex(Y)}", f"x = {txt(X)}, y = {txt(Y)}")
     if mc:
-        F = _r12_eliminate(X, Y, t)
+        F = _hw_eliminate(X, Y, t)
         if F is None:
-            raise _R12Error(T("Je ne sais pas éliminer le paramètre."))
+            raise _HomeworkError(T("Je ne sais pas éliminer le paramètre."))
         x, y = Symbol("x"), Symbol("y")
         ys = sp.solve(F, y) if F.has(y) and sp.degree(F, y) == 1 else None
         res.add(T("Équation cartésienne"), item(latex=rf"y = {tex(ys[0])}" if ys else rf"{tex(F)} = 0", text=f"y = {txt(ys[0])}" if ys else f"{txt(F)} = 0"),
                 primary=True)
         res.add(T("Méthode"), note(T("On exprime t en fonction de x (ou on utilise cos² t + sin² t = 1), puis on remplace dans y.")))
         if F.is_polynomial(x, y) and sp.Poly(F, x, y).total_degree() == 2:
-            _r12_conic_pods(F, res, primary=False)
+            _hw_conic_pods(F, res, primary=False)
         return True
     dx, dy = sp.diff(X, t), sp.diff(Y, t)
     d1 = sp.simplify(dy / dx)
@@ -1292,7 +1292,7 @@ def _r12_parametric(q, low, res):
     res.add(T("Dérivée seconde"), item(latex=rf"\frac{{d^2y}}{{dx^2}} = \frac{{\frac{{d}}{{dt}}\left(\frac{{dy}}{{dx}}\right)}}{{dx/dt}} = {tex(d2)}",
                                        text=f"d2y/dx2 = {txt(d2)}"))
     if m.group(2):
-        t0 = _r12_num(m.group(2))
+        t0 = _hw_num(m.group(2))
         x0, y0, s0 = (sp.simplify(e.subs(t, t0)) for e in (X, Y, d1))
         xs = Symbol("x")
         res.add(T("En t = %(t)s", t=txt(t0)), [item(latex=rf"\left({tex(x0)},\ {tex(y0)}\right)", text=f"({txt(x0)}, {txt(y0)})", caption=T("point")),
@@ -1302,7 +1302,7 @@ def _r12_parametric(q, low, res):
     return True
 
 
-def _r12_ftc(q, low, res):
+def _hw_ftc(q, low, res):
     m = (re.match(r"^(?:d\s*/\s*dx|the\s+derivative)\s+(?:of\s+)?(?:the\s+)?(?:integral|∫)\s+(?:from\s+(.+?)\s+to\s+(.+?)\s+of\s+(.+?)|of\s+(.+?)\s+from\s+(.+?)\s+to\s+(.+?))"
                   r"(?:\s+d\s*([a-z]))?\s*$", q, re.I)
          or re.match(r"^(?:la\s+)?d[ée]riv[ée]e\s+de\s+(?:l'|la\s+fonction\s+x\s*↦\s*(?:l')?)?int[ée]grale\s+(?:de\s+(.+?)\s+[àa]\s+(.+?)\s+de\s+(.+?)|de\s+(.+?)\s+de\s+(.+?)\s+[àa]\s+(.+?))"
@@ -1328,7 +1328,7 @@ def _r12_ftc(q, low, res):
     return True
 
 
-def _r12_kinematics(q, low, res):
+def _hw_kinematics(q, low, res):
     m = re.match(r"^(?:[sxph]|position)\s*\(\s*t\s*\)\s*=\s*(.+?)\s*[,.;]\s*(?:find\s+|give\s+|calculer\s+|d[ée]terminer\s+)?(?:the\s+|la\s+|l')?"
                  r"(velocity|speed|acceleration|vitesse|acc[ée]l[ée]ration)(?:\s+(?:and|et)\s+(?:the\s+|l')?(?:velocity|acceleration|speed|vitesse|acc[ée]l[ée]ration))?"
                  r"(?:\s+(?:at|en|à|a)\s+t\s*=\s*(.+?))?\s*$", q, re.I)
@@ -1342,7 +1342,7 @@ def _r12_kinematics(q, low, res):
         res.add(pick("Vitesse", "Velocity"), item(latex=rf"v(t) = s'(t) = {tex(v)}", text=f"v(t) = s'(t) = {txt(v)}"), primary=True)
         res.add(T("Accélération"), item(latex=rf"a(t) = v'(t) = {tex(a)}", text=f"a(t) = v'(t) = {txt(a)}"))
         if m.group(3):
-            t0 = _r12_num(m.group(3))
+            t0 = _hw_num(m.group(3))
             res.add(T("En t = %(t)s", t=txt(t0)), [item(latex=rf"s({tex(t0)}) = {tex(s.subs(t, t0))},\quad v({tex(t0)}) = {tex(v.subs(t, t0))},\quad a({tex(t0)}) = {tex(a.subs(t, t0))}",
                                                         text=f"s = {txt(s.subs(t, t0))}, v = {txt(v.subs(t, t0))}, a = {txt(a.subs(t, t0))}")])
         rest = sp.solveset(v, t, sp.Interval(0, oo))
@@ -1358,7 +1358,7 @@ def _r12_kinematics(q, low, res):
     t = Symbol("t")
     if v.free_symbols - {t}:
         return False
-    a, b = _r12_num(m.group(3)), _r12_num(m.group(4))
+    a, b = _hw_num(m.group(3)), _hw_num(m.group(4))
     disp = sp.simplify(sp.integrate(v, (t, a, b)))
     roots = sorted([r_ for r_ in sp.solveset(v, t, sp.Interval.open(a, b)) if r_.is_real], key=float) if isinstance(sp.solveset(v, t, sp.Interval.open(a, b)), sp.FiniteSet) else []
     pts = [a] + roots + [b]
@@ -1373,7 +1373,7 @@ def _r12_kinematics(q, low, res):
 _SUVAT = {"s": "s", "u": "u", "v": "v", "a": "a", "t": "t"}
 
 
-def _r12_suvat(q, low, res):
+def _hw_suvat(q, low, res):
     m = re.match(r"^(?:suvat\s*:?\s*)?((?:[suvat]\s*=\s*-?[\d.]+\s*(?:m/s²|m/s\^2|m\s*s\^-2|m/s|ms\^-1|m|s)?\s*(?:,|;|and)?\s*){3})\s*,?\s*(?:find|calculate|what\s+is|work\s+out|trouver|calculer)\s+([suvat])\s*\??$",
                  q, re.I)
     if not m:
@@ -1392,7 +1392,7 @@ def _r12_suvat(q, low, res):
     if target == "t":
         sols = [s_ for s_ in sols if s_ >= 0]
     if not sols:
-        raise _R12Error(T("Aucune solution réelle avec ces données."))
+        raise _HomeworkError(T("Aucune solution réelle avec ces données."))
     unit = {"s": "m", "u": "m/s", "v": "m/s", "a": "m/s²", "t": "s"}[target]
     res.interpretation(", ".join(f"{k} = {tex(val)}" for k, val in known.items()) + rf",\ {target} = ?", ", ".join(f"{k} = {txt(val)}" for k, val in known.items()))
     res.add(T("Résultat"), [item(latex=rf"{target} = {tex(s_)}" + ("" if s_.is_Rational else rf" \approx {num_str(sp.N(s_, 12), 6)[0]}") + rf"\ \text{{{unit}}}",
@@ -1404,12 +1404,12 @@ def _r12_suvat(q, low, res):
 
 # ---------------------------------------------------------------------------------------------------- statistics
 
-def _r12_find(pat, text):
+def _hw_find(pat, text):
     mm = re.search(pat, text, re.I)
     return sp.nsimplify(mm.group(1).replace(",", ".")) if mm else None
 
 
-def _r12_tails(text, stat):
+def _hw_tails(text, stat):
     if re.search(r"one[- ]tailed|one[- ]sided|unilat[ée]ral", text, re.I):
         return "greater" if stat > 0 else "less"
     if re.search(r"greater|more\s+than|>|sup[ée]rieure?", text, re.I):
@@ -1419,21 +1419,21 @@ def _r12_tails(text, stat):
     return "two"
 
 
-def _r12_stats_tests(q, low, res):
+def _hw_stats_tests(q, low, res):
     from scipy import stats as sst
     num = r"(-?\d+(?:[.,]\d+)?)"
     if re.search(r"\bt[- ]test\b|\btest\s+t\b|test\s+de\s+student", low) and re.search(r"\bn\s*=", low) and not re.search(r"[\[{]", q):
-        xbar = _r12_find(r"(?:sample\s+)?(?:mean|moyenne(?:\s+de\s+l'[ée]chantillon)?|x̄)\s*(?:=|of|de)?\s*" + num, q)
-        mu0 = _r12_find(r"(?:hypothesi[sz]ed\s+mean|null\s+mean|claimed\s+mean|μ0|μ₀|mu0|against|vs\.?|contre|moyenne\s+(?:th[ée]orique|de\s+r[ée]f[ée]rence))\s*(?:=|of|de)?\s*" + num, q)
-        sd = _r12_find(r"(?:\bs\b|\bsd\b|standard\s+deviation|[ée]cart[- ]type)\s*(?:=|of|de)?\s*" + num, q)
-        n = _r12_find(r"\bn\s*=\s*(\d+)", q)
+        xbar = _hw_find(r"(?:sample\s+)?(?:mean|moyenne(?:\s+de\s+l'[ée]chantillon)?|x̄)\s*(?:=|of|de)?\s*" + num, q)
+        mu0 = _hw_find(r"(?:hypothesi[sz]ed\s+mean|null\s+mean|claimed\s+mean|μ0|μ₀|mu0|against|vs\.?|contre|moyenne\s+(?:th[ée]orique|de\s+r[ée]f[ée]rence))\s*(?:=|of|de)?\s*" + num, q)
+        sd = _hw_find(r"(?:\bs\b|\bsd\b|standard\s+deviation|[ée]cart[- ]type)\s*(?:=|of|de)?\s*" + num, q)
+        n = _hw_find(r"\bn\s*=\s*(\d+)", q)
         if None in (xbar, mu0, sd, n):
             return False
         tstat = float((xbar - mu0) / (sd / sp.sqrt(n)))
         df = int(n) - 1
-        kind = _r12_tails(re.sub(r"(?:hypothesi[sz]ed\s+)?mean\s*\d", "", low), tstat)
+        kind = _hw_tails(re.sub(r"(?:hypothesi[sz]ed\s+)?mean\s*\d", "", low), tstat)
         p = (2 * sst.t.sf(abs(tstat), df) if kind == "two" else sst.t.sf(tstat, df) if kind == "greater" else sst.t.cdf(tstat, df))
-        alpha = (_r12_find(r"(\d+(?:\.\d+)?)\s*%\s*(?:significance|level|signification|seuil)", q) or sp.Integer(5)) / 100
+        alpha = (_hw_find(r"(\d+(?:\.\d+)?)\s*%\s*(?:significance|level|signification|seuil)", q) or sp.Integer(5)) / 100
         res.interpretation(rf"\bar x = {tex(xbar)},\ \mu_0 = {tex(mu0)},\ s = {tex(sd)},\ n = {n}", f"x̄ = {txt(xbar)}, μ0 = {txt(mu0)}, s = {txt(sd)}, n = {n}")
         res.add(T("Statistique de test"), item(latex=rf"t = \frac{{\bar x - \mu_0}}{{s/\sqrt n}} \approx {tstat:.6g},\quad \text{{ddl}} = {df}" if _lang_is_fr() else
                                                rf"t = \frac{{\bar x - \mu_0}}{{s/\sqrt n}} \approx {tstat:.6g},\quad \text{{df}} = {df}", text=f"t ≈ {tstat:.6g}, df = {df}"),
@@ -1449,7 +1449,7 @@ def _r12_stats_tests(q, low, res):
         x1, n1, x2, n2 = (int(g) for g in m.groups())
         p1, p2, pp = x1 / n1, x2 / n2, (x1 + x2) / (n1 + n2)
         z = (p1 - p2) / math.sqrt(pp * (1 - pp) * (1 / n1 + 1 / n2))
-        kind = _r12_tails(low[m.end():], z)
+        kind = _hw_tails(low[m.end():], z)
         p = 2 * sst.norm.sf(abs(z)) if kind == "two" else sst.norm.sf(z) if kind == "greater" else sst.norm.cdf(z)
         res.interpretation(rf"\hat p_1 = {x1}/{n1},\ \hat p_2 = {x2}/{n2}", f"p1 = {x1}/{n1}, p2 = {x2}/{n2}")
         res.add(T("Statistique de test"), item(latex=rf"z = \frac{{\hat p_1 - \hat p_2}}{{\sqrt{{\hat p(1-\hat p)\left(\frac1{{n_1}} + \frac1{{n_2}}\right)}}}} \approx {z:.6g}",
@@ -1465,7 +1465,7 @@ def _r12_stats_tests(q, low, res):
     m = re.search(r"(?:hypothesis\s+test|test\s+d'hypoth[èe]se|binomial\s+test|test\s+binomial).*?B\s*\(\s*(\d+)\s*,\s*([\d.,]+)\s*\).*?X\s*=\s*(\d+)", q, re.I)
     if m:
         n, p0, xo = int(m.group(1)), float(m.group(2).replace(",", ".")), int(m.group(3))
-        alpha = float(_r12_find(r"(\d+(?:\.\d+)?)\s*%", q) or 5) / 100
+        alpha = float(_hw_find(r"(\d+(?:\.\d+)?)\s*%", q) or 5) / 100
         two = re.search(r"two[- ]tailed|two[- ]sided|bilat[ée]ral", low) is not None
         upper = xo > n * p0
         tail = sst.binom.sf(xo - 1, n, p0) if upper else sst.binom.cdf(xo, n, p0)
@@ -1487,10 +1487,10 @@ def _r12_stats_tests(q, low, res):
     m = re.match(r"^(?:the\s+)?margin\s+of\s+error\s+(?:for|of|with)\s+(.+)$|^(?:la\s+)?marge\s+d'erreur\s+(?:pour|de|avec)\s+(.+)$", q, re.I)
     if m:
         body = m.group(1) or m.group(2)
-        level = _r12_find(r"(\d+(?:\.\d+)?)\s*%\s*(?:confidence|confiance|level|niveau)?", body) or 95
-        n = _r12_find(r"\bn\s*=\s*(\d+)", body)
-        p = _r12_find(r"(?<![a-z])p\s*(?:̂|hat)?\s*=\s*(\d+(?:[.,]\d+)?)", body)
-        sd = _r12_find(r"(?:σ|sigma|\bsd\b|\bs\b|standard\s+deviation|[ée]cart[- ]type)\s*=?\s*(\d+(?:[.,]\d+)?)", body)
+        level = _hw_find(r"(\d+(?:\.\d+)?)\s*%\s*(?:confidence|confiance|level|niveau)?", body) or 95
+        n = _hw_find(r"\bn\s*=\s*(\d+)", body)
+        p = _hw_find(r"(?<![a-z])p\s*(?:̂|hat)?\s*=\s*(\d+(?:[.,]\d+)?)", body)
+        sd = _hw_find(r"(?:σ|sigma|\bsd\b|\bs\b|standard\s+deviation|[ée]cart[- ]type)\s*=?\s*(\d+(?:[.,]\d+)?)", body)
         if n is None or (p is None and sd is None):
             return False
         z = sst.norm.ppf(1 - (1 - float(level) / 100) / 2)
@@ -1509,9 +1509,9 @@ def _r12_stats_tests(q, low, res):
             return False
         E = float(mE.group(1).replace(",", ".")) / (100 if mE.group(2) else 1)
         rest = body[mE.end():]
-        level = float(_r12_find(r"(\d+(?:\.\d+)?)\s*%", rest) or 95)
-        p = _r12_find(r"(?<![a-z])p\s*=\s*(\d+(?:[.,]\d+)?)", rest)
-        sd = _r12_find(r"(?:σ|sigma|\bsd\b|standard\s+deviation|[ée]cart[- ]type)\s*=?\s*(\d+(?:[.,]\d+)?)", rest)
+        level = float(_hw_find(r"(\d+(?:\.\d+)?)\s*%", rest) or 95)
+        p = _hw_find(r"(?<![a-z])p\s*=\s*(\d+(?:[.,]\d+)?)", rest)
+        sd = _hw_find(r"(?:σ|sigma|\bsd\b|standard\s+deviation|[ée]cart[- ]type)\s*=?\s*(\d+(?:[.,]\d+)?)", rest)
         z = sst.norm.ppf(1 - (1 - level / 100) / 2)
         if sd is not None:
             nn = (z * float(sd) / E) ** 2
@@ -1528,7 +1528,7 @@ def _r12_stats_tests(q, low, res):
     return False
 
 
-def _r12_discrete_rv(q, low, res):
+def _hw_discrete_rv(q, low, res):
     m = (re.match(r"^(?:the\s+)?(?:expected\s+value|expectation|mean|variance|standard\s+deviation)(?:\s*(?:,|and)\s*(?:the\s+)?(?:variance|standard\s+deviation|mean))*\s+of\s+"
                   r"(?:a\s+(?:discrete\s+)?random\s+variable\s+)?X\s*(?:,\s*)?(?:with|taking|that\s+takes|which\s+takes)\s+(?:the\s+)?values?\s+(.+?)\s*,?\s+(?:and|with)\s+(?:the\s+)?"
                   r"(?:respective\s+|corresponding\s+)?probabilit(?:y|ies)\s+(.+?)(?:\s+respectively)?\s*$", q, re.I)
@@ -1537,10 +1537,10 @@ def _r12_discrete_rv(q, low, res):
     if not m:
         return False
     sep = r"\s*;\s*|,\s+" if _lang_is_fr() else r"\s*[,;]\s*"
-    xs = [_r12_num(v) for v in re.split(sep, m.group(1).strip().rstrip(",")) if v.strip()]
-    ps = [_r12_num(v) for v in re.split(sep, m.group(2).strip().rstrip(",")) if v.strip()]
+    xs = [_hw_num(v) for v in re.split(sep, m.group(1).strip().rstrip(",")) if v.strip()]
+    ps = [_hw_num(v) for v in re.split(sep, m.group(2).strip().rstrip(",")) if v.strip()]
     if len(xs) != len(ps) or len(xs) < 2:
-        raise _R12Error(T("Il faut autant de valeurs que de probabilités."))
+        raise _HomeworkError(T("Il faut autant de valeurs que de probabilités."))
     tot = sum(ps)
     E = sum(x_ * p_ for x_, p_ in zip(xs, ps))
     V = sum(p_ * (x_ - E) ** 2 for x_, p_ in zip(xs, ps))
@@ -1555,7 +1555,7 @@ def _r12_discrete_rv(q, low, res):
     return True
 
 
-def _r12_independence(q, low, res):
+def _hw_independence(q, low, res):
     m = (re.match(r"^(?:are\s+)?(?:the\s+events\s+)?A\s+and\s+B\s+(?:are\s+)?independent\s*\??\s*(?:if|given(?:\s+that)?|when|with|:)\s*(.+)$", q, re.I)
          or re.match(r"^(.+?)\s*[,.;]\s*(?:are\s+(?:the\s+events\s+)?A\s+and\s+B\s+independent|A\s+et\s+B\s+sont-ils\s+ind[ée]pendants|"
                      r"les\s+[ée]v[ée]nements\s+A\s+et\s+B\s+sont-ils\s+ind[ée]pendants)\s*\??$", q, re.I)
@@ -1564,10 +1564,10 @@ def _r12_independence(q, low, res):
         return False
     body = m.group(1)
     num = r"\s*=\s*(\d+(?:[.,]\d+)?(?:/\d+)?)"
-    pa = _r12_find(r"P\s*\(\s*A\s*\)" + num, body)
-    pb = _r12_find(r"P\s*\(\s*B\s*\)" + num, body)
-    pab = _r12_find(r"P\s*\(\s*A\s*(?:∩|and|et|\\cap|n)\s*B\s*\)" + num, body)
-    pou = _r12_find(r"P\s*\(\s*A\s*(?:∪|or|ou|\\cup|u)\s*B\s*\)" + num, body)
+    pa = _hw_find(r"P\s*\(\s*A\s*\)" + num, body)
+    pb = _hw_find(r"P\s*\(\s*B\s*\)" + num, body)
+    pab = _hw_find(r"P\s*\(\s*A\s*(?:∩|and|et|\\cap|n)\s*B\s*\)" + num, body)
+    pou = _hw_find(r"P\s*\(\s*A\s*(?:∪|or|ou|\\cup|u)\s*B\s*\)" + num, body)
     if pa is None or pb is None or (pab is None and pou is None):
         return False
     derived = pab is None
@@ -1583,7 +1583,7 @@ def _r12_independence(q, low, res):
     return True
 
 
-def _r12_sum_infinity(q, low, res):
+def _hw_sum_infinity(q, low, res):
     m = (re.match(r"^(?:the\s+)?sum\s+to\s+infinity\s+(?:of\s+)?(?:the\s+(?:geometric\s+)?(?:series|sequence)\s+)?(.+?)\s*[+,]?\s*(?:\.\.\.|…)?$", q, re.I)
          or re.match(r"^(?:la\s+)?somme\s+(?:de\s+la\s+s[ée]rie\s+g[ée]om[ée]trique\s+(?:infinie\s+)?|infinie\s+de\s+|des\s+termes\s+de\s+la\s+suite\s+infinie\s+)"
                      r"(.+?)\s*[+,]?\s*(?:\.\.\.|…)?$", q, re.I))
@@ -1602,7 +1602,7 @@ def _r12_sum_infinity(q, low, res):
         return False
     qr = vals[1] / vals[0]
     if any(vals[i + 1] != vals[i] * qr for i in range(len(vals) - 1)):
-        raise _R12Error(T("Les termes %(t)s ne forment pas une suite géométrique.", t=", ".join(txt(v) for v in vals)))
+        raise _HomeworkError(T("Les termes %(t)s ne forment pas une suite géométrique.", t=", ".join(txt(v) for v in vals)))
     res.interpretation(" + ".join(tex(v) for v in vals) + r" + \cdots", " + ".join(txt(v) for v in vals) + " + …")
     if abs(qr) >= 1:
         res.add(T("Résultat"), note(T("La série diverge : la raison %(q)s vérifie |q| ≥ 1.", q=txt(qr))), primary=True)
@@ -1614,25 +1614,26 @@ def _r12_sum_infinity(q, low, res):
     return True
 
 
-class _R12Error(ParseError):
-    """A round-12 message meant for the reader; a mere parse failure lets the later handlers try."""
+class _HomeworkError(ParseError):
+    """A homework sub-handler's message meant for the reader; a mere parse failure lets the later handlers try."""
 
 
-_R12_SUBS = (_r12_identity, _r12_trig_given, _r12_triangle, _r12_conic, _r12_polar_point, _r12_polar_equation, _r12_parametric, _r12_polar_area,
-             _r12_intercepts, _r12_perp_slope, _r12_variation, _r12_is_solution, _r12_logcombine, _r12_growth, _r12_end_behavior,
-             _r12_discontinuities, _r12_amplitude, _r12_subject, _r12_solve_interval, _r12_factor_theorem, _r12_normal_line, _r12_linear_approx,
-             _r12_differentiable, _r12_mvt, _r12_ftc, _r12_kinematics, _r12_suvat, _r12_stats_tests, _r12_discrete_rv, _r12_independence,
-             _r12_sum_infinity)
+_HOMEWORK_SUBS = (_hw_identity, _hw_trig_given, _hw_triangle, _hw_conic, _hw_polar_point, _hw_polar_equation, _hw_parametric, _hw_polar_area,
+             _hw_intercepts, _hw_perp_slope, _hw_variation, _hw_is_solution, _hw_logcombine, _hw_growth, _hw_end_behavior,
+             _hw_discontinuities, _hw_amplitude, _hw_subject, _hw_solve_interval, _hw_factor_theorem, _hw_normal_line, _hw_linear_approx,
+             _hw_differentiable, _hw_mvt, _hw_ftc, _hw_kinematics, _hw_suvat, _hw_stats_tests, _hw_discrete_rv, _hw_independence,
+             _hw_sum_infinity)
 
 
-def handle_round12(q, res):
+def handle_homework(q, res):
+    """Homework wording (US, UK and French classes): the sub-handlers of _HOMEWORK_SUBS, in turn."""
     low = q.lower().replace("’", "'").strip()
-    for sub in _R12_SUBS:
+    for sub in _HOMEWORK_SUBS:
         saved = {k: (list(v) if isinstance(v, list) else v) for k, v in vars(res).items()}
         try:
             if sub(q, low, res):
                 return True
-        except _R12Error:
+        except _HomeworkError:
             raise
         except ParseError:                      # « f est-elle continue en 0 avec f(x) = … »: not ours after all
             res.__dict__.clear()

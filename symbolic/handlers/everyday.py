@@ -598,7 +598,7 @@ def _dur_minutes(m, i):
     return int(h or 0) * 60 + int(mi or 0)
 
 
-def handle_everyday_r9(q, res):
+def handle_everyday_phrasings(q, res):
     low = q.lower().replace("’", "'").strip()
     # « prix après une remise de 20 % sur 45 € », « price after a 20% discount on $45 »
     m = re.match(r"^(?:quel\s+est\s+|what\s+is\s+)?(?:le\s+|the\s+)?(?:nouveau\s+|new\s+|final\s+)?(?:prix|price|montant|amount)\s+(?:final\s+|sold[eé]\s+)?"
@@ -861,7 +861,7 @@ _EMPTY_COMMANDS = {
 }
 
 
-def handle_r9_misc(q, res):
+def handle_rephrasings(q, res):
     low = q.lower().replace("’", "'").strip()
     for pat, (fr, en) in _EMPTY_COMMANDS.items():
         m = re.fullmatch(rf"(?:la\s+|le\s+|l'\s*|the\s+)?({pat})(?:\s+(?:de|du|des|d'|of|for))?\s*:?", low)
@@ -970,11 +970,11 @@ def handle_r9_misc(q, res):
                s_.startswith("nonneg") else "<=" if s_.startswith(("non-pos", "nonpos")) else "=")
         if s_.startswith("n") and s_[1:3] in ("ég", "eg"):
             rel = "<"
-        return _dispatch(f"{_function_text(m.group('f'))} {rel} 0", res, handle_r9_misc)
+        return _dispatch(f"{_function_text(m.group('f'))} {rel} 0", res, handle_rephrasings)
     # numbers in words: « cent vingt-trois plus quarante-cinq »
     expr = _words_expression(q)
     if expr:
-        return _dispatch(expr, res, handle_r9_misc)
+        return _dispatch(expr, res, handle_rephrasings)
     m = re.match(r"^(?P<w>.+?)\s+(?:en\s+chiffres|in\s+(?:digits|figures|numbers))$", low)
     if m and re.fullmatch(rf"{_NUMBER_WORD}(?:[\s-]+{_NUMBER_WORD})*", m.group("w")):
         v = _words_to_int(m.group("w"))
@@ -1027,7 +1027,7 @@ def handle_r9_misc(q, res):
     # lists ending with « et » / « and »: « moyenne de 12, 15, 9 et 20 »
     m = re.match(r"^(?P<head>.+?\b(?:de|des|du|of)\s+)(?P<list>-?\d+(?:\.\d+)?(?:\s*[,;]\s*-?\d+(?:\.\d+)?)+)\s+(?:et|and)\s+(?P<last>-?\d+(?:\.\d+)?)$", q, re.I)
     if m:
-        return _dispatch(f"{m.group('head')}{m.group('list')}, {m.group('last')}", res, handle_r9_misc, fall_through=True)
+        return _dispatch(f"{m.group('head')}{m.group('list')}, {m.group('last')}", res, handle_rephrasings, fall_through=True)
     return False
 
 

@@ -1438,7 +1438,7 @@ def _int_token(tok):
     return None
 
 
-def _r10_bits(q, low, res):
+def _bit_operations(q, low, res):
     # bitwise operations: « 0b1011 xor 0b0110 », « 12 and 5 », « 12 ou exclusif 5 »
     ops = [(r"xor|ou\s+exclusif|⊕", "xor", "⊕"), (r"nand", "nand", "NAND"), (r"nor", "nor", "NOR"),
            (r"and|et\s+(?:bit\s+[aà]\s+bit|logique)|&", "and", "∧"), (r"or|ou\s+(?:bit\s+[aà]\s+bit|logique)|\|", "or", "∨"),

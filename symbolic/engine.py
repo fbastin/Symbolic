@@ -19,56 +19,60 @@ from .parsing import ParseError
 from .handlers.common import clean_query, examples_hint, HANDLERS, Result, time_limit, Timeout, TOTAL_BUDGET
 from .handlers.generic import handle_generic, handle_solve
 from .handlers.algebra import (handle_algebra_commands, handle_algebra_extras, handle_discriminant,
-                               handle_polynomial_tools, handle_transform, handle_trig_extras, _r10_orthogonal)
-from .handlers.arithmetic import (handle_arithmetic_extras, handle_bases, handle_digits, handle_integer_equation,
-                                  handle_integer_functions, handle_math_constant, handle_modular, handle_number_extras,
-                                  handle_number_phrases, handle_number_property, handle_number_theory_extras,
-                                  handle_repeating, _r10_bits)
+                               handle_polynomial_tools, handle_transform, handle_trig_extras, _orthogonal_polynomial)
+from .handlers.arithmetic import (_bit_operations, handle_arithmetic_extras, handle_bases, handle_digits,
+                                  handle_integer_equation, handle_integer_functions, handle_math_constant,
+                                  handle_modular, handle_number_extras, handle_number_phrases, handle_number_property,
+                                  handle_number_theory_extras, handle_repeating)
 from .handlers.calculus import (handle_analysis_extras, handle_analysis_more, handle_area_between, handle_area_under,
                                 handle_derivative, handle_equivalent, handle_integral, handle_limit, handle_mean_value,
                                 handle_nth_derivative, handle_radius, handle_revolution, handle_series,
-                                handle_series_convergence, handle_sum, _r10_infinite_product, _r10_special_values)
+                                handle_series_convergence, handle_sum, _infinite_product, _special_function_value)
 from .handlers.chemistry import handle_chemistry, handle_element, handle_solutions
 from .handlers.complex_numbers import handle_complex_forms, handle_complex_parts, handle_nth_roots
-from .handlers.dates import handle_date_extras, handle_dates, _r10_friday13
+from .handlers.dates import _fridays_13th, handle_date_extras, handle_dates
 from .handlers.everyday import (handle_angle_conversion, handle_compound_interest, handle_everyday_extras,
-                                handle_everyday_more, handle_everyday_r9, handle_fraction_of, handle_greeting,
+                                handle_everyday_more, handle_everyday_phrasings, handle_fraction_of, handle_greeting,
                                 handle_loan, handle_number_conversions, handle_out_of_scope, handle_percentages,
-                                handle_present_value, handle_r9_misc, handle_roman_input, handle_rounding)
-from .handlers.exercises import handle_round11
+                                handle_present_value, handle_rephrasings, handle_roman_input, handle_rounding)
+from .handlers.exercises import handle_exercises
 from .handlers.functions import (handle_extremum, handle_full_study, handle_function_definition, handle_function_extras,
                                  handle_function_study, handle_variations)
 from .handlers.geometry import (handle_analytic_geometry, handle_geometry, handle_geometry_extras, handle_line_tools,
-                                handle_polygon_angles, handle_triangle_sides, _r10_planes, _r10_sphere)
-from .handlers.homework import handle_round12
+                                handle_polygon_angles, handle_triangle_sides, _planes_intersection, _sphere_questions)
+from .handlers.homework import handle_homework
 from .handlers.induction import handle_induction
 from .handlers.linear_algebra import (handle_linear_algebra_extras, handle_linear_algebra_more, handle_matrix_command,
                                       handle_matrix_equation, handle_matrix_extras, handle_projection,
                                       handle_special_matrix, handle_vectors)
 from .handlers.logic_sets import handle_logic, handle_sets
 from .handlers.multivariable import (handle_multiple_integral, handle_multivariable, handle_multivariate_series,
-                                     _r10_line_integral)
+                                     _line_integral)
 from .handlers.numerical import handle_linear_programming, handle_newton, handle_quadrature, split_numeric_request
 from .handlers.ode import handle_ode, handle_ode_system
 from .handlers.physics import (handle_constant, handle_photon, handle_physics, handle_physics_more, handle_temperature,
                                handle_units)
-from .handlers.plots import handle_curves, handle_parametric_surface, handle_plot, handle_vector_field, _r10_contour
-from .handlers.probability import (handle_counting, handle_counting_extras, handle_dice, handle_probability,
-                                   handle_probability_extras, _r10_counting, _r10_quantile)
-from .handlers.sequences import handle_first_sums, handle_recurrence, handle_sequences, _r10_sequences
-from .handlers.statistics import (handle_coins, handle_confidence_interval, handle_covariance, handle_quartiles,
-                                  handle_regression, handle_statistics, handle_statistics_more, handle_stats_extras,
-                                  _r10_chi_square)
+from .handlers.plots import _contour_plot, handle_curves, handle_parametric_surface, handle_plot, handle_vector_field
+from .handlers.probability import (_distribution_quantile, handle_counting, handle_counting_extras, handle_dice,
+                                   handle_probability, handle_probability_extras, _surjections_multisets)
+from .handlers.sequences import handle_first_sums, handle_recurrence, handle_sequences, _sequence_from_terms
+from .handlers.statistics import (_chi_square_independence, handle_coins, handle_confidence_interval, handle_covariance,
+                                  handle_quartiles, handle_regression, handle_statistics, handle_statistics_more,
+                                  handle_stats_extras)
 from .handlers.transforms import handle_fourier_series, handle_integral_transforms
 
 
 # ================================================================== the handlers, in order of priority
 
-def handle_round10(q, res):
+def handle_early_requests(q, res):
+    """Strictly anchored requests from several topics, tried before almost every other handler: they must not
+    catch what the general handlers already answer."""
     low = q.lower().replace("’", "'").strip()
-    return (_r10_infinite_product(low, res) or _r10_sequences(q, low, res) or _r10_orthogonal(low, res) or _r10_special_values(low, res) or _r10_counting(low, res)
-            or _r10_quantile(low, res) or _r10_chi_square(q, low, res) or _r10_friday13(low, res) or _r10_bits(q, low, res)
-            or _r10_planes(low, res) or _r10_sphere(low, res) or _r10_line_integral(q, low, res) or _r10_contour(q, low, res))
+    return (_infinite_product(low, res) or _sequence_from_terms(q, low, res) or _orthogonal_polynomial(low, res)
+            or _special_function_value(low, res) or _surjections_multisets(low, res) or _distribution_quantile(low, res)
+            or _chi_square_independence(q, low, res) or _fridays_13th(low, res) or _bit_operations(q, low, res)
+            or _planes_intersection(low, res) or _sphere_questions(low, res) or _line_integral(q, low, res)
+            or _contour_plot(q, low, res))
 
 
 HANDLERS[:] = [
@@ -76,15 +80,15 @@ HANDLERS[:] = [
     handle_greeting,
     handle_geography,
     handle_out_of_scope,
-    handle_round10,
+    handle_early_requests,
     handle_induction,
-    handle_round11,
-    handle_round12,
+    handle_exercises,
+    handle_homework,
     handle_number_theory_extras,
     handle_counting_extras,
     handle_statistics_more,
-    handle_everyday_r9,
-    handle_r9_misc,
+    handle_everyday_phrasings,
+    handle_rephrasings,
     handle_everyday_more,
     handle_everyday_extras,
     handle_probability_extras,

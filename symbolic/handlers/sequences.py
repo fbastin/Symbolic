@@ -297,7 +297,7 @@ def handle_sequences(q, res):
         _ORD = r"(?:e|ème|eme|th|st|nd|rd)\s+(?:term|terme)"
         if not (mf and mr):
             ml = re.search(r"(-?\d+(?:\.\d+)?(?:/\d+)?(?:\s*[,;]\s*-?\d+(?:\.\d+)?(?:/\d+)?(?!\d|\s*" + _ORD + r")){2,})(?:\s*,?\s*(?:\.\.\.|…))?", rest)
-            given = _r10_number_list(ml.group(1)) if ml else None
+            given = _terms_list(ml.group(1)) if ml else None
             if given is None:
                 raise ParseError(T("Précisez le premier terme et la raison, par ex. « suite arithmétique de premier terme 2 et de raison 3 »."))
             g = _guess_sequence(given)
@@ -466,7 +466,7 @@ def handle_sequences(q, res):
             cnt, letter, body = int(m.group(1)), m.group(2), m.group(3)
         n = Symbol("n", integer=True)
         body = re.sub(r"^(?:arithm[eé]tique|g[eé]om[eé]trique|arithmetic|geometric)\s+", "", body.strip())
-        listed = _r10_number_list(body)
+        listed = _terms_list(body)
         if listed is not None:                  # « somme des 10 premiers termes de 2, 6, 18 »: the rule behind the terms
             g = _guess_sequence(listed)
             if g is None or g.get("u") is None:
@@ -534,7 +534,7 @@ def handle_first_sums(q, res):
 
 # counting, quantiles, chi-square tests, calendar, bits, planes, spheres, line integrals
 
-def _r10_number_list(text, least=3):
+def _terms_list(text, least=3):
     """« 1, 4, 9, 16 » -> [1, 4, 9, 16] as exact numbers (at least ``least``), else None."""
     text = re.sub(r"\s*(?:,\s*)?(?:\.\.\.|…)\s*$", "", text.strip())
     parts = [p.strip() for p in re.split(r"\s*[,;]\s*", text) if p.strip()]
@@ -634,7 +634,7 @@ def _sequence_formula(g):
     return (rf"{letter}_n = {tex(u)},\quad n \geq {start}", f"{letter}_n = {txt(u)}, n ≥ {start}")
 
 
-def _r10_sequences(q, low, res):
+def _sequence_from_terms(q, low, res):
     m = (re.match(r"^(?:quels?\s+sont\s+)?(?:le\s+|les\s+)?(?:\d+\s+)?(?:termes?|nombres?)\s+suivants?\s*(?:de\s+(?:la\s+suite\s+)?|dans\s+(?:la\s+suite\s+)?|:)?\s*(.+)$", low)
          or re.match(r"^(?:continuer|compl[eé]ter|prolonger|continue|complete|extend)\s+(?:la\s+suite\s+|the\s+sequence\s+)?:?\s*(.+)$", low)
          or re.match(r"^(?:la\s+)?suite\s+:?\s*(-?\d.*)$", low)
@@ -643,7 +643,7 @@ def _r10_sequences(q, low, res):
          or re.match(r"^((?:-?\d+(?:\.\d+)?\s*,\s*){3,}-?\d+(?:\.\d+)?)\s*(?:,\s*)?(?:\.\.\.|…|\?|,)$", low))
     if not m:
         return False
-    vals = _r10_number_list(m.group(1), least=3)
+    vals = _terms_list(m.group(1), least=3)
     if vals is None:
         return False
     if len(vals) < 4 and not low.startswith(("suite", "sequence", "the sequence", "la suite")):

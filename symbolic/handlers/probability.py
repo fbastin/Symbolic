@@ -1003,7 +1003,7 @@ def handle_counting_extras(q, res):
     return False
 
 
-def _r10_counting(low, res):
+def _surjections_multisets(low, res):
     m = (re.match(r"^(?:le\s+)?(?:nombre\s+de\s+)?surjections\s+(?:d'un\s+ensemble\s+)?(?:de\s+|à\s+)?(\d+)(?:\s+[eé]l[eé]ments)?\s+"
                   r"(?:dans|sur|vers)\s+(?:un\s+ensemble\s+(?:de|à)\s+)?(\d+)(?:\s+[eé]l[eé]ments)?$", low)
          or re.match(r"^(?:the\s+)?(?:number\s+of\s+)?surjections\s+from\s+(?:a\s+set\s+of\s+)?(\d+)(?:\s+elements)?\s+(?:to|onto)\s+"
@@ -1043,7 +1043,7 @@ def _r10_counting(low, res):
     return False
 
 
-def _r10_quantile(low, res):
+def _distribution_quantile(low, res):
     num = r"(?P<p>\d+(?:\.\d+)?)\s*(?P<pct>%)?"
     m = (re.match(r"^(?:le\s+)?quantile\s+(?:d'ordre\s+|à\s+)?" + num + r"\s+(?:de\s+la\s+|d'une\s+)?loi\s+(?P<d>.+)$", low)
          or re.match(r"^(?:the\s+)?" + num + r"\s+quantile\s+of\s+(?:the\s+|a\s+)?(?P<d>.+)$", low)

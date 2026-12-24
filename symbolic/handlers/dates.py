@@ -362,7 +362,7 @@ def handle_date_extras(q, res):
 
 # ================================================================== Fridays the 13th
 
-def _r10_friday13(low, res):
+def _fridays_13th(low, res):
     m = (re.match(r"^(?:combien\s+(?:de|y\s+a-t-il\s+de)\s+|les\s+|liste\s+des\s+)?vendredis?\s+13\s+(?:en|de|dans|pour)\s+(?:l'ann[eé]e\s+)?(\d{4})$", low)
          or re.match(r"^(?:how\s+many\s+|list\s+(?:of\s+)?(?:the\s+)?|the\s+)?friday\s+(?:the\s+)?13(?:th)?s?\s+(?:in|of|for)\s+(\d{4})$", low))
     mn = re.match(r"^(?:le\s+)?prochain\s+vendredi\s+13$|^(?:the\s+)?next\s+friday\s+(?:the\s+)?13(?:th)?$", low)

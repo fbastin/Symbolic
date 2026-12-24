@@ -972,7 +972,7 @@ def _plane(text):
     return sp.Matrix([e.coeff(v) for v in X]), -e.subs({v: 0 for v in X})
 
 
-def _r10_planes(low, res):
+def _planes_intersection(low, res):
     m = (re.match(r"^(?:l'\s*)?intersection\s+(?:des|entre\s+les|de\s+la\s+droite\s+et\s+du)\s+plans?\s+(.+)$", low)
          or re.match(r"^(?:the\s+)?intersection\s+(?:of|between)\s+(?:the\s+)?planes\s+(.+)$", low))
     if not m:
@@ -1016,7 +1016,7 @@ def _r10_planes(low, res):
     return True
 
 
-def _r10_sphere(low, res):
+def _sphere_questions(low, res):
     num = r"(-?\d+(?:\.\d+)?(?:/\d+)?)"
     pt = rf"\(\s*{num}\s*,\s*{num}\s*,\s*{num}\s*\)"
     m = (re.match(rf"^(?:l'\s*)?(?:[eé]quation\s+(?:cart[eé]sienne\s+)?(?:de\s+la\s+|d'une\s+)?)?sph[eè]re\s+de\s+centre\s+{pt}\s*,?\s*(?:et\s+)?(?:de\s+)?rayon\s*(?:=\s*)?{num}$", low)

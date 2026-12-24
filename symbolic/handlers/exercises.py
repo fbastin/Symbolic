@@ -21,7 +21,7 @@ from .sequences import _guess_sequence
 
 # ================================================================== textbook exercises (lycée, first year)
 
-def _r11_tuples(text):
+def _ex_tuples(text):
     """Every (a, b) or (a, b, c) in ``text`` as a column vector, or None if one does not parse."""
     out = []
     for m in re.finditer(r"\(([^()]*)\)", text):
@@ -38,7 +38,7 @@ def _vt(v):
     return r"\left(" + ", ".join(tex(c) for c in v) + r"\right)", "(" + ", ".join(txt(c) for c in v) + ")"
 
 
-def _r11_collinear(u, v):
+def _ex_collinear(u, v):
     """(collinear?, latex, text) of the criterion: the cross product in space, the determinant in the plane."""
     if len(u) == 3:
         c = u.cross(v)
@@ -49,18 +49,18 @@ def _r11_collinear(u, v):
         f"det(u, v) = {txt(d)}"
 
 
-def _r11_vectors(q, low, res):
+def _ex_vectors(q, low, res):
     m = (re.match(r"^(?:les\s+)?(?:vecteurs\s+)?(.+?)\s+(?:sont-ils\s+|sont\s+ils\s+|sont\s+)?(colin[ée]aires|orthogonaux|perpendiculaires)$", low)
          or re.match(r"^(?:are\s+)?(?:the\s+)?(?:vectors\s+)?(.+?)\s+(?:are\s+)?(collinear|colinear|parallel|orthogonal|perpendicular)$", low))
     if m and m.group(1).count("(") == 2:
-        vs = _r11_tuples(m.group(1))
+        vs = _ex_tuples(m.group(1))
         if not vs or len(vs) != 2 or len(vs[0]) != len(vs[1]):
             raise ParseError(T("Deux vecteurs de même dimension sont attendus, par ex. « (1, 2, 3) et (2, 4, 6) »."))
         u, v = vs
         (ul, ut), (vl, vt) = _vt(u), _vt(v)
         res.interpretation(rf"\vec u = {ul},\quad \vec v = {vl}", f"u = {ut}, v = {vt}")
         if re.match(r"colin|collin|parallel", m.group(2)):
-            ok, lt, tt = _r11_collinear(u, v)
+            ok, lt, tt = _ex_collinear(u, v)
             if ok:
                 k = next((v[i] / u[i] for i in range(len(u)) if u[i] != 0), None)
                 res.add(T("Résultat"), note(T("Oui : les vecteurs sont colinéaires.")), primary=True)
@@ -80,12 +80,12 @@ def _r11_vectors(q, low, res):
     m = (re.match(r"^(?:les\s+)?points\s+(.+?)\s+(?:sont-ils|sont\s+ils|sont)\s+align[ée]s$", low)
          or re.match(r"^(?:are\s+)?(?:the\s+)?points\s+(.+?)\s+(?:are\s+)?(?:collinear|colinear|aligned)$", low))
     if m:
-        ps = _r11_tuples(m.group(1))
+        ps = _ex_tuples(m.group(1))
         if not ps or len(ps) != 3 or len({len(p) for p in ps}) != 1:
             raise ParseError(T("Trois points de même dimension sont attendus, par ex. « (1, 2, 3), (2, 3, 4), (3, 4, 5) »."))
         A, B, C = ps
         res.interpretation(", ".join(_vt(p)[0] for p in ps), ", ".join(_vt(p)[1] for p in ps))
-        ok, lt, tt = _r11_collinear(B - A, C - A)
+        ok, lt, tt = _ex_collinear(B - A, C - A)
         res.add(T("Résultat"), note(T("Oui : les trois points sont alignés.") if ok else T("Non : les trois points ne sont pas alignés.")),
                 primary=True)
         res.add(T("Vecteurs"), [item(latex=rf"\vec u = \overrightarrow{{AB}} = {_vt(B - A)[0]}", text=f"AB = {_vt(B - A)[1]}"),
@@ -95,13 +95,13 @@ def _r11_vectors(q, low, res):
     return False
 
 
-def _r11_planes(q, low, res):
+def _ex_planes(q, low, res):
     m = (re.match(r"^(?:(?:l'|une\s+)?[ée]quation\s+(?:cart[ée]sienne\s+)?(?:du|d'un)\s+)?plan\s+passant\s+par\s+(?:le\s+point\s+)?(.+?)\s+"
                   r"(?:de|et\s+de|ayant\s+pour|admettant\s+pour|et\s+orthogonal\s+au)\s+(?:vecteur\s+)?normal\s*(?:le\s+vecteur\s+)?(.+)$", low)
          or re.match(r"^(?:(?:the\s+)?equation\s+of\s+)?(?:the\s+|a\s+)?plane\s+(?:through|passing\s+through|containing)\s+(?:the\s+point\s+)?(.+?)\s+"
                      r"(?:with|and)\s+(?:the\s+)?normal(?:\s+vector)?\s+(.+)$", low))
     if m:
-        P, N = _r11_tuples(m.group(1)), _r11_tuples(m.group(2))
+        P, N = _ex_tuples(m.group(1)), _ex_tuples(m.group(2))
         if not P or not N or len(P[0]) != 3 or len(N[0]) != 3 or N[0] == sp.zeros(3, 1):
             raise ParseError(T("Un point et un vecteur normal non nul de l'espace sont attendus, par ex. « (1, 0, 0) » et « (1, 2, 3) »."))
         P, N = P[0], N[0]
@@ -157,7 +157,7 @@ def _r11_planes(q, low, res):
     return False
 
 
-def _r11_complex_locus(q, low, res):
+def _ex_complex_locus(q, low, res):
     m = (re.match(r"^(?:l')?ensemble\s+des\s+points\s+(?:m\s+)?(?:d'affixe\s+z\s+)?(?:du\s+plan\s+)?(?:tels?\s+que|v[ée]rifiant)\s+(.+)$", q, re.I)
          or re.match(r"^(?:the\s+)?(?:set|locus)\s+of\s+(?:the\s+)?points\s+(?:z\s+|m\s+)?(?:such\s+that|satisfying|with)\s+(.+)$", q, re.I))
     if not m:
@@ -212,7 +212,7 @@ def _r11_complex_locus(q, low, res):
     return True
 
 
-def _r11_integrals(q, low, res):
+def _ex_integrals(q, low, res):
     m = (re.match(r"^(?:la\s+|une\s+)?primitive\s+(?:([A-Z])\s+)?(?:de\s+|d')(?:la\s+fonction\s+)?(?:[a-z]\s*\(\s*x\s*\)\s*=\s*)?(.+?)\s*,?\s+"
                   r"(?:telle\s+que|qui\s+v[ée]rifie|v[ée]rifiant|avec)\s+[A-Z]\s*\(\s*([^()]+?)\s*\)\s*=\s*(.+)$", q, re.I)
          or re.match(r"^(?:the\s+|an\s+)?antiderivative\s+(?:([A-Z])\s+)?of\s+(?:[a-z]\s*\(\s*x\s*\)\s*=\s*)?(.+?)\s*,?\s+"
@@ -283,7 +283,7 @@ def _r11_integrals(q, low, res):
     return False
 
 
-def _r11_sums(q, low, res):
+def _ex_sums(q, low, res):
     m = (re.match(r"^(?:la\s+)?somme\s+de\s+la\s+s[ée]rie\s+(?:de\s+terme\s+g[ée]n[ée]ral\s+)?(?:[a-z]_?\{?n\}?\s*=\s*)?(.+?)"
                   r"(?:\s*,?\s+(?:pour\s+)?n\s*(?:≥|>=)\s*(\d+))?$", q, re.I)
          or re.match(r"^(?:the\s+)?sum\s+of\s+the\s+series\s+(?:with\s+general\s+term\s+)?(.+?)(?:\s*,?\s+(?:for\s+)?n\s*(?:≥|>=)\s*(\d+))?$", q, re.I))
@@ -340,7 +340,7 @@ def _r11_sums(q, low, res):
     return False
 
 
-def _r11_numbers(q, low, res):
+def _ex_numbers(q, low, res):
     m = (re.match(r"^(\d+)\s+est-il\s+premier\s+avec\s+(\d+)$", low)
          or re.match(r"^(\d+)\s+et\s+(\d+)\s+sont-ils\s+premiers\s+entre\s+eux$", low)
          or re.match(r"^(?:are\s+)?(\d+)\s+and\s+(\d+)\s+(?:are\s+)?(?:coprime|relatively\s+prime)$", low)
@@ -362,7 +362,7 @@ _CARD_KIND = [(r"as|aces?", 4, 4), (r"rois?|kings?", 4, 4), (r"dames?|reines?|qu
               (r"figures?|face\s+cards?", 12, 12), (r"cartes\s+rouges|red\s+cards|cartes\s+noires|black\s+cards", 26, 16)]
 
 
-def _r11_counting(q, low, res):
+def _ex_counting(q, low, res):
     m = (re.match(r"^(?:le\s+)?nombre\s+de\s+mains\s+de\s+(\d+)\s+cartes\s+(?:\(?\s*(?:parmi|d'un\s+jeu\s+de|dans\s+un\s+jeu\s+de)\s+(32|52)\s+cartes\s*\)?\s+)?"
                   r"(?:contenant|avec|ayant|comportant|qui\s+contiennent)\s+exactement\s+(\d+)\s+(.+?)$", low)
          or re.match(r"^(?:the\s+)?number\s+of\s+(\d+)[- ]card\s+hands\s+(?:from\s+a\s+(32|52)[- ]card\s+deck\s+)?(?:with|containing|having)\s+exactly\s+"
@@ -444,7 +444,7 @@ def _r11_counting(q, low, res):
     return False
 
 
-def _r11_probability(q, low, res):
+def _ex_probability(q, low, res):
     m = (re.match(r"^(?:l'\s*|un\s+)?arbre\s+(?:pond[ée]r[ée]\s+|de\s+probabilit[ée]s?\s+)?(?:pour\s+|de\s+|d'\s*)?(?:un\s+sch[ée]ma\s+de\s+bernoulli\s+(?:de\s+|à\s+)?)?"
                   r"(\d+)\s+(?:[ée]preuves(?:\s+de\s+bernoulli)?(?:\s+identiques\s+et\s+ind[ée]pendantes)?|r[ée]p[ée]titions|lancers?|jets?|tirages?(?:\s+avec\s+remise)?|essais)"
                   r"(\s+d'une\s+pi[èe]ce(?:\s+[ée]quilibr[ée]e)?)?(?:\s*,?\s*(?:de\s+param[èe]tre|avec|o[uù]|et)?\s*(?:p\s*=\s*)?([\d.,/]+))?$", low)
@@ -586,7 +586,7 @@ def _r11_probability(q, low, res):
     return False
 
 
-def _r11_rates(q, low, res):
+def _ex_rates(q, low, res):
     up = r"(hausse|augmentation|baisse|diminution|remise|r[ée]duction|increase|rise|decrease|drop|discount)"
     m = (re.match(r"^(?:le\s+)?taux\s+(?:d'[ée]volution\s+)?moyen(?:\s+annuel|\s+mensuel)?\s+(?:pour|correspondant\s+[àa]|d'|de)\s*(?:une\s+)?" + up +
                   r"\s+(?:globale\s+|totale\s+)?de\s+([\d.]+)\s*%\s+en\s+(\d+)\s+(ans|ann[ée]es|mois|jours|semaines|p[ée]riodes)$", low)
@@ -640,7 +640,7 @@ def _r11_rates(q, low, res):
     return False
 
 
-def _r11_factor_over(q, low, res):
+def _ex_factor_over(q, low, res):
     m = re.match(r"^(?:factori[sz]e[rz]?|factor)\s+(.+?)\s+(?:dans|sur|over|in)\s+(?:the\s+)?(ℝ|r|ℂ|c|reals|real\s+numbers|complex(?:es|\s+numbers)?)$", q, re.I)
     if not m:
         return False
@@ -678,7 +678,7 @@ def _r11_factor_over(q, low, res):
     return True
 
 
-def _r11_approx_root(q, low, res):
+def _ex_approx_root(q, low, res):
     m = (re.match(r"^(?:une\s+|donner\s+une\s+)?valeur\s+approch[ée]e\s+(?:de\s+la\s+solution|des\s+solutions|de\s+la\s+racine|des\s+racines|du\s+r[ée]el\s+\w+)"
                   r"\s+(?:de\s+(?:l'\s*[ée]quation\s+)?|d'\s*)(.+?=.+?)(?:\s+(?:à|a)\s+(.+?)\s+pr[èe]s)?$", q, re.I)
          or re.match(r"^(?:approximate|an\s+approximate\s+value\s+of)\s+(?:the\s+)?(?:solutions?|roots?)\s+of\s+(.+?=.+?)"
@@ -739,7 +739,7 @@ def _numeric_roots_list(e, x):
     return out
 
 
-def _r11_aux_sequence(q, low, res):
+def _ex_aux_sequence(q, low, res):
     """« v_n = u_n - 4 avec u_{n+1} = 0,5 u_n + 2 : montrer que v est géométrique » (or arithmetic)."""
     m = re.match(r"^(?:soit\s+)?([a-z])_?\{?n\}?\s*=\s*(.+?)\s*(?:,|avec|où|where|with)\s+(?:la\s+suite\s+)?([a-z])_?\{?n\s*\+\s*1\}?\s*=\s*(.+?)\s*"
                  r"[,.;]?\s*(?:montrer\s+que|d[ée]montrer\s+que|prouver\s+que|show\s+that|prove\s+that)\s+(?:la\s+suite\s+)?\(?\1(?:_?n)?\)?\s+"
@@ -799,9 +799,10 @@ def _r11_aux_sequence(q, low, res):
 
 # ================================================================== trying the exercises in turn
 
-def handle_round11(q, res):
+def handle_exercises(q, res):
+    """Textbook exercises (French lycée and first year), each sub-handler strictly anchored."""
     low = q.lower().replace("’", "'").strip()
-    return bool(_r11_vectors(q, low, res) or _r11_planes(q, low, res) or _r11_complex_locus(q, low, res) or _r11_integrals(q, low, res)
-                or _r11_sums(q, low, res) or _r11_numbers(q, low, res) or _r11_counting(q, low, res) or _r11_probability(q, low, res)
-                or _r11_rates(q, low, res) or _r11_factor_over(q, low, res) or _r11_approx_root(q, low, res)
-                or _r11_aux_sequence(q, low, res))
+    return bool(_ex_vectors(q, low, res) or _ex_planes(q, low, res) or _ex_complex_locus(q, low, res) or _ex_integrals(q, low, res)
+                or _ex_sums(q, low, res) or _ex_numbers(q, low, res) or _ex_counting(q, low, res) or _ex_probability(q, low, res)
+                or _ex_rates(q, low, res) or _ex_factor_over(q, low, res) or _ex_approx_root(q, low, res)
+                or _ex_aux_sequence(q, low, res))

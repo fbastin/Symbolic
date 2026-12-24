@@ -565,7 +565,7 @@ def handle_multivariate_series(q, res):
 
 # ================================================================== line integrals
 
-def _r10_line_integral(q, low, res):
+def _line_integral(q, low, res):
     m = (re.match(r"^(?:l'\s*)?int[eé]grale\s+curviligne\s+(?:de\s+)?(?P<f>.+?)\s+(?:sur|le\s+long\s+(?:du|de\s+la|de)|selon)\s+(?P<c>.+)$", low)
          or re.match(r"^(?:the\s+)?line\s+integral\s+(?:of\s+)?(?P<f>.+?)\s+(?:along|over|on|around)\s+(?P<c>.+)$", low))
     if not m:
