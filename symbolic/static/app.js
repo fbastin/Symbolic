@@ -12,7 +12,43 @@
   /* ------------------------------------------------------------ helpers */
   /* More places where a too-wide formula may break, besides "=", "+"…: after a comma, between the words of a
      \text{…}, every ten digits of a long number. Only outside braces: KaTeX breaks lines at the top level only. */
+  /* Before breaking: the outermost \left( … \right) pairs become plain (or \Big) delimiters, so that what they
+     hold is at the top level too. */
+  function opened(latex) {
+    let out = "", depth = 0, level = 0, start = -1, open = "", openLen = 0, i = 0;
+    while (i < latex.length) {
+      const rest = latex.slice(i);
+      const lr = depth === 0 && /^\\(left|right)(?![a-zA-Z])\s*(\\[a-zA-Z]+|\\.|.)/.exec(rest);
+      if (lr) {
+        if (lr[1] === "left") {
+          if (level++ === 0) {
+            start = out.length; open = lr[2]; openLen = lr[0].length; out += lr[0]; i += lr[0].length;
+            continue;
+          }
+        } else if (--level === 0) {
+          const inner = out.slice(start + openLen);
+          const tall = /\\(?:frac|dfrac|tfrac|sum|int|prod|binom|begin|sqrt)/.test(inner);
+          const delim = (d, side) => d === "." ? "" : (tall ? "\\Big" + side + " " : "") + d;
+          out = out.slice(0, start) + delim(open, "l") + " " + inner + delim(lr[2], "r") + " ";
+          i += lr[0].length;
+          continue;
+        }
+        out += lr[0];
+        i += lr[0].length;
+        continue;
+      }
+      const cmd = /^\\(?:[a-zA-Z]+|.)/.exec(rest);
+      if (cmd) { out += cmd[0]; i += cmd[0].length; continue; }
+      const c = latex[i++];
+      if (c === "{") depth++;
+      else if (c === "}") depth--;
+      out += c;
+    }
+    return level === 0 ? out : latex;
+  }
+
   function breakable(latex) {
+    latex = opened(latex);
     let out = "", depth = 0, i = 0;
     while (i < latex.length) {
       const rest = latex.slice(i);
@@ -45,10 +81,37 @@
      sideways, with a shadow on the side where there is more. Done again whenever the box changes width: rotation,
      steps opened. */
   const fittedWidth = new WeakMap();
+  /* The rows of a formula that is one aligned block, each a list of cells (split at &); or null. */
+  function alignedRows(latex) {
+    const block = /^\\begin\{aligned\}([\s\S]*)\\end\{aligned\}$/.exec(latex.trim());
+    if (!block || block[1].includes("\\begin")) return null;
+    return block[1].split("\\\\").map((row) => row.replace(/(^|[^\\])&/g, "$1\u0000").split("\u0000")
+      .map((cell) => cell.trim()).filter((cell, k) => cell || k === 0));
+  }
   function setMath(node, wrap, narrow) {
     const latex = narrow ? node.dataset.narrow : node.dataset.latex;
-    katex.render(wrap ? "\\displaystyle " + breakable(latex) : latex, node,
-                 { displayMode: !wrap, throwOnError: false, output: "html" });
+    const rows = wrap && alignedRows(latex);
+    if (rows) {
+      // one line per row, its first cell broken like any formula, the next ones each kept whole (f(0) = …)
+      node.textContent = "";
+      for (const row of rows) {
+        const line = document.createElement("div");
+        row.forEach((cell, k) => {
+          const span = document.createElement("span");
+          if (k) {
+            span.className = "cell";
+            line.appendChild(document.createTextNode(" "));
+          }
+          katex.render("\\displaystyle " + (k ? cell.replace(/^\\q?quad\s*/, "") : breakable(cell)), span,
+                       { displayMode: false, throwOnError: false, output: "html" });
+          line.appendChild(span);
+        });
+        node.appendChild(line);
+      }
+    } else {
+      katex.render(wrap ? "\\displaystyle " + breakable(latex) : latex, node,
+                   { displayMode: !wrap, throwOnError: false, output: "html" });
+    }
     node.classList.toggle("wrap", wrap);
     node.classList.toggle("narrow", !!narrow);
   }
@@ -145,7 +208,7 @@
       if (st.latex) {
         const mth = document.createElement("div");
         mth.className = "math";
-        renderMath(st.latex, mth);
+        renderMath(st.latex, mth, st.narrow);
         li.appendChild(mth);
       }
       li.hidden = true;

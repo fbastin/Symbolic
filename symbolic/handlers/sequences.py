@@ -81,7 +81,7 @@ def handle_recurrence(q, res):
             sol = None
         if sol is None:
             return note(T("Pas de forme close trouvée."))
-        sol = sp.simplify(sol)
+        sol = _power_sum(sp.simplify(sol), n)
         closed["sol"] = sol
         return item(latex=rf"{f}({var}) = {tex(sol)}", text=f"{f}({var}) = {txt(sol)}")
 
@@ -543,6 +543,15 @@ def _terms_list(text, least=3):
     return [sp.nsimplify(sp.Rational(p.replace(" ", ""))) for p in parts]
 
 
+def _power_sum(e, n):
+    """2^(-n) √5 ((1 + √5)^n − (1 − √5)^n)/5 -> √5/5 ((1 + √5)/2)^n − √5/5 ((1 − √5)/2)^n: the form A r1^n + B r2^n,
+    a sum that can be broken across lines (n is an integer, so a^n b^n = (ab)^n)."""
+    if not any(p.exp == -n for p in e.atoms(sp.Pow)):
+        return e
+    c = sp.powsimp(sp.expand(e), combine="base", force=True)
+    return c if c.is_Add and sp.simplify(c - e) == 0 else e
+
+
 def _guess_sequence(vals):
     """The simplest rule behind the terms, with n counted from 0: a dict with kind, u (a formula in n or None),
     rec (the recurrence as (latex, text) or None), more (a function giving the next terms) and why (an explanation)."""
@@ -585,7 +594,7 @@ def _guess_sequence(vals):
                 u = None
                 try:
                     with time_limit(3):
-                        u = sp.simplify(sp.rsolve(f(n + 2) - a * f(n + 1) - b * f(n), f(n), {f(0): vals[0], f(1): vals[1]}))
+                        u = _power_sum(sp.simplify(sp.rsolve(f(n + 2) - a * f(n + 1) - b * f(n), f(n), {f(0): vals[0], f(1): vals[1]})), n)
                     if u is not None and sp.count_ops(u) > 40:
                         u = None
                 except Exception:
@@ -630,6 +639,7 @@ def _sequence_formula(g):
         if best is None or sp.count_ops(u) < sp.count_ops(best[1]):
             best = (start, u)
     start, u = best
+    u = _power_sum(u, n)
     letter = pick("u", "a")
     return (rf"{letter}_n = {tex(u)},\quad n \geq {start}", f"{letter}_n = {txt(u)}, n ≥ {start}")
 

@@ -1840,5 +1840,34 @@ class Round13FinishTests(unittest.TestCase):
                          "c = 0.0005 mol/L")
 
 
+class NarrowLayoutTests(unittest.TestCase):
+    """Narrow forms of wide tables (item or step key "narrow") and formulas written so that they can break."""
+
+    def item(self, query, lang, title):
+        return answer_pods(query, lang)[title]["items"][0]
+
+    def test_transpose(self):
+        from symbolic.steps.core import transpose_array
+        self.assertEqual(transpose_array(r"\begin{array}{c|ccc}x & 0 &  & 1 \\ \hline f & 1 & \nearrow & 2\end{array}"),
+                         r"\begin{array}{l|c}x & f \\ \hline 0 & 1 \\  & \nearrow \\ 1 & 2\end{array}")
+        self.assertIsNone(transpose_array(r"\frac{1}{2}"))
+
+    def test_tables(self):
+        self.assertIn(r"-1 & 0 & 2", self.item("tableau de variations de x^3 - 3x", "fr", "Tableau de variations")["narrow"])
+        self.assertIn(r"x & x - 2 & x - 3", self.item("signe de x^2 - 5x + 6", "fr", "Tableau de signes")["narrow"])
+        steps = answer_pods("x^2 - 3x < 4", "fr")["Solution"]["steps"]
+        self.assertTrue(any(s.get("narrow", "").startswith(r"\begin{array}{l|cc|c}") for s in steps))
+        self.assertIn("x_i & n_i & f_i", self.item("fréquences de 1, 2, 2, 3, 3, 3", "fr", "Tableau des fréquences")["narrow"])
+        self.assertIn("1.2599210499", self.item("méthode de Newton pour x^3 - 2 = 0", "fr", "Itérations")["narrow"])
+        self.assertIn(r"192\,588 \\", self.item("mensualité d'un prêt de 200000 € à 3 % sur 20 ans", "fr", "Tableau d'amortissement")["narrow"])
+
+    def test_breakable_formulas(self):
+        self.assertIn(r"\allowbreak", self.item("numéro atomique de l'or", "fr", "Configuration électronique")["latex"])
+        self.assertEqual(texts(answer_pods("u_{n+2} = u_{n+1} + u_n, u_0 = 0, u_1 = 1", "fr")["Solution"]),
+                         "u(n) = -sqrt(5)*(1/2 - sqrt(5)/2)^n/5 + sqrt(5)*(1/2 + sqrt(5)/2)^n/5")
+        steps = answer_pods("distance entre Paris et Tokyo", "fr")["Distance à vol d'oiseau"]["steps"]
+        self.assertTrue(any((s.get("latex") or "").startswith(r"d = 2R\arcsin\sqrt{h},\quad h =") for s in steps))
+
+
 if __name__ == "__main__":
     unittest.main()

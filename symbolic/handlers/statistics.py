@@ -510,10 +510,11 @@ def handle_stats_extras(q, res):
         body = r" \\ ".join(rf"{tex(v)} & {counts[v]} & {tex(sp.Rational(counts[v], n))} & {100 * counts[v] / n:.4g}\,\%" for v in keys)
         head = T(r"\text{valeur} & \text{effectif} & \text{fréquence} & \%")
         res.interpretation(r",\; ".join(tex(v) for v in nums), m.group(1))
-        res.add(T("Tableau des fréquences"), item(latex=r"\def\arraystretch{1.5}\begin{array}{c|c|c|c}" + head + r" \\ \hline " + body
-                                                        + r"\end{array}",
-                                                  text=pick(" ; ", "; ").join(f"{v}{colon()}{counts[v]} ({100 * counts[v] / n:.4g} %)" for v in keys)),
-                primary=True)
+        table = item(latex=r"\def\arraystretch{1.5}\begin{array}{c|c|c|c}" + head + r" \\ \hline " + body + r"\end{array}",
+                     text=pick(" ; ", "; ").join(f"{v}{colon()}{counts[v]} ({100 * counts[v] / n:.4g} %)" for v in keys))
+        # narrow screens: the usual short headers x_i, n_i, f_i
+        table["narrow"] = r"\def\arraystretch{1.5}\begin{array}{c|c|c|c}x_i & n_i & f_i & \% \\ \hline " + body + r"\end{array}"
+        res.add(T("Tableau des fréquences"), table, primary=True)
         res.add(T("Effectif total"), item(latex=str(n), text=str(n)))
         return True
     return False

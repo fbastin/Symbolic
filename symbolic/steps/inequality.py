@@ -12,7 +12,7 @@ import sympy as sp
 
 from ..i18n import T
 from .algebra import _or
-from .core import NoSteps, Step, m, tex
+from .core import NoSteps, Step, m, tex, transpose_array
 
 _FLIP = {"<": ">", ">": "<", "<=": ">=", ">=": "<="}
 _TEX = {"<": "<", ">": ">", "<=": r"\leq", ">=": r"\geq"}
@@ -196,7 +196,7 @@ def _sign_table(F, op, x, steps):
     rows.append(rf"\text{{{T('signe')}}} & " + " & ".join(final))
     table = (r"\begin{array}{c|" + "c" * len(head) + "}" + tex(x) + " & " + " & ".join(head) + r" \\ \hline "
              + r" \\ ".join(rows[:-1]) + r" \\ \hline " + rows[-1] + r"\end{array}")
-    steps.append(Step(T("Tableau de signes (règle des signes d'un produit ou d'un quotient) :"), table))
+    steps.append(Step(T("Tableau de signes (règle des signes d'un produit ou d'un quotient) :"), table, narrow=transpose_array(table)))
     S = sp.Union(*good) if good else sp.S.EmptySet
     if op in ("<=", ">="):
         S = sp.Union(S, sp.FiniteSet(*zeros))

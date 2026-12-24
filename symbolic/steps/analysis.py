@@ -215,6 +215,9 @@ def recurrence_steps(coeffs, rhs, n, ics, name="u") -> list[Step]:
     steps.append(Step(T("Conditions initiales :"), r",\quad ".join(f"{tex(e.lhs)} = {tex(e.rhs)}" for e in eqs)))
     steps.append(Step(T("On résout :"), r",\quad ".join(f"{tex(c)} = {tex(v)}" for c, v in sol.items())))
     final = sp.simplify(general.subs(sol))
+    if any(p_.exp == -n for p_ in final.atoms(sp.Pow)):
+        # 2^(-n) √5 (…)/5: keep the sum A r1^n + B r2^n, which can be broken across lines
+        final = sp.powsimp(sp.expand(general.subs(sol)), combine="base", force=True)
     steps.append(Step(T("D'où :"), rf"{u}_n = {tex(final)}"))
     # check the first terms
     vals = dict(ics)

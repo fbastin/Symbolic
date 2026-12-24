@@ -11,6 +11,7 @@ from sympy import Eq, Integral, S, Symbol, oo
 
 from .. import plotting
 from .. import steps as st
+from ..steps.core import transpose_array
 from ..i18n import T, pick
 from ..parsing import ParseError, make_relation, parse_math, pick_var, split_relation, split_top
 from .common import (_bounds, colon, eq_item, extract_range, _function_text, is_simple_number, item, LEAD, _lead_cmd,
@@ -835,7 +836,7 @@ def handle_variations(q, res):
         if r is None:
             return None
         holder["r"] = r
-        return item(latex=r[0], text=T("Tableau de variations de %(f)s", f=f_text))
+        return dict(item(latex=r[0], text=T("Tableau de variations de %(f)s", f=f_text)), narrow=transpose_array(r[0]))
 
     res.pod(T("Tableau de variations"), table, budget=12, primary=True)
     r = holder.get("r")

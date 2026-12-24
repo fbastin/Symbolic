@@ -179,11 +179,15 @@ def handle_newton(q, res):
         res.add(T("Racine approchée"), item(latex=rf"{tex(x)} \approx {mpmath.nstr(root, 20)}", text=f"{x} ≈ {mpmath.nstr(root, 20)}"),
                 primary=True)
         res.add(T("Convergence"), note(T("Convergence en %(k)s itérations.", k=len(rows) - 1)))
-    lines = [r"k & " + tex(x) + r"_k & f(" + tex(x) + r"_k) \\ \hline"]
-    for k, xk, fx in rows[:15]:
-        lines.append(rf"{k} & {mpmath.nstr(xk, 16)} & {mpmath.nstr(fx, 4)} \\")
-    res.add(T("Itérations"), item(latex=r"\begin{array}{r|l|l}" + " ".join(lines) + r"\end{array}",
-                                  text=pick(" ; ", "; ").join(f"x{k} = {mpmath.nstr(xk, 16)}" for k, xk, _ in rows[:15])))
+    def iterations(digits):
+        lines = [r"k & " + tex(x) + r"_k & f(" + tex(x) + r"_k) \\ \hline"]
+        for k, xk, fx in rows[:15]:
+            lines.append(rf"{k} & {mpmath.nstr(xk, digits)} & {mpmath.nstr(fx, 4)} \\")
+        return r"\begin{array}{r|l|l}" + " ".join(lines) + r"\end{array}"
+
+    table = item(latex=iterations(16), text=pick(" ; ", "; ").join(f"x{k} = {mpmath.nstr(xk, 16)}" for k, xk, _ in rows[:15]))
+    table["narrow"] = iterations(11)
+    res.add(T("Itérations"), table)
     pts = [(float(xk), float(fx), "") for _, xk, fx in rows[:6] if abs(float(fx)) < 1e6]
     res.pod(T("Tracé"), lambda: plotting.line_plot(x, [(tex(f), f)], points=pts))
     return True

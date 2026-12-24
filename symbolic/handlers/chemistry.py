@@ -228,7 +228,7 @@ def _configuration(z):
 
 
 def _config_text(occ):
-    return " ".join(f"{s}{str(k).translate(_SUP)}" for s, k in occ), r"\,".join(rf"\mathrm{{{s}}}^{{{k}}}" for s, k in occ)
+    return " ".join(f"{s}{str(k).translate(_SUP)}" for s, k in occ), r"\,\allowbreak ".join(rf"\mathrm{{{s}}}^{{{k}}}" for s, k in occ)
 
 
 def _element_symbol(text):

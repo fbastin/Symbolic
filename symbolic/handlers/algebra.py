@@ -767,10 +767,11 @@ def handle_algebra_extras(q, res):
         pos = _sign_table(f, ">", x, tree)
         neg = sp.solveset(f < 0, x, S.Reals)
         zeros = sp.solveset(sp.Eq(f, 0), x, S.Reals)
-        table = next((s_.latex for s_ in tree if s_.latex and "array" in s_.latex), None)
+        table_step = next((s_ for s_ in tree if s_.latex and "array" in s_.latex), None)
+        table = table_step.latex if table_step else None
         res.interpretation(tex(parse_display(text)), text)
         if table:
-            res.add(T("Tableau de signes"), item(latex=table, text=txt(f)), primary=True)
+            res.add(T("Tableau de signes"), dict(item(latex=table, text=txt(f)), narrow=table_step.narrow), primary=True)
         res.add(T("Positif sur"), item(latex=tex(pos), text=txt(pos)), primary=not table)
         res.add(T("Négatif sur"), item(latex=tex(neg), text=txt(neg)))
         if zeros != S.EmptySet:

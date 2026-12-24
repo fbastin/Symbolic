@@ -52,6 +52,36 @@ class Step:
     latex: str | None = None
     sub: list = field(default_factory=list)
     conclusion: str | None = None   # text before ``latex`` after the sub-steps; default T("D'où :")
+    narrow: str | None = None       # the same formula for narrow screens (a table with rows and columns swapped)
+
+
+def transpose_array(latex):
+    """The same table with its rows and columns swapped, the first row becoming the first column: the narrow form of a
+    wide table whose columns are positions on an axis (variation and sign tables). None when ``latex`` is not a plain
+    \\begin{array}…\\end{array}."""
+    found = re.fullmatch(r"\\begin\{array\}\{([lcr|]+)\}(.*)\\end\{array\}", latex.strip(), re.S)
+    if not found or "\\begin" in found.group(2):
+        return None
+    spec, body = found.groups()
+    cols, rules_after = [], set()
+    for ch in spec:
+        if ch == "|":
+            rules_after.add(len(cols) - 1)
+        else:
+            cols.append(ch)
+    rows, rules_before = [], set()
+    for raw in body.split("\\\\"):
+        r = raw.strip()
+        if r.startswith("\\hline"):
+            rules_before.add(len(rows))
+            r = r[len("\\hline"):].strip()
+        if r:
+            rows.append([c.strip() for c in re.split(r"(?<!\\)&", r)])
+    if not rows or any(len(r) != len(cols) for r in rows):
+        return None
+    new_spec = "".join(("|" if j in rules_before else "") + ("l" if j == 0 else "c") for j in range(len(rows)))
+    out = [("\\hline " if i - 1 in rules_after else "") + " & ".join(r[i] for r in rows) for i in range(len(cols))]
+    return "\\begin{array}{" + new_spec + "}" + " \\\\ ".join(out) + "\\end{array}"
 
 
 def flatten(steps, depth: int = 0) -> list[dict]:
@@ -67,6 +97,10 @@ def flatten(steps, depth: int = 0) -> list[dict]:
                 out.append({"depth": depth, "text": s.conclusion or T("D'où :"), "latex": s.latex})
         elif s.text or s.latex:
             out.append({"depth": depth, "text": s.text, "latex": s.latex})
+        else:
+            continue
+        if s.narrow and s.latex:
+            out[-1]["narrow"] = s.narrow
     if depth == 0 and len(out) > MAX_ITEMS:
         out = out[:MAX_ITEMS] + [{"depth": 0, "text": T("… (étapes suivantes omises)"), "latex": None}]
     return out

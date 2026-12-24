@@ -881,7 +881,7 @@ def _distance_steps(a, b, d):
     return [
         st.Step(T("Formule de haversine, sur une sphère de rayon moyen R = %(r)s km (celui qu'utilise Earth) :",
                   r=_num(geo.R_EARTH_KM, 4)),
-                r"d = 2R\arcsin\sqrt{\sin^2\frac{\Delta\varphi}{2} + \cos\varphi_1\cos\varphi_2\,\sin^2\frac{\Delta\lambda}{2}}"),
+                r"d = 2R\arcsin\sqrt{h},\quad h = \sin^2\frac{\Delta\varphi}{2} + \cos\varphi_1\cos\varphi_2\,\sin^2\frac{\Delta\lambda}{2}"),
         st.Step(T("Latitudes φ et longitudes λ des deux lieux, en degrés :"),
                 rf"\varphi_1 = {_lnum(a['lat'], 2)},\ \lambda_1 = {_lnum(a['lon'], 2)},\ "
                 rf"\varphi_2 = {_lnum(b['lat'], 2)},\ \lambda_2 = {_lnum(b['lon'], 2)}"),

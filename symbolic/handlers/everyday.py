@@ -409,10 +409,11 @@ def _money_amount(s):
     return None if v is None else v * mult
 
 
-def _fmt_money(v, latex=False):
-    """1234567.891 -> « 1 234 567,89 » (French) or « 1,234,567.89 »; LaTeX-safe separators with latex=True."""
+def _fmt_money(v, latex=False, cents=True):
+    """1234567.891 -> « 1 234 567,89 » (French) or « 1,234,567.89 »; LaTeX-safe separators with latex=True;
+    « 1 234 568 » with cents=False."""
     v = float(v)
-    whole, frac = f"{abs(v):.2f}".split(".")
+    whole, frac = f"{abs(v):.2f}".split(".") if cents else (f"{abs(v):.0f}", "")
     groups = []
     while len(whole) > 3:
         groups.insert(0, whole[-3:])
@@ -423,7 +424,7 @@ def _fmt_money(v, latex=False):
         sep, dec = (r"\,", "{,}") if fr else ("{,}", ".")
     else:
         sep, dec = ("\u202f", ",") if fr else (",", ".")
-    return ("-" if v < 0 else "") + sep.join(groups) + dec + frac
+    return ("-" if v < 0 else "") + sep.join(groups) + (dec + frac if cents else "")
 
 
 def _years(m):
@@ -546,13 +547,18 @@ def handle_loan(q, res):
         balances.append(max(bal, 0.0))
         rows.append((y, int_y, princ_y, max(bal, 0.0)))
     shown = rows if len(rows) <= 12 else rows[:5] + rows[-5:]
-    lines = [T(r"\text{année} & \text{intérêts} & \text{capital} & \text{restant dû}") + r" \\ \hline"]
-    for k_, (y, a_, b_, c_) in enumerate(shown):
-        if len(rows) > 12 and k_ == 5:
-            lines.append(r"\vdots & \vdots & \vdots & \vdots \\")
-        lines.append(rf"{y} & {_fmt_money(a_, True)} & {_fmt_money(b_, True)} & {_fmt_money(c_, True)} \\")
-    res.add(T("Tableau d'amortissement"), item(latex=r"\begin{array}{r|r|r|r}" + " ".join(lines) + r"\end{array}",
-                                               text=pick(" ; ", "; ").join(f"{y}{colon()}{_fmt_money(c_)}" for y, _, _, c_ in rows[:12])))
+
+    def schedule(cents):
+        lines = [T(r"\text{année} & \text{intérêts} & \text{capital} & \text{restant dû}") + r" \\ \hline"]
+        for k_, (y, a_, b_, c_) in enumerate(shown):
+            if len(rows) > 12 and k_ == 5:
+                lines.append(r"\vdots & \vdots & \vdots & \vdots \\")
+            lines.append(rf"{y} & {_fmt_money(a_, True, cents)} & {_fmt_money(b_, True, cents)} & {_fmt_money(c_, True, cents)} \\")
+        return r"\begin{array}{r|r|r|r}" + " ".join(lines) + r"\end{array}"
+
+    table = item(latex=schedule(True), text=pick(" ; ", "; ").join(f"{y}{colon()}{_fmt_money(c_)}" for y, _, _, c_ in rows[:12]))
+    table["narrow"] = schedule(False)       # narrow screens: rounded to whole units
+    res.add(T("Tableau d'amortissement"), table)
     import numpy as np
     res.add(T("Capital restant dû"), plotting.arrays_line_plot(T("année"), np.arange(0, years_n + 1, dtype=float),
                                                               [(T("capital restant dû"), np.array(balances))]))
