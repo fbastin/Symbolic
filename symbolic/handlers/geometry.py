@@ -1065,3 +1065,54 @@ def _sphere_questions(low, res):
     res.add(T("Centre et rayon"), [item(latex=rf"\Omega = ({', '.join(tex(c_) for c_ in centre)})", text=f"Ω = ({', '.join(txt(c_) for c_ in centre)})"),
                                    eq_item(Symbol("R"), sp.sqrt(r2))])
     return True
+
+
+# ================================================================== triangle radii and box diagonals asked directly
+
+_N = r"(\d+(?:\.\d+)?)"
+
+
+def handle_geometry_radii(q, res):
+    low = q.lower().replace("’", "'").strip().rstrip(" ?")
+    m = (re.match(r"^(?:le\s+)?rayon\s+du\s+cercle\s+(inscrit|circonscrit)\s+(?:dans|à|au)\s+(?:le\s+|un\s+)?triangle\s+(?:de\s+c[oô]t[eé]s\s+)?"
+                  + _N + r"\s*[,;]\s*" + _N + r"\s*(?:,|;|et)\s*" + _N + "$", low)
+         or re.match(r"^(?:the\s+)?(inradius|circumradius|radius\s+of\s+the\s+(?:inscribed|circumscribed)\s+circle)\s+(?:of|for)\s+(?:an?\s+|the\s+)?"
+                     r"(?:triangle\s+with\s+sides\s+)?" + _N + r"\s*(?:-|,)\s*" + _N + r"\s*(?:-|,|and)\s*" + _N + r"(?:\s+triangle)?$", low))
+    if m:
+        kind = "in" if m.group(1).startswith(("inscrit", "inradius", "radius of the inscribed")) else "circ"
+        a, b, c = (sp.nsimplify(m.group(k)) for k in (2, 3, 4))
+        if not (a + b > c and a + c > b and b + c > a):
+            raise ParseError(T("Ces longueurs ne vérifient pas l'inégalité triangulaire."))
+        p = (a + b + c) / 2
+        A = sp.sqrt(sp.nsimplify(p * (p - a) * (p - b) * (p - c)))
+        res.interpretation(T(r"\text{triangle de côtés } %(a)s,\ %(b)s,\ %(c)s", a=tex(a), b=tex(b), c=tex(c)),
+                           T("triangle de côtés %(a)s, %(b)s, %(c)s", a=txt(a), b=txt(b), c=txt(c)))
+        if kind == "in":
+            r = sp.simplify(A / p)
+            res.add(T("Rayon du cercle inscrit"), eq_item(Symbol("r"), r), primary=True)
+            res.add(T("Formule"), item(latex=rf"r = \frac{{\mathcal{{A}}}}{{p}} = \frac{{{tex(A)}}}{{{tex(p)}}}", text=f"r = A/p = {txt(A)}/{txt(p)}",
+                                       caption=T("p : demi-périmètre ; A : aire (formule de Héron)")))
+        else:
+            R = sp.simplify(a * b * c / (4 * A))
+            res.add(T("Rayon du cercle circonscrit"), eq_item(Symbol("R"), R), primary=True)
+            res.add(T("Formule"), item(latex=rf"R = \frac{{abc}}{{4\mathcal{{A}}}} = \frac{{{tex(a * b * c)}}}{{4 \times {tex(A)}}}",
+                                       text=f"R = abc/(4A) = {txt(a * b * c)}/(4 × {txt(A)})", caption=T("A : aire (formule de Héron)")))
+        res.add(T("Aire"), item(latex=rf"\mathcal{{A}} = \sqrt{{p(p-a)(p-b)(p-c)}} = {tex(A)},\quad p = {tex(p)}", text=f"A = {txt(A)}, p = {txt(p)}"))
+        return True
+    m = (re.match(r"^(?:la\s+)?(?:grande\s+)?diagonale\s+(?:d'un\s+|du\s+)?(?:pav[eé](?:\s+droit)?|parall[eé]l[eé]pip[eè]de(?:\s+rectangle)?|bo[iî]te)\s+(?:de\s+(?:dimensions\s+)?)?"
+                  + _N + r"\s*(?:x|×|\*|par)\s*" + _N + r"\s*(?:x|×|\*|par)\s*" + _N + r"(?:\s*(cm|mm|m|km))?$", low)
+         or re.match(r"^(?:the\s+)?(?:space\s+)?diagonal\s+of\s+(?:an?\s+|the\s+)?(?:(?:rectangular\s+)?box|cuboid|rectangular\s+prism)?\s*"
+                     + _N + r"\s*(?:x|×|\*|by)\s*" + _N + r"\s*(?:x|×|\*|by)\s*" + _N + r"(?:\s*(cm|mm|m|km|in|ft))?(?:\s+(?:box|cuboid|rectangular\s+prism))?$", low))
+    if m:
+        a, b, c = (sp.nsimplify(m.group(k)) for k in (1, 2, 3))
+        unit = m.group(4) or ""
+        D = sp.sqrt(a ** 2 + b ** 2 + c ** 2)
+        res.interpretation(T(r"\text{diagonale d'un pavé } %(a)s \times %(b)s \times %(c)s", a=tex(a), b=tex(b), c=tex(c)),
+                           T("diagonale d'un pavé %(a)s × %(b)s × %(c)s", a=txt(a), b=txt(b), c=txt(c)))
+        val = tex(D) + (rf" \approx {float(D):.6g}" if not D.is_Rational else "")
+        res.add(T("Diagonale"), item(latex=rf"D = {val}" + (rf"\ \mathrm{{{unit}}}" if unit else ""),
+                                     text=f"D = {txt(D)}" + ("" if D.is_Rational else f" ≈ {float(D):.6g}") + (f" {unit}" if unit else "")), primary=True)
+        res.add(T("Formule"), item(latex=rf"D = \sqrt{{L^2 + \ell^2 + h^2}} = \sqrt{{{tex(a ** 2)} + {tex(b ** 2)} + {tex(c ** 2)}}}",
+                                   text=f"D = √(L² + ℓ² + h²) = √({a ** 2} + {b ** 2} + {c ** 2})"))
+        return True
+    return False

@@ -598,8 +598,9 @@ def _progress_table(reactants, products, coeffs, amounts, res, primary):
     body = r" \\ ".join(" & ".join([rf"\text{{{name}}}", xv] + [cell(d[s]) for s in species]) for name, xv, d in rows)
     table = (r"\begin{array}{l|c|" + "c" * len(species) + "}" + head + r" \\ \hline " + body + r"\end{array}")
     # the same table with one row per species, for narrow screens (phones)
-    narrow = (r"\begin{array}{l|ccc}" + " & ".join(rf"\text{{{name}}}" for name in [T("État")] + [r[0] for r in rows]) +
-              r" \\ \hline " + " & ".join([r"x\ (\mathrm{mol})"] + [r[1] for r in rows]) + r" \\ \hline " +
+    # (the unit sits in the corner, which keeps the first column as narrow as the formulas)
+    narrow = (r"\begin{array}{l|ccc}" + " & ".join([r"(\mathrm{mol})"] + [rf"\text{{{r[0]}}}" for r in rows]) +
+              r" \\ \hline " + " & ".join(["x"] + [r[1] for r in rows]) + r" \\ \hline " +
               r" \\ ".join(" & ".join([chem.formula_latex(s)] + [cell(d[s]) for _, _, d in rows]) for s in species) +
               r"\end{array}")
     lim_txt = ", ".join(limiting)

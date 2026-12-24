@@ -557,14 +557,32 @@ def _ex_probability(q, low, res):
         if c != 0:
             res.add(T("Remarque"), note(T("Une covariance non nulle montre que X et Y ne sont pas indépendantes.")))
         return True
-    m = (re.match(r"^(?:l')?in[ée]galit[ée]\s+de\s+bienaym[ée][- ]tch[ée]bych(?:e|ev)f?\s+(?:avec|pour|si)\s+(.+)$", low)
-         or re.match(r"^(?:the\s+)?(?:bienaym[ée][- ])?chebyshev(?:'s)?\s+inequality\s+(?:with|for|if)\s+(.+)$", low))
+    m = (re.match(r"^(?:l')?in[ée]galit[ée]\s+de\s+(?:bienaym[ée][- ])?tch[ée]bych(?:e|ev)f?\s+(?:avec|pour|si)?\s*(.+)$", low)
+         or re.match(r"^(?:the\s+)?(?:bienaym[ée][- ])?chebyshev(?:'s)?\s+inequality\s+(?:with|for|if)?\s*(.+)$", low))
     if m:
         txt_ = m.group(1)
         mv = re.search(r"(?:v\s*\(\s*x\s*\)|var\s*\(\s*x\s*\)|variance)\s*=\s*([\d./]+)", txt_)
         ms = re.search(r"(?:σ|sigma|[ée]cart[- ]type|standard\s+deviation)\s*=\s*([\d./]+)", txt_)
         ma = re.search(r"(?:\ba|\bt|\bε|epsilon|\bk)\s*=\s*([\d./]+)", txt_)
         me = re.search(r"(?:e\s*\(\s*x\s*\)|esp[ée]rance|mean|μ|mu)\s*=\s*(-?[\d./]+)", txt_)
+        mk = re.fullmatch(r"\s*k\s*=\s*([\d./]+)\s*", txt_)
+        if mk and not (mv or ms):            # the k σ form: P(|X − μ| ≥ k σ) ≤ 1/k²
+            k = sp.nsimplify(mk.group(1))
+            if k <= 0:
+                return False
+            bound = 1 / k ** 2
+            res.interpretation(rf"P(|X - \mu| \geq {tex(k)}\,\sigma)", f"P(|X - μ| ≥ {txt(k)} σ)")
+            res.add(T("Résultat"), item(latex=rf"P(|X - \mu| \geq {tex(k)}\,\sigma) \leq \frac{{1}}{{k^2}} = {tex(bound)}"
+                                              + ("" if bound.is_Integer else rf" \approx {float(bound):.4g}"),
+                                        text=f"P(|X - μ| ≥ {txt(k)} σ) ≤ 1/k² = {txt(bound)}" + ("" if bound.is_Integer else f" ≈ {float(bound):.4g}")), primary=True)
+            if bound < 1:
+                res.add(T("Conséquence"), item(latex=rf"P(|X - \mu| < {tex(k)}\,\sigma) \geq {tex(1 - bound)}",
+                                               text=f"P(|X - μ| < {txt(k)} σ) ≥ {txt(1 - bound)}",
+                                               caption=T("pour toute loi de variance finie")))
+            res.add(T("Comparaison avec la loi normale"), note(T("Pour une loi normale, P(|X − μ| ≥ %(k)s σ) ≈ %(p)s : la borne de Tchebychev "
+                                                                 "est valable pour toute loi, mais souvent large.", k=txt(k),
+                                                                 p=f"{float(sp.erfc(k / sp.sqrt(2))):.4g}")))
+            return True
         if not (mv or ms) or not ma:
             raise ParseError(T("Donnez la variance et l'écart a, par ex. « V(X) = 4 et a = 3 »."))
         V = sp.nsimplify(mv.group(1)) if mv else sp.nsimplify(ms.group(1)) ** 2

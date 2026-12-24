@@ -664,6 +664,20 @@ def handle_physics_more(q, res):
         H = (v * sp.sin(a)) ** 2 / (2 * _G0)
         tf = 2 * v * sp.sin(a) / _G0
         _phys_interp(res, T("tir d'un projectile"), raw, [("v₀", "v"), ("α", "ang")])
+        if re.search(r"hauteur\s+max|max(?:imum)?\s+height|highest\s+point|fl[eè]che|apex", low):
+            _phys_pods(res, T("Hauteur maximale"), r"H = \frac{v_0^2 \sin^2\alpha}{2g}", "H = v₀² sin²α / (2g)",
+                       rf"H = \frac{{{_sci(v)[0]}^2 \sin^2({_sci(vals['ang'][0])[0]}^\circ)}}{{2 \times {tex(_G0)}}}", sp.N(H, 15), r"\mathrm{m}", "m",
+                       [_q(sp.N(R_, 15), r"\mathrm{m}", "m", caption=T("portée")),
+                        _q(sp.N(tf, 15), r"\mathrm{s}", "s", caption=T("durée du vol")),
+                        note(T("Départ et arrivée à la même hauteur, sans frottement de l'air."))])
+            return True
+        if re.search(r"dur[eé]e\s+(?:du\s+)?vol|temps\s+de\s+vol|flight\s+time|time\s+of\s+flight", low):
+            _phys_pods(res, T("Durée du vol"), r"t_v = \frac{2 v_0 \sin\alpha}{g}", "t = 2 v₀ sin α / g",
+                       rf"t_v = \frac{{2 \times {_sci(v)[0]} \sin({_sci(vals['ang'][0])[0]}^\circ)}}{{{tex(_G0)}}}", sp.N(tf, 15), r"\mathrm{s}", "s",
+                       [_q(sp.N(R_, 15), r"\mathrm{m}", "m", caption=T("portée")),
+                        _q(sp.N(H, 15), r"\mathrm{m}", "m", caption=T("hauteur maximale")),
+                        note(T("Départ et arrivée à la même hauteur, sans frottement de l'air."))])
+            return True
         _phys_pods(res, T("Portée"), r"R = \frac{v_0^2 \sin(2\alpha)}{g}", "R = v₀² sin(2α) / g",
                    rf"R = \frac{{{_sci(v)[0]}^2 \sin({_sci(2 * vals['ang'][0])[0]}^\circ)}}{{{tex(_G0)}}}", sp.N(R_, 15), r"\mathrm{m}", "m",
                    [_q(sp.N(H, 15), r"\mathrm{m}", "m", caption=T("hauteur maximale")),
@@ -781,7 +795,7 @@ def handle_physics_more(q, res):
     if re.search(r"chaleur|[eé]nergie\s+(?:n[eé]cessaire\s+)?pour\s+(?:chauffer|r[eé]chauffer|porter)|chauffer|\bheat\b|warm|"
                  r"capacit[eé]\s+thermique", low) and "m" in vals:
         temps = _temperatures(re.sub(r"(?<![\w.])(\d+(?:\.\d+)?)\s+(?=(?:à|a|to)\s+-?\d+(?:\.\d+)?\s*°)", r"\1 °C ", q))
-        mdt = re.search(r"(?:de|by|d'un\s+[eé]cart\s+de|of)\s+(\d+(?:\.\d+)?)\s*(?:°\s*C|K|degr[eé]s?|degrees?)\b", low)
+        mdt = re.search(r"(?:de|by|d'un\s+[eé]cart\s+de|of)\s+(\d+(?:\.\d+)?)\s*(?:°\s*c|k|degr[eé]s?|degrees?)\b", low)
         if len(temps) >= 2:
             dT = temps[1][0] - temps[0][0]
         elif mdt and len(temps) <= 1:
@@ -801,6 +815,17 @@ def handle_physics_more(q, res):
         return True
     # ---- radioactive decay
     if re.search(r"demi[- ]vie|half[- ]life|radioacti|d[eé]croissance|decay|carbone\s*14|carbon\s*14", low):
+        mk = re.search(r"(?:apr[eè]s|after|au\s+bout\s+de)\s+(\d+|deux|trois|quatre|cinq|dix|two|three|four|five|ten)\s+(?:demi[- ]vies|p[eé]riodes|half[- ]lives)", low)
+        if mk:
+            k = _COUNT_WORDS.get(mk.group(1)) or int(mk.group(1))
+            frac = sp.Rational(1, 2) ** k
+            res.interpretation(rf"\left(\tfrac{{1}}{{2}}\right)^{{{k}}}", T("après %(k)s demi-vies", k=k))
+            res.add(T("Fraction restante"), [item(latex=rf"\frac{{A}}{{A_0}} = \frac{{N}}{{N_0}} = \left(\frac{{1}}{{2}}\right)^{{{k}}} = {tex(frac)}",
+                                                   text=f"A/A₀ = N/N₀ = (1/2)^{k} = {frac}"),
+                                              _q(frac * 100, r"\%", "%")], primary=True)
+            res.add(T("Explication"), note(T("À chaque demi-vie, le nombre de noyaux, et donc l'activité, est divisé par 2.")))
+            res.add(T("Fraction désintégrée"), _q((1 - frac) * 100, r"\%", "%"))
+            return True
         iso = next((v for k, v in _HALF_LIVES.items() if re.search(rf"\b{k}\b", low.replace("-", " "))), None)
         ts = vals.get("t", [])
         if iso:
@@ -1154,5 +1179,100 @@ def handle_physics_lycee(q, res):
             num = r"L = 10 \log_{10}\left(" + " + ".join(rf"10^{{{_sci(L)[0]}/10}}" for L in levels[:6]) + r"\right)"
         _phys_pods(res, T("Niveau sonore total"), ftex, ftxt, num, sp.N(total, 15), r"\mathrm{dB}", "dB",
                    [note(T("Les intensités s'ajoutent, pas les niveaux en décibels : doubler l'intensité ajoute environ 3 dB."))])
+        return True
+    return False
+
+
+# ================================================================== more formulas: RC circuits, Doppler effect, Carnot, circular motion, springs
+
+_CAPA = re.compile(r"(?:\bC\s*=\s*|capacit[eé]\s+(?:de\s+)?|capacitance\s+(?:of\s+)?|condensateur\s+de\s+|capacitor\s+(?:of\s+)?)"
+                   r"(\d+(?:\.\d+)?)\s*(µF|μF|uF|nF|pF|mF|F)\b")
+_CAPA_UNIT = {"µf": sp.Rational(1, 10**6), "μf": sp.Rational(1, 10**6), "uf": sp.Rational(1, 10**6), "nf": sp.Rational(1, 10**9),
+              "pf": sp.Rational(1, 10**12), "mf": sp.Rational(1, 1000), "f": 1}
+
+
+def handle_physics_formulas(q, res):
+    low = q.lower().replace("’", "'")
+    vals, raw = _pv(q)
+    # ---- RC time constant
+    if re.search(r"\brc\b|constante\s+de\s+temps|time\s+constant", low):
+        mc = _CAPA.search(q)
+        if not mc or "R" not in vals:
+            raise ParseError(T("Donnez R et C, par ex. « constante de temps RC avec R = 1 kΩ et C = 1 µF »."))
+        R, C = vals["R"][0], sp.Rational(mc.group(1)) * _CAPA_UNIT[mc.group(2).lower()]
+        tau = R * C
+        _interp_parts(res, T("circuit RC"), [("R", raw["R"][0]), ("C", f"{mc.group(1)} {mc.group(2)}")])
+        _phys_pods(res, T("Constante de temps"), r"\tau = R\,C", "τ = R C", rf"\tau = {_sci(R)[0]} \times {_sci(C)[0]}", tau, r"\mathrm{s}", "s",
+                   [_q(tau * 1000, r"\mathrm{ms}", "ms"),
+                    note(T("Charge : u_C(t) = E (1 − e^(−t/τ)) ; à t = τ, le condensateur est chargé à 63 %, à t = 5τ à plus de 99 %.")),
+                    _q(5 * tau, r"\mathrm{s}", "s", caption=T("durée de charge à 99 % (5τ)"))])
+        return True
+    # ---- Doppler effect (sound)
+    if re.search(r"doppler", low):
+        if "v" not in vals or "f" not in vals:
+            raise ParseError(T("Donnez la vitesse de la source et la fréquence émise, par ex. « effet Doppler, source à 30 m/s, f = 500 Hz »."))
+        v, f = vals["v"][0], vals["f"][0]
+        c = sp.Integer(340)
+        if v >= c:
+            raise ParseError(T("La source doit aller moins vite que le son (340 m/s)."))
+        toward, away = f * c / (c - v), f * c / (c + v)
+        _interp_parts(res, T("effet Doppler"), [("v", raw["v"][0]), ("f", raw["f"][0])], T("son dans l'air, c = 340 m/s"))
+        res.add(T("Formule"), item(latex=r"f' = f\,\frac{c}{c \mp v}", text="f' = f c / (c ∓ v)",
+                                   caption=T("source mobile, observateur immobile")))
+        res.add(T("Fréquence perçue"), [_q(sp.N(toward, 15), r"\mathrm{Hz}", "Hz", caption=T("source qui s'approche")),
+                                        _q(sp.N(away, 15), r"\mathrm{Hz}", "Hz", caption=T("source qui s'éloigne"))], primary=True)
+        res.add(T("Explication"), note(T("Le son paraît plus aigu quand la source s'approche, plus grave quand elle s'éloigne.")))
+        return True
+    # ---- Carnot efficiency
+    if re.search(r"carnot", low):
+        temps = _temperatures(q)
+        if len(temps) < 2:
+            raise ParseError(T("Donnez les deux températures, par ex. « entre 300 K et 600 K »."))
+        Tc, Th = sorted([temps[0][0], temps[1][0]])
+        if Tc <= 0:
+            raise ParseError(T("Les températures absolues doivent être positives."))
+        eta = 1 - Tc / Th
+        _interp_parts(res, T("rendement de Carnot"), [("T_f", temps[0][1] if temps[0][0] == Tc else temps[1][1]),
+                                                      ("T_c", temps[1][1] if temps[0][0] == Tc else temps[0][1])])
+        res.add(T("Formule"), item(latex=r"\eta = 1 - \frac{T_f}{T_c}", text="η = 1 − T_f / T_c", caption=T("températures en kelvins")))
+        simple = eta.is_Rational and eta.q <= 100
+        res.add(T("Rendement maximal"), [item(latex=rf"\eta = 1 - \frac{{{_sci(Tc)[0]}}}{{{_sci(Th)[0]}}} "
+                                                    + (rf"= {tex(eta)}" if simple else rf"\approx {float(eta):.4g}"),
+                                              text=f"η = 1 − {_sci(Tc)[1]}/{_sci(Th)[1]} " + (f"= {eta}" if simple else f"≈ {float(eta):.4g}")),
+                                         _q(eta * 100 if (eta * 100).is_Integer else sp.N(eta * 100, 15), r"\%", "%")], primary=True)
+        res.add(T("Remarque"), note(T("Aucun moteur réel fonctionnant entre ces deux sources ne peut faire mieux.")))
+        return True
+    # ---- centripetal force / acceleration
+    if re.search(r"centrip[eè]te|centripetal", low):
+        if "v" not in vals or "l" not in vals:
+            raise ParseError(T("Donnez la vitesse et le rayon, par ex. « force centripète sur 1 kg à 2 m/s sur un cercle de 0,5 m »."))
+        v, r = vals["v"][0], vals["l"][0]
+        if r == 0:
+            raise ParseError(T("Le rayon ne peut pas être nul."))
+        a = v ** 2 / r
+        if "m" in vals and not re.search(r"acc[eé]l[eé]ration", low):
+            m = vals["m"][0]
+            _interp_parts(res, T("force centripète"), [("m", raw["m"][0]), ("v", raw["v"][0]), ("r", raw["l"][0])])
+            _phys_pods(res, T("Force centripète"), r"F = \frac{m v^2}{r}", "F = m v² / r",
+                       rf"F = \frac{{{_sci(m)[0]} \times {_sci(v)[0]}^2}}{{{_sci(r)[0]}}}", m * a, r"\mathrm{N}", "N",
+                       [_q(a, r"\mathrm{m/s^2}", "m/s²", caption=T("accélération centripète v²/r"))])
+        else:
+            _interp_parts(res, T("accélération centripète"), [("v", raw["v"][0]), ("r", raw["l"][0])])
+            _phys_pods(res, T("Accélération centripète"), r"a = \frac{v^2}{r}", "a = v² / r",
+                       rf"a = \frac{{{_sci(v)[0]}^2}}{{{_sci(r)[0]}}}", a, r"\mathrm{m/s^2}", "m/s²")
+        return True
+    # ---- spring constant (Hooke's law)
+    if re.search(r"raideur|constante\s+(?:de\s+raideur\s+)?d'un\s+ressort|spring\s+constant|stiffness|hooke", low):
+        if "F" not in vals and "m" not in vals or "l" not in vals:
+            raise ParseError(T("Donnez la force (ou la masse suspendue) et l'allongement, par ex. « raideur d'un ressort allongé de 2 cm par 5 N »."))
+        F = vals["F"][0] if "F" in vals else vals["m"][0] * _G0
+        x = vals["l"][0]
+        if x == 0:
+            raise ParseError(T("L'allongement ne peut pas être nul."))
+        parts = ([("F", raw["F"][0])] if "F" in vals else [("m", raw["m"][0])]) + [("Δℓ", raw["l"][0])]
+        _interp_parts(res, T("loi de Hooke"), parts)
+        _phys_pods(res, T("Raideur"), r"k = \frac{F}{\Delta \ell}", "k = F / Δℓ", rf"k = \frac{{{_sci(F)[0]}}}{{{_sci(x)[0]}}}", F / x,
+                   r"\mathrm{N/m}", "N/m", ([note(T("F = m g, avec g = 9,81 m/s²."))] if "F" not in vals else [])
+                   + [note(T("Énergie élastique stockée : E = ½ k Δℓ² = %(e)s J.", e=_sci(F * x / 2)[1]))])
         return True
     return False

@@ -11,7 +11,7 @@ from .. import plotting
 from .. import steps as st
 from ..i18n import T
 from ..parsing import ParseError, parse_math, split_relation, split_top
-from .common import _cmd, extract_range, item, note, tex, time_limit, Timeout, txt, _VAR_ORDER
+from .common import _cmd, extract_range, item, note, paren_tex, tex, time_limit, Timeout, txt, _VAR_ORDER
 from .numerical import _numeric_ode, _ode_numeric_pods
 
 
@@ -185,10 +185,14 @@ def handle_ode(q, res):
             "1st_rational_riccati": T("Équation de Riccati"),
             "Liouville": T("Équation de Liouville"),
             "2nd_power_series_ordinary": T("Linéaire du second ordre (séries entières)"),
+            "nth_linear_euler_eq_homogeneous": T("Équation d'Euler (Cauchy-Euler) : on cherche des solutions x^r"),
+            "nth_linear_euler_eq_nonhomogeneous_undetermined_coefficients": T("Équation d'Euler (Cauchy-Euler) avec second membre"),
         }
-        preferred = ["nth_linear_constant_coeff_homogeneous", "nth_linear_constant_coeff_undetermined_coefficients",
+        preferred = ["nth_linear_euler_eq_homogeneous", "nth_linear_euler_eq_nonhomogeneous_undetermined_coefficients", "nth_linear_constant_coeff_homogeneous", "nth_linear_constant_coeff_undetermined_coefficients",
                      "nth_linear_constant_coeff_variation_of_parameters", "1st_linear", "separable", "Bernoulli",
                      "Riccati_special_minus2", "1st_rational_riccati", "1st_homogeneous_coeff_best", "1st_exact", "Liouville", "2nd_power_series_ordinary"]
+        if order == 1:                  # y' = y/x is better called linear than Cauchy-Euler
+            preferred = [h for h in preferred if "euler" not in h]
         named = [labels[h] for h in preferred if h in hints]
         out = [note(T("Équation différentielle d'ordre %(n)s", n=order))]
         if named:
@@ -207,6 +211,225 @@ def handle_ode(q, res):
         return plotting.line_plot(x, series, xrange=tuple(float(v) for v in xrange_) if xrange_ else (-5, 5))
 
     res.pod(T("Tracé de la solution"), plot)
+    return True
+
+
+# ================================================================== methods asked by name: Laplace, exact equations, Euler, series, Wronskian
+
+_METHOD_PREFIX = re.compile(
+    r"^(?:(?:r[eé]soudre|solve)\s+)?(?:l'\s*|the\s+)?(?:"
+    r"[eé]quation\s+(?:diff[eé]rentielle\s+)?(?:d'euler(?:[- ]cauchy)?|de\s+cauchy[- ]euler|de\s+bernoulli|de\s+riccati|lin[eé]aire(?:\s+du\s+premier\s+ordre)?)|"
+    r"(?:cauchy[- ]euler|euler[- ]cauchy|euler|bernoulli|riccati|first[- ]order\s+linear|linear)\s+(?:differential\s+)?equation|"
+    r"(?:la\s+)?m[eé]thode\s+de\s+(?:la\s+)?variation\s+de(?:s|\s+la)\s+constantes?\s+(?:pour|sur|appliqu[eé]e\s+[aà])|"
+    r"variation\s+of\s+(?:parameters|constants?)\s+(?:for|on)|"
+    r"(?:le\s+)?facteur\s+int[eé]grant\s+(?:pour|de)|(?:an?\s+|the\s+)?integrating\s+factor\s+(?:for|of))\s*:?\s*", re.I)
+_METHOD_SUFFIX = re.compile(
+    r"\s*,?\s+(?:(?:avec|par|en\s+utilisant|à\s+l'aide\s+de)\s+(?:la\s+)?(?:m[eé]thode\s+de\s+(?:la\s+)?variation\s+de(?:s|\s+la)\s+constantes?|"
+    r"transform[eé]e\s+de\s+laplace|laplace)|(?:using|with|by)\s+(?:the\s+)?(?:laplace\s+transform|laplace|variation\s+of\s+parameters))\s*(?=,|$)", re.I)
+_LAPLACE = re.compile(r"laplace", re.I)
+
+
+def _ode_terms(body):
+    """'y'' + y = 0, y(0) = 1, y'(0) = 0' (in y of x or t) -> (equation expr = 0, Y, x, {k: y^(k)(0)}), or None."""
+    body = re.sub(r"^(?:r[eé]soudre|r[eé]sous|solve)\s+", "", body.strip(), flags=re.I)
+    parts = split_top(body, (",", ";", " and ", " et "))
+    indep = "t" if re.search(r"\bt\b", body) and not re.search(r"\bx\b", body) else "x"
+    x, Y = Symbol(indep), sp.Function("y")
+    local = {f"yd{k}": Derivative(Y(x), (x, k)) for k in range(1, 5)}
+    local["yfun"] = Y(x)
+    ics, eq = {}, None
+    for part in parts:
+        ic = re.match(r"^y\s*('*)\s*\(\s*0\s*\)\s*=\s*(.+)$", part.strip())
+        if ic:
+            ics[len(ic.group(1))] = parse_math(ic.group(2))
+            continue
+        c = part
+        for k in (4, 3, 2, 1):
+            c = re.sub(r"(?<![A-Za-z_])y\s*" + "'" * k + rf"(?:\s*\(\s*{indep}\s*\))?", f"yd{k}", c)
+        c = re.sub(rf"(?<![A-Za-z_])y\s*\(\s*{indep}\s*\)", "yfun", c)
+        c = re.sub(r"(?<![A-Za-z_])y(?![A-Za-z_0-9])", "yfun", c)
+        rel = split_relation(c)
+        if not rel or eq is not None:
+            return None
+        eq = parse_math(rel[0], local=local) - parse_math(rel[2], local=local)
+    return (eq, Y, x, ics) if eq is not None else None
+
+
+def _laplace_items(body):
+    """The Laplace-transform method for a linear equation with constant coefficients and conditions at 0."""
+    got = _ode_terms(body)
+    if not got:
+        return None
+    e, Y, x, ics = got
+    order = sp.ode_order(e, Y(x))
+    if order < 1 or set(ics) != set(range(order)):
+        return None
+    e = sp.expand(e)
+    a, rest = [], e
+    for k in range(order, -1, -1):
+        term = Derivative(Y(x), (x, k)) if k else Y(x)
+        c = rest.coeff(term)
+        if c.has(x) or c.has(Y(x)):
+            return None
+        a.append((k, c))
+        rest = sp.expand(rest - c * term)
+    if rest.has(Y(x)) or any(d.has(Y(x)) for d in rest.atoms(Derivative)):
+        return None
+    s_ = Symbol("s")
+    g = -rest
+    with time_limit(6):
+        G = sp.laplace_transform(g, x, s_, noconds=True) if g != 0 else S.Zero
+        if G.has(sp.LaplaceTransform):
+            return None
+        P = sum(c * s_ ** k for k, c in a)
+        init = sum(c * sum(s_ ** (k - 1 - j) * ics[j] for j in range(k)) for k, c in a)
+        Ys = sp.simplify((G + init) / P)
+        parts = sp.apart(sp.together(Ys), s_) if Ys.is_rational_function(s_) else Ys
+        y = sp.simplify(sp.inverse_laplace_transform(Ys, s_, x).subs(sp.Heaviside(x), 1))
+        if y.is_Mul and sp.count_ops(sp.expand(y)) <= sp.count_ops(y) + 2:
+            y = sp.expand(y)
+    if y.has(sp.InverseLaplaceTransform):
+        return None
+    xs = tex(x)
+    lhs_tex = " + ".join(f"{tex(c) if c != 1 else ''}" + ("(s^{%d} Y - %s)" % (k, " - ".join(
+        (f"s^{{{k - 1 - j}}} y{chr(39) * j}(0)" if k - 1 - j > 1 else (rf"s\, y{chr(39) * j}(0)" if k - 1 - j == 1 else f"y{chr(39) * j}(0)"))
+        for j in range(k))) if k else "Y") for k, c in a if c != 0).replace("s^{1} Y", "s Y")
+    return [
+        note(T("On applique la transformée de Laplace, avec L(y') = s Y − y(0), L(y'') = s² Y − s y(0) − y'(0) :")),
+        item(latex=lhs_tex + rf" = {tex(G)}", text=f"({txt(P)}) Y(s)" + (f" − ({txt(init)})" if init != 0 else "") + f" = {txt(G)}"),
+        note(T("On isole Y(s) :")),
+        item(latex=rf"Y(s) = {tex(Ys)}" + (rf" = {tex(parts)}" if parts != Ys else ""), text=f"Y(s) = {txt(Ys)}" + (f" = {txt(parts)}" if parts != Ys else "")),
+        note(T("Transformée inverse :")),
+        item(latex=rf"y({xs}) = {tex(y)}", text=f"y({x}) = {txt(y)}"),
+    ]
+
+
+def _exact_equation(t, res):
+    m = re.match(r"^(?P<M>.+?)\s*\*?\s*dx\s*\+\s*(?P<N>.+?)\s*\*?\s*dy\s*=\s*0$", t)
+    if not m:
+        return False
+    x, y = Symbol("x"), Symbol("y")
+    M, N = parse_math(m.group("M")), parse_math(m.group("N"))
+    if not (M.free_symbols | N.free_symbols) <= {x, y}:
+        return False
+    My, Nx = sp.diff(M, y), sp.diff(N, x)
+    res.interpretation(rf"{paren_tex(M)}\, dx + {paren_tex(N)}\, dy = 0", f"({txt(M)}) dx + ({txt(N)}) dy = 0")
+    rows = [item(latex=rf"\frac{{\partial M}}{{\partial y}} = {tex(My)},\quad \frac{{\partial N}}{{\partial x}} = {tex(Nx)}",
+                 text=f"∂M/∂y = {txt(My)}, ∂N/∂x = {txt(Nx)}")]
+    mu = None
+    if sp.simplify(My - Nx) != 0:
+        r1 = sp.simplify((My - Nx) / N)
+        r2 = sp.simplify((Nx - My) / M)
+        if not r1.has(y):
+            mu = sp.simplify(sp.exp(sp.integrate(r1, x)))
+        elif not r2.has(x):
+            mu = sp.simplify(sp.exp(sp.integrate(r2, y)))
+        if mu is None:
+            res.add(T("Résultat"), note(T("L'équation n'est pas exacte, et aucun facteur intégrant ne dépend de x seul ou de y seul.")), primary=True)
+            res.add(T("Critère"), rows)
+            return True
+        rows.append(note(T("Ces dérivées diffèrent : l'équation n'est pas exacte. Facteur intégrant :")))
+        rows.append(item(latex=rf"\mu = {tex(mu)}", text=f"μ = {txt(mu)}"))
+        M, N = sp.simplify(mu * M), sp.simplify(mu * N)
+        rows.append(item(latex=rf"{paren_tex(M)}\, dx + {paren_tex(N)}\, dy = 0", text=f"({txt(M)}) dx + ({txt(N)}) dy = 0"))
+    else:
+        rows.append(note(T("Elles sont égales : l'équation est exacte, M dx + N dy est la différentielle d'une fonction F.")))
+    F0 = sp.integrate(M, x)
+    h = sp.integrate(sp.simplify(N - sp.diff(F0, y)), y)
+    F = sp.simplify(F0 + h)
+    res.add(T("Solution générale"), item(latex=rf"{tex(F)} = C", text=f"{txt(F)} = C", caption=T("forme implicite")), primary=True)
+    rows += [item(latex=rf"F = \int {paren_tex(M)}\, dx = {tex(F0)} + h(y)", text=f"F = ∫ M dx = {txt(F0)} + h(y)"),
+             item(latex=rf"h'(y) = N - \frac{{\partial}}{{\partial y}}\left({tex(F0)}\right) = {tex(sp.simplify(N - sp.diff(F0, y)))}",
+                  text=f"h'(y) = {txt(sp.simplify(N - sp.diff(F0, y)))}")]
+    res.add(T("Méthode"), rows)
+    res.add(T("Classification"), note(T("Équation exacte") if mu is None else T("Équation rendue exacte par un facteur intégrant")))
+    return True
+
+
+def handle_ode_methods(q, res):
+    t = q.strip().rstrip(" ?").replace("’", "'")
+    # ---- exact equations M dx + N dy = 0
+    m = re.match(r"^(?:(?:r[eé]soudre|solve)\s+)?(?:l'\s*|the\s+)?(?:[eé]quation\s+(?:diff[eé]rentielle\s+)?exacte|exact\s+(?:differential\s+)?equation)\s*:?\s*(.+)$", t, re.I)
+    if m or re.match(r"^(?:(?:r[eé]soudre|solve)\s+)?.+?\bdx\s*\+\s*.+?\bdy\s*=\s*0$", t, re.I):
+        if _exact_equation((m.group(1) if m else re.sub(r"^(?:r[eé]soudre|solve)\s+", "", t, flags=re.I)).strip(), res):
+            return True
+    # ---- Wronskian
+    m = (re.match(r"^(?:le\s+)?wronskien\s+(?:de\s+|des\s+fonctions\s+)(.+)$", t, re.I)
+         or re.match(r"^(?:the\s+)?wronskian\s+(?:of\s+)?(?:the\s+functions\s+)?(.+)$", t, re.I))
+    if m:
+        fs = [parse_math(p_) for p_ in split_top(re.sub(r"\s+(?:et|and)\s+", ", ", m.group(1)), (",", ";"))]
+        if not 2 <= len(fs) <= 4:
+            raise ParseError(T("Donnez 2 à 4 fonctions, par ex. « wronskien de e^x et e^(2x) »."))
+        free = set().union(*(f.free_symbols for f in fs))
+        x = free.pop() if len(free) == 1 else Symbol("x")
+        W = sp.Matrix([[sp.diff(f, x, k) for f in fs] for k in range(len(fs))])
+        w = sp.simplify(W.det())
+        res.interpretation(rf"W({', '.join(tex(f) for f in fs)})", f"W({', '.join(txt(f) for f in fs)})")
+        res.add(T("Wronskien"), item(latex=r"W = \begin{vmatrix} " + r" \\ ".join(" & ".join(tex(c) for c in W.row(k)) for k in range(W.rows))
+                                           + rf" \end{{vmatrix}} = {tex(w)}",
+                                     text=f"W = {txt(w)}"), primary=True)
+        res.add(T("Conséquence"), note(T("W n'est pas identiquement nul : les fonctions sont linéairement indépendantes.") if w != 0 else
+                                       T("W est identiquement nul (cela ne suffit pas à conclure que les fonctions sont liées, sauf si ce sont "
+                                         "des solutions d'une même équation linéaire).")))
+        return True
+    # ---- power series solutions
+    m = (re.match(r"^(?:la\s+|une\s+)?solution\s+(?:en\s+s[eé]rie\s+enti[eè]re|d[eé]veloppable\s+en\s+s[eé]rie\s+enti[eè]re)\s+(?:de\s+|pour\s+)(.+)$", t, re.I)
+         or re.match(r"^(?:r[eé]soudre\s+)?(.+?)\s+(?:en|par\s+les)\s+s[eé]ries?\s+enti[eè]res?$", t, re.I)
+         or re.match(r"^(?:the\s+|a\s+)?power\s+series\s+solution\s+(?:of|for|to)\s+(.+)$", t, re.I)
+         or re.match(r"^solve\s+(.+?)\s+(?:using|with|by)\s+(?:a\s+)?power\s+series$", t, re.I))
+    if m:
+        got = _ode_terms(m.group(1))
+        if not got:
+            return False
+        e, Y, x, ics = got
+        order = sp.ode_order(e, Y(x))
+        hint = {1: "1st_power_series", 2: "2nd_power_series_ordinary"}.get(order)
+        if hint is None:
+            raise ParseError(T("Les séries entières sont proposées pour les équations d'ordre 1 ou 2."))
+        try:
+            with time_limit(8):
+                sol = sp.dsolve(e, Y(x), hint=hint, n=8, ics={Y(0) if k == 0 else Derivative(Y(x), (x, k)).subs(x, 0): v for k, v in ics.items()} or None)
+        except (ValueError, NotImplementedError, TypeError, Timeout):
+            raise ParseError(T("Pas de solution en série entière trouvée en 0."))
+        consts = sorted((c for c in sol.rhs.free_symbols if re.fullmatch(r"C\d+", c.name)), key=lambda c: c.name)
+        rhs = sp.collect(sp.expand(sol.rhs.removeO()), consts)
+        up = lambda v: sp.latex(v, order="rev-lex")       # increasing powers of x  # noqa: E731
+        lat = " + ".join((rf"{c}\left({up(rhs.coeff(c))}\right)" for c in consts if rhs.coeff(c) != 0)) or up(rhs)
+        tx = " + ".join(f"{c}·({sp.sstr(rhs.coeff(c), order='rev-lex')})".replace("**", "^") for c in consts if rhs.coeff(c) != 0) or txt(rhs)
+        res.interpretation(rf"y = \sum a_n {tex(x)}^n", f"y = Σ a_n {x}^n")
+        res.add(T("Solution en série entière"), item(latex=rf"y = {lat} + O({tex(x)}^{{8}})", text=f"y = {tx} + O({x}^8)"), primary=True)
+        res.add(T("Méthode"), [note(T("On cherche y = Σ aₙ xⁿ, on remplace dans l'équation et on identifie les coefficients de chaque puissance de x : "
+                                      "on obtient une relation de récurrence entre les aₙ."))])
+        return True
+    # ---- a method named before or after the equation: strip it and solve, then add the method's own pod
+    body = _METHOD_PREFIX.sub("", t, count=1)
+    body = _METHOD_SUFFIX.sub("", body)
+    if body == t:
+        m = re.match(r"^(?:the\s+)?laplace\s+transform\s+(?:solution|method)\s+(?:of|for|to)?\s*(.+)$", t, re.I)
+        if not m:
+            return False
+        body = m.group(1)
+    if not _ODE_TRIGGER.search(body):
+        return False
+    if not handle_ode(body, res):
+        return False
+    if _LAPLACE.search(t):
+        try:
+            rows = _laplace_items(body)
+        except (Timeout, ValueError, TypeError, NotImplementedError, ParseError):
+            rows = None
+        res.add(T("Transformée de Laplace"), rows or note(T("La méthode de Laplace demande une équation linéaire à coefficients constants, "
+                                                              "avec toutes les conditions initiales en 0.")))
+    elif re.search(r"facteur\s+int[eé]grant|integrating\s+factor", t, re.I):
+        got = _ode_terms(body)
+        if got and sp.ode_order(got[0], got[1](got[2])) == 1:
+            e, Y, x, _ = got
+            a1 = sp.expand(e).coeff(Derivative(Y(x), x))
+            p_ = sp.simplify(sp.expand(e - a1 * Derivative(Y(x), x)).coeff(Y(x)) / a1) if a1 != 0 else None
+            if p_ is not None and not p_.has(Y(x)):
+                mu = sp.simplify(sp.exp(sp.integrate(p_, x)))
+                res.add(T("Facteur intégrant"), [item(latex=rf"\mu({tex(x)}) = e^{{\int {paren_tex(p_)}\, d{tex(x)}}} = {tex(mu)}", text=f"μ = {txt(mu)}"),
+                                                  note(T("En multipliant par μ, le membre de gauche devient (μ y)'."))])
     return True
 
 

@@ -54,13 +54,14 @@ def handle_number_phrases(q, res):
         res.pod(T("Résultat"), lambda: item(sp.prime(k)), primary=True)
         return True
     m = re.match(r"^(gcd|pgcd|lcm|ppcm|greatest\s+common\s+divisor|plus\s+grand\s+commun\s+diviseur|"
-                 r"least\s+common\s+multiple|plus\s+petit\s+commun\s+multiple)\s*(?:of|de|des|du|entre)?\s*(.+?\s+(?:and|et)\s+.+)$",
+                 r"least\s+common\s+multiple|plus\s+petit\s+commun\s+multiple)\s*(?:of|de|des|du|entre)?\s*"
+                 r"(.+?\s+(?:and|et)\s+.+|-?\d+(?:\s*[,;]\s*-?\d+|\s+-?\d+)+)$",
                  q, re.I)
     if m:
         name = m.group(1).lower()
         fn = sp.gcd if name.startswith(("gcd", "pgcd", "greatest", "plus grand")) else sp.lcm
         label = pick("pgcd", "gcd") if fn is sp.gcd else pick("ppcm", "lcm")
-        args = [parse_math(p) for p in re.split(r"\s*,\s*|\s+(?:and|et)\s+", m.group(2).strip()) if p.strip()]
+        args = [parse_math(p) for p in _gcd_operands(m.group(2).strip())]
         if len(args) < 2:
             return False
         res.interpretation(rf"\operatorname{{{label}}}(" + ", ".join(tex(a) for a in args) + ")",
@@ -70,6 +71,18 @@ def handle_number_phrases(q, res):
             res.attach_steps(pod, lambda: st.gcd_steps(*args))
         return True
     return False
+
+
+def _gcd_operands(text):
+    """« 12, 18 », « 12,18 », « 12 ; 18 », « 12 18 », « 12 et 18 », « 1,000, 18 » -> the operands as strings.
+    A comma followed by a space or a semicolon separates them, and then « 1,000 » is a thousands separator;
+    with only bare commas, each one separates (« 12,18 »)."""
+    spaced = re.search(r",\s|;|\s(?:and|et)\s", text)
+    sep = r"\s*;\s*|\s+(?:and|et)\s+|" + (r"\s*,\s+" if spaced else r"\s*,\s*")
+    if not re.search(r"[a-z(]", text, re.I):
+        sep += r"|\s+"
+    parts = [p.strip() for p in re.split(sep, text) if p.strip()]
+    return [p.replace(",", "") if re.fullmatch(r"-?\d{1,3}(?:,\d{3})+", p) else p for p in parts]
 
 
 # ================================================================== modular arithmetic
@@ -131,6 +144,9 @@ def handle_modular(q, res):
                 pod = res.add(T("Résultat"), item(sp.Integer(pow(int(a), int(b), n))), primary=True)
                 if b == -1:
                     res.attach_steps(pod, lambda: st.modinv_steps(int(a), n))
+                method = _euler_reduction(int(a), int(b), n)
+                if method:
+                    res.add(T("Méthode"), method)
             return True
     a = parse_math(left)
     if not getattr(a, "is_Integer", False):
@@ -138,6 +154,27 @@ def handle_modular(q, res):
     res.interpretation(rf"{tex(parse_display(left))} \bmod {n}", f"{left} mod {n}")
     res.add(T("Résultat"), item(sp.Integer(int(a) % n)), primary=True)
     return True
+
+
+def _euler_reduction(a, b, n):
+    """2^100 mod 13: Fermat's little theorem (n prime) or Euler's theorem lowers the exponent; items, or None."""
+    if n < 2 or math.gcd(a, n) != 1 or b < 2:
+        return None
+    prime = sp.isprime(n)
+    e = n - 1 if prime else int(sp.totient(n))
+    if b < e or e < 2:
+        return None
+    k, r = divmod(b, e)
+    v = pow(a, r, n)
+    law = (T("Petit théorème de Fermat (%(n)s est premier et ne divise pas %(a)s) :", n=n, a=a) if prime else
+           T("Théorème d'Euler (pgcd(%(a)s, %(n)s) = 1 et φ(%(n)s) = %(e)s) :", a=a, n=n, e=e))
+    big = rf"{a}^{{{r}}} = {a ** r}" if r and a ** r != v and a ** r < 10**12 else ""
+    out = [note(law), item(latex=rf"{a}^{{{e}}} \equiv 1 \pmod{{{n}}}", text=f"{a}^{e} ≡ 1 (mod {n})"),
+           note(T("On divise l'exposant par %(e)s :", e=e)), item(latex=rf"{b} = {e} \times {k} + {r}", text=f"{b} = {e} × {k} + {r}"),
+           item(latex=rf"{a}^{{{b}}} = \left({a}^{{{e}}}\right)^{{{k}}} \times {a}^{{{r}}} \equiv {a}^{{{r}}}"
+                      + (rf" = {a ** r}" if big else "") + rf" \equiv {v} \pmod{{{n}}}",
+                text=f"{a}^{b} = ({a}^{e})^{k} × {a}^{r} ≡ {a}^{r}" + (f" = {a ** r}" if big else "") + f" ≡ {v} (mod {n})")]
+    return out
 
 
 def _horner(coeffs, v, n):
@@ -868,6 +905,131 @@ def handle_arithmetic_extras(q, res):
     return False
 
 
+# ================================================================== number theory: rephrasings, Carmichael, amicable numbers
+
+def _dispatch(q2, res, skip):
+    """Hand a rewritten query to the handlers (all but ``skip``)."""
+    for h in HANDLERS:
+        if h is not skip and h(q2, res):
+            return True
+    return False
+
+
+_HOW_MANY = {"deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "two": 2, "three": 3, "four": 4, "five": 5}
+
+
+def handle_number_theory_more(q, res):
+    low = q.lower().replace("’", "'").strip().rstrip(" ?")
+    # « décomposition de 2024 en facteurs premiers », « développement en fraction continue de 415/93 »
+    m = (re.match(r"^(?:la\s+)?d[eé]composition\s+(?:de\s+|du\s+nombre\s+)(.+?)\s+en\s+(?:produit\s+de\s+)?facteurs\s+premiers$", low)
+         or re.match(r"^(?:d[eé]composer|factoriser)\s+(.+?)\s+en\s+(?:produit\s+de\s+)?facteurs\s+premiers$", low)
+         or re.match(r"^(?:write\s+|express\s+)?(.+?)\s+as\s+a\s+product\s+of\s+primes$", low))
+    if m and re.fullmatch(r"[\d\s^*+()-]+", m.group(1)):
+        return _dispatch(pick(f"décomposition en facteurs premiers de {m.group(1)}", f"prime factorization of {m.group(1)}"),
+                         res, handle_number_theory_more)
+    m = re.match(r"^(?:le\s+)?d[eé]veloppement\s+en\s+fraction\s+continue\s+(?:de\s+|d'\s*)(.+)$", q.strip(), re.I)
+    if m:
+        return _dispatch(f"fraction continue de {m.group(1)}", res, handle_number_theory_more)
+    # « petit théorème de Fermat pour 2^100 mod 13 », « Fermat's little theorem 2^100 mod 13 »
+    m = (re.match(r"^(?:(?:avec|par)\s+)?(?:le\s+)?(?:petit\s+)?th[eé]or[eè]me\s+(?:de\s+fermat|d'euler)\s*(?:pour|appliqu[eé]\s+[aà]|:)?\s*(.+)$", low)
+         or re.match(r"^(?:(?:using|with|by)\s+)?(?:fermat'?s\s+little|euler'?s)\s+theorem\s*(?:for|on|to|:)?\s*(.+)$", low))
+    if m and re.search(r"\bmod", m.group(1)):
+        return _dispatch(m.group(1), res, handle_number_theory_more)
+    # last k digits of a^b
+    m = (re.match(r"^(?:les\s+)?(\d+|deux|trois|quatre|cinq|six)\s+derniers\s+chiffres\s+(?:de\s+|d'\s*)(.+)$", low)
+         or re.match(r"^(?:the\s+)?last\s+(\d+|two|three|four|five|six)\s+digits\s+of\s+(.+)$", low))
+    if m:
+        k = _HOW_MANY.get(m.group(1)) or int(m.group(1))
+        raw = parse_display(m.group(2))
+        if not 1 <= k <= 50:
+            raise ParseError(T("Nombre de chiffres trop grand."))
+        if raw.is_Pow and raw.base.is_Integer and raw.exp.is_Integer and raw.exp > 0:
+            a, b = int(raw.base), int(raw.exp)
+            v = pow(a, b, 10 ** k)
+        else:
+            e = parse_math(m.group(2))
+            if not getattr(e, "is_Integer", False):
+                raise ParseError(T("Un nombre entier est attendu."))
+            a = b = None
+            v = abs(int(e)) % 10 ** k
+        digits = str(v).zfill(k)
+        res.interpretation(rf"{tex(raw)} \bmod 10^{{{k}}}", f"{m.group(2)} mod 10^{k}")
+        res.add(T("Résultat"), item(latex=digits, text=digits,
+                                    caption=T("%(k)s derniers chiffres", k=k)), primary=True)
+        res.add(T("Calcul"), item(latex=rf"{tex(raw)} \equiv {v} \pmod{{{10 ** k}}}", text=f"{m.group(2)} ≡ {v} (mod {10 ** k})"))
+        if a is not None:
+            method = _euler_reduction(a, b, 10 ** k)
+            if method:
+                res.add(T("Méthode"), method)
+        return True
+    # Carmichael numbers (Korselt's criterion)
+    m = (re.match(r"^(\d+)\s+est[- ]il\s+un\s+nombre\s+de\s+carmichael$", low)
+         or re.match(r"^(?:est[- ]ce\s+que\s+)?(\d+)\s+est\s+un\s+nombre\s+de\s+carmichael$", low)
+         or re.match(r"^is\s+(\d+)\s+a\s+carmichael\s+number$", low))
+    if m:
+        n = _bounded_int(m.group(1), 1, 10**15)
+        res.interpretation(T(r"%(n)s\ \text{nombre de Carmichael ?}", n=n), T("%(n)s nombre de Carmichael ?", n=n))
+        fac = sp.factorint(n)
+        ok = n > 2 and not sp.isprime(n) and n % 2 and all(k == 1 for k in fac.values()) and all((n - 1) % (p_ - 1) == 0 for p_ in fac)
+        res.add(T("Résultat"), note(T("Oui : %(n)s est un nombre de Carmichael.", n=n) if ok else
+                                    T("Non : %(n)s n'est pas un nombre de Carmichael.", n=n)), primary=True)
+        res.add(T("Critère de Korselt"), note(T("n est un nombre de Carmichael si et seulement s'il est composé, sans facteur carré, "
+                                                "et si p − 1 divise n − 1 pour chaque facteur premier p.")))
+        rows = [item(latex=rf"{n} = {sp.latex(sp.factorint(n, visual=True))}", text=f"{n} = " + " × ".join(
+            f"{p_}^{k}" if k > 1 else str(p_) for p_, k in fac.items()))] if n > 1 else []
+        if sp.isprime(n):
+            rows.append(note(T("%(n)s est premier.", n=n)))
+        elif any(k > 1 for k in fac.values()):
+            rows.append(note(T("%(n)s a un facteur carré.", n=n)))
+        else:
+            for p_ in fac:
+                d, r = divmod(n - 1, p_ - 1)
+                rows.append(item(latex=rf"{n - 1} = {p_ - 1} \times {d}" if r == 0 else rf"{p_ - 1} \nmid {n - 1}",
+                                 text=f"{n - 1} = {p_ - 1} × {d}" if r == 0 else f"{p_ - 1} ∤ {n - 1}"))
+        res.add(T("Vérification"), rows)
+        if ok:
+            res.add(T("Conséquence"), note(T("Pour tout a premier avec %(n)s, a^%(m)s ≡ 1 (mod %(n)s) : %(n)s passe le test de Fermat "
+                                             "sans être premier.", n=n, m=n - 1)))
+        return True
+    m = (re.match(r"^(?:les\s+)?nombres\s+de\s+carmichael\s+(?:inf[eé]rieurs\s+[aà]|jusqu'[aà]|plus\s+petits\s+que)\s+(\d+)$", low)
+         or re.match(r"^(?:the\s+)?carmichael\s+numbers\s+(?:below|under|less\s+than|up\s+to)\s+(\d+)$", low))
+    if m:
+        n = _bounded_int(m.group(1), 1, 10**6)
+        found = [k for k in range(3, n + 1, 2) if not sp.isprime(k) and _korselt(k)]
+        res.interpretation(T(r"\text{nombres de Carmichael} \leq %(n)s", n=n), T("nombres de Carmichael ≤ %(n)s", n=n))
+        res.add(T("Résultat"), item(latex=", ".join(map(str, found)) or r"\emptyset", text=", ".join(map(str, found)) or "∅"), primary=True)
+        return True
+    # amicable numbers
+    m = (re.match(r"^(\d+)\s+et\s+(\d+)\s+sont[- ]ils\s+(?:des\s+nombres\s+)?amicaux$", low)
+         or re.match(r"^(?:les\s+)?nombres\s+amicaux\s+(\d+)\s+et\s+(\d+)$", low)
+         or re.match(r"^are\s+(\d+)\s+and\s+(\d+)\s+(?:an\s+)?amicable(?:\s+(?:pair|numbers))?$", low)
+         or re.match(r"^(?:the\s+)?amicable\s+(?:pair|numbers)\s+(\d+)\s+and\s+(\d+)$", low))
+    if m:
+        a, b = _bounded_int(m.group(1), 1, 10**12), _bounded_int(m.group(2), 1, 10**12)
+        sa, sb = int(sp.divisor_sigma(a)) - a, int(sp.divisor_sigma(b)) - b
+        ok = sa == b and sb == a and a != b
+        res.interpretation(T(r"%(a)s,\ %(b)s\ \text{amicaux ?}", a=a, b=b), T("%(a)s et %(b)s amicaux ?", a=a, b=b))
+        res.add(T("Résultat"), note(T("Oui : %(a)s et %(b)s sont amicaux.", a=a, b=b) if ok else
+                                    T("Non : %(a)s et %(b)s ne sont pas amicaux.", a=a, b=b)), primary=True)
+        res.add(T("Définition"), note(T("Deux nombres sont amicaux si chacun est la somme des diviseurs stricts de l'autre.")))
+        res.add(T("Sommes des diviseurs stricts"), [_proper_sum_item(a, sa), _proper_sum_item(b, sb)])
+        return True
+    return False
+
+
+def _korselt(n):
+    fac = sp.factorint(n)
+    return len(fac) > 1 and all(k == 1 for k in fac.values()) and all((n - 1) % (p_ - 1) == 0 for p_ in fac)
+
+
+def _proper_sum_item(n, total):
+    divs = sp.divisors(n)[:-1]
+    if len(divs) <= 14:
+        return item(latex=" + ".join(map(str, divs)) + rf" = {total}", text=" + ".join(map(str, divs)) + f" = {total}",
+                    caption=T("diviseurs stricts de %(n)s", n=n))
+    return item(latex=rf"\sigma({n}) - {n} = {total}", text=f"σ({n}) − {n} = {total}")
+
+
 # ================================================================== more number theory
 
 _NTH = r"(\d+)\s*(?:e|[eè]me|er|[eè]re|th|st|nd|rd|-th)"
@@ -1081,9 +1243,21 @@ def handle_number_theory_extras(q, res):
         return True
     # Catalan, Bell, derangements, Stirling
     m = (re.match(rf"^(?:le\s+)?{_NTH}\s+nombre\s+de\s+catalan$", low)
-         or re.match(r"^(?:le\s+)?nombre\s+de\s+catalan\s+(?:c\s*\(?\s*)?(\d+)\s*\)?$", low)
+         or re.match(r"^(?:le\s+)?nombre\s+de\s+catalan\s+(?:c\s*_?\s*\{?\(?\s*)?(\d+)\s*[)}]?$", low)
          or re.match(rf"^(?:the\s+)?{_NTH}\s+catalan\s+number$", low)
-         or re.match(r"^(?:the\s+)?catalan\s+number\s+(?:c\s*\(?\s*)?(\d+)\s*\)?$", low))
+         or re.match(r"^(?:the\s+)?catalan\s+number\s+(?:c\s*_?\s*\{?\(?\s*)?(\d+)\s*[)}]?$", low))
+    ml = (re.match(r"^(?:les\s+)?(?:(\d+)\s+premiers\s+)?nombres\s+de\s+catalan(?:\s+(?:jusqu'[aà]|de\s+0\s+[aà])\s+(?:c\s*_?\s*)?(\d+))?$", low)
+          or re.match(r"^(?:the\s+)?(?:first\s+(\d+)\s+)?catalan\s+numbers(?:\s+(?:up\s+to|to|through)\s+(?:c\s*_?\s*)?(\d+))?$", low))
+    if ml and not m:
+        last = int(ml.group(2)) if ml.group(2) else (int(ml.group(1)) - 1 if ml.group(1) else 10)
+        if not 0 <= last <= 500:
+            raise ParseError(T("Nombre trop grand."))
+        vals = [sp.catalan(k) for k in range(last + 1)]
+        res.interpretation(rf"C_0, \ldots, C_{{{last}}}", f"C_0, …, C_{last}")
+        res.add(T("Nombres de Catalan"), item(latex=", ".join(map(str, vals)), text=", ".join(map(str, vals)), caption=f"C_0, …, C_{last}"), primary=True)
+        res.add(T("Formule"), item(latex=r"C_n = \frac{1}{n + 1}\binom{2n}{n},\quad C_{n+1} = \sum_{k=0}^{n} C_k\, C_{n-k}",
+                                   text="C_n = C(2n, n)/(n + 1), C_(n+1) = Σ C_k C_(n−k)"))
+        return True
     if m:
         n = _bounded_int(m.group(1), 0, 5000)
         v = sp.catalan(n)
@@ -1127,9 +1301,9 @@ def handle_number_theory_extras(q, res):
             res.add(T("Probabilité qu'une permutation n'ait aucun point fixe"),
                     eq_item(Symbol("p"), sp.Rational(int(v), int(sp.factorial(n)))))
         return True
-    m = (re.match(r"^(?:le\s+)?nombre\s+de\s+stirling\s+(?:de\s+(premi[eè]re|seconde|deuxi[eè]me)\s+(?:esp[eè]ce|sorte)\s+)?"
+    m = (re.match(r"^(?:les?\s+)?nombres?\s+de\s+stirling\s+(?:de\s+(premi[eè]re|seconde|deuxi[eè]me)\s+(?:esp[eè]ce|sorte)\s+)?"
                   r"(?:s\s*)?\(\s*(\d+)\s*[,;]\s*(\d+)\s*\)(?:\s+de\s+(premi[eè]re|seconde|deuxi[eè]me)\s+(?:esp[eè]ce|sorte))?$", low)
-         or re.match(r"^(?:the\s+)?stirling\s+number\s+(?:of\s+the\s+(first|second)\s+kind\s+)?(?:s\s*)?\(\s*(\d+)\s*[,;]\s*(\d+)\s*\)"
+         or re.match(r"^(?:the\s+)?stirling\s+numbers?\s+(?:of\s+the\s+(first|second)\s+kind\s+)?(?:s\s*)?\(\s*(\d+)\s*[,;]\s*(\d+)\s*\)"
                      r"(?:\s+of\s+the\s+(first|second)\s+kind)?$", low))
     if m:
         kind = (m.group(1) or m.group(4) or "second")

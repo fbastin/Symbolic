@@ -1869,5 +1869,81 @@ class NarrowLayoutTests(unittest.TestCase):
         self.assertTrue(any((s.get("latex") or "").startswith(r"d = 2R\arcsin\sqrt{h},\quad h =") for s in steps))
 
 
+class CourseMethodsTests(unittest.TestCase):
+    """Number theory, linear algebra and vector calculus asked by name, ODE methods, p-values, generating functions,
+    shortest paths, more physics formulas, kitchen measures (probe of 191 queries, 59 failures fixed)."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_number_theory(self):
+        self.assertEqual(self.first("gcd of 12,18", "en")[1], "6")
+        self.assertEqual(self.first("gcd of 1,000, 18", "en")[1], "2")
+        self.assertEqual(self.first("ppcm 4 6 10")[1], "60")
+        self.assertEqual(self.first("deux derniers chiffres de 3^100")[1], "01")
+        self.assertIn("Oui", self.first("561 est-il un nombre de Carmichael")[1])
+        self.assertIn("No:", self.first("is 563 a Carmichael number", "en")[1])
+        self.assertIn("Yes", self.first("are 220 and 284 amicable", "en")[1])
+        method = answer_pods("petit théorème de Fermat pour 2^100 mod 13", "fr")["Méthode"]
+        self.assertIn("2^100 = (2^12)^8 × 2^4 ≡ 2^4 = 16 ≡ 3 (mod 13)", texts(method))
+        self.assertIn("2^3 × 11 × 23", self.first("décomposition de 2024 en facteurs premiers")[1])
+
+    def test_linear_algebra(self):
+        self.assertIn("Oui : la famille est liée", self.first("les vecteurs (1,2,3), (4,5,6), (7,8,9) sont-ils liés")[1])
+        self.assertIn("Oui : la famille est libre", self.first("les vecteurs (1,0), (0,1) sont-ils libres")[1])
+        self.assertIn("No: the vectors are linearly independent", self.first("are (1,0), (0,1) linearly dependent", "en")[1])
+        self.assertIn("= [[0, 0], [0, 0]]", self.first("vérifier Cayley-Hamilton pour [[1,2],[3,4]]")[1])
+        self.assertEqual(self.first("moindres carrés pour A = [[1,1],[1,2],[1,3]], b = (1,2,2)")[1], "x̂ = [[2/3, 1/2]]")
+        self.assertEqual(self.first("base du sous-espace engendré par (1,2,3), (2,4,6), (1,0,1)")[1], "(1, 2, 3) | (1, 0, 1)")
+        self.assertEqual(self.first("rang de (1,2,3), (2,4,6), (1,0,1)")[0], "Dimension")
+        self.assertEqual(self.first("noyau et image de [[1,2,3],[2,4,6]]")[1], "(-2, 1, 0) | (-3, 0, 1)")
+
+    def test_vector_calculus(self):
+        self.assertIn("Oui", self.first("le champ (2xy, x^2) dérive-t-il d'un potentiel")[1])
+        self.assertEqual(self.first("potential function of (2xy, x^2)", "en")[1], "φ = x^2*y + C")
+        self.assertIn("2*pi", self.first("théorème de Green pour P = -y, Q = x sur le disque unité")[1])
+        self.assertIn("4*pi", self.first("flux of (x, y, z) through the unit sphere", "en")[1])
+        self.assertIn("2*sqrt(2)*pi", self.first("longueur de la courbe (cos t, sin t, t) pour t de 0 à 2pi")[1])
+        self.assertIn("pi*(-1 + 5*sqrt(5))/6", self.first("surface area of z = x^2 + y^2 for x^2 + y^2 <= 1", "en")[1])
+
+    def test_ode_methods(self):
+        lap = answer_pods("résoudre y'' + y = 0 avec la transformée de Laplace, y(0) = 1, y'(0) = 0", "fr")["Transformée de Laplace"]
+        self.assertIn("Y(s) = s/(s^2 + 1)", texts(lap))
+        self.assertIn("y(x) = cos(x)", texts(lap))
+        self.assertEqual(self.first("exact equation (2x + y) dx + (x + 2y) dy = 0", "en")[1], "x^2 + x*y + y^2 = C")
+        self.assertEqual(self.first("wronskien de e^x et e^(2x)")[1], "W = exp(3*x)")
+        self.assertIn("C2·(1 - x^2/2 + x^4/24 - x^6/720)", self.first("power series solution of y'' + y = 0", "en")[1])
+        self.assertIn("y(x) = C1/x + C2*x", self.first("équation d'Euler x^2 y'' + x y' - y = 0")[1])
+        self.assertIn("μ = exp(2*x)", texts(answer_pods("integrating factor for y' + 2y = e^x", "en")["Integrating factor"]))
+
+    def test_statistics_and_discrete(self):
+        self.assertIn("p = P(|Z| ≥ 1.96) ≈ 0.0499958", self.first("p-valeur pour z = 1,96")[1])
+        self.assertIn("1/4", self.first("Chebyshev inequality k = 2", "en")[1])
+        self.assertIn("0.507297", self.first("probabilité que deux personnes aient le même anniversaire parmi 23")[1])
+        self.assertIn("1, 1, 2, 5, 14, 42", self.first("nombres de Catalan jusqu'à 10")[1])
+        self.assertEqual(self.first("fonction génératrice de la suite de Fibonacci")[1], "F(x) = x/(1 - x - x^2)")
+        self.assertEqual(self.first("série génératrice de 1, 3, 5, 7, 9")[1], "F(x) = (1 + x)/(1 - x)^2")
+        self.assertEqual(self.first("plus court chemin de A à D avec A-B 1, B-C 2, A-C 4, C-D 1")[1], "A → B → C → D | longueur = 1 + 2 + 1 = 4")
+        self.assertEqual(self.first("lattice paths in a 5 by 5 grid", "en")[1], "C(10, 5) = 252")
+        self.assertEqual(self.first("Stirling numbers of the second kind S(6, 3)", "en")[1], "90")
+
+    def test_physics_and_everyday(self):
+        self.assertEqual(self.first("constante de temps d'un circuit RC avec R = 1 kΩ et C = 1 µF")[1], "0.001 s")
+        self.assertIn("548.387", self.first("effet Doppler pour une source à 30 m/s et f = 500 Hz")[1])
+        self.assertIn("= 1/2", self.first("rendement d'un moteur de Carnot entre 300 K et 600 K")[1])
+        self.assertEqual(self.first("hauteur maximale d'un projectile lancé à 20 m/s sous 60°")[0], "Hauteur maximale")
+        self.assertIn("= 1/8", self.first("activité restante après 3 demi-vies")[1])
+        self.assertEqual(self.first("heat to raise 2 kg of water by 30 °C", "en")[1], "251160 J")
+        self.assertEqual(self.first("spring constant if 5 N stretches 2 cm", "en")[1], "250 N/m")
+        self.assertEqual(self.first("centripetal force on 1 kg at 2 m/s on a 0.5 m circle", "en")[1], "8 N")
+        self.assertEqual(self.first("inradius of a 3-4-5 triangle", "en")[1], "r = 1")
+        self.assertEqual(self.first("space diagonal of a 2 by 3 by 6 box", "en")[1], "D = 7")
+        self.assertIn("30 mpg", self.first("miles per gallon 300 miles 10 gallons", "en")[1])
+        self.assertEqual(self.first("combien de grammes dans une tasse de farine")[1], "≈ 132 g")
+
+
 if __name__ == "__main__":
     unittest.main()

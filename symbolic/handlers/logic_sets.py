@@ -9,7 +9,7 @@ from sympy import S, Symbol, oo
 
 from ..i18n import T, pick
 from ..parsing import ParseError, parse_math, split_top
-from .common import item, _lead_cmd, note, _SET_NAMES, _set_text, tex, txt
+from .common import colon, item, _lead_cmd, note, _SET_NAMES, _set_text, tex, txt
 from .generic import _interval_relational
 
 
@@ -144,7 +144,7 @@ def _logic_item(e):
 
 
 _LOGIC_CMDS = [
-    ("table", r"table\s+de\s+v[eé]rit[eé]|truth\s+table"),
+    ("table", r"table\s+de\s+v[eé]rit[eé](?:\s+pour)?|truth\s+table(?:\s+for)?"),
     ("cnf", r"forme\s+normale\s+conjonctive|fnc|cnf|conjunctive\s+normal\s+form"),
     ("dnf", r"forme\s+normale\s+disjonctive|fnd|dnf|disjunctive\s+normal\s+form"),
     ("taut", r"(?:est[- ]ce\s+(?:que\s+)?|is\s+)?(?:une\s+|a\s+)?tautologie|tautology|valide|valid"),
@@ -405,4 +405,78 @@ def _set_result(value, shown, text, res):
         if rel:
             rel.pop("caption", None)
             res.add(T("Forme relationnelle"), rel)
+    return True
+
+
+# ================================================================== graphs: shortest paths (Dijkstra)
+
+_EDGE = re.compile(r"([A-Za-z0-9]+)\s*(->|→|<->|↔|-|–|—)\s*([A-Za-z0-9]+)\s*(?::|=|\(|,)?\s*(\d+(?:\.\d+)?)\s*\)?")
+
+
+def handle_shortest_path(q, res):
+    t = q.strip().rstrip(" ?.")
+    m = (re.match(r"^(?:le\s+)?(?:plus\s+court\s+chemin|chemin\s+le\s+plus\s+court|algorithme\s+de\s+dijkstra)\s+(?:de|entre|depuis)\s+([A-Za-z0-9]+)\s+(?:à|a|et|vers|jusqu'à)\s+"
+                  r"([A-Za-z0-9]+)\s*(?:dans\s+le\s+graphe\s*)?(?:avec|:|,|sachant\s+que|o[uù])?\s*(.+)$", t, re.I)
+         or re.match(r"^(?:the\s+)?(?:shortest\s+path|dijkstra(?:'s\s+algorithm)?)\s+(?:from|between)\s+([A-Za-z0-9]+)\s+(?:to|and)\s+([A-Za-z0-9]+)\s*"
+                     r"(?:in\s+the\s+graph\s*)?(?:with|:|,|where|given)?\s*(.+)$", t, re.I))
+    if not m:
+        return False
+    src, dst, body = m.group(1), m.group(2), m.group(3)
+    edges = _EDGE.findall(body)
+    if not edges or len(_EDGE.sub("", body).strip(" ,;et and")) > 0 and re.search(r"[A-Za-z0-9]", _EDGE.sub("", body).replace(" et ", " ").replace(" and ", " ")):
+        raise ParseError(T("Donnez les arêtes et leurs poids, par ex. « A-B 1, B-C 2, A-C 4 » (A->B pour une arête orientée)."))
+    adj, directed = {}, False
+    for a, arrow, b, w in edges:
+        w = sp.nsimplify(w)
+        if w < 0:
+            raise ParseError(T("L'algorithme de Dijkstra demande des poids positifs."))
+        adj.setdefault(a, {})[b] = min(w, adj.get(a, {}).get(b, w))
+        adj.setdefault(b, {})
+        if arrow in ("->", "→"):
+            directed = True
+        else:
+            adj[b][a] = min(w, adj[b].get(a, w))
+    if src not in adj or dst not in adj:
+        raise ParseError(T("Le départ et l'arrivée doivent être des sommets du graphe."))
+    nodes = sorted(adj)
+    if len(nodes) > 12:
+        raise ParseError(T("Trop de sommets (12 au plus)."))
+    dist, prev, done, rows = {v: oo for v in nodes}, {}, [], []
+    dist[src] = S.Zero
+    while len(done) < len(nodes):
+        u = min((v for v in nodes if v not in done), key=lambda v: (dist[v], v))
+        if dist[u] == oo:
+            break
+        done.append(u)
+        for v, w in adj[u].items():
+            if v not in done and dist[u] + w < dist[v]:
+                dist[v], prev[v] = dist[u] + w, u
+        rows.append((u, dict(dist), list(done)))
+        if u == dst:
+            break
+    res.interpretation(T(r"\text{plus court chemin de } %(a)s \text{ à } %(b)s", a=src, b=dst), T("plus court chemin de %(a)s à %(b)s", a=src, b=dst))
+    if dist[dst] == oo:
+        res.add(T("Résultat"), note(T("%(b)s n'est pas accessible depuis %(a)s.", a=src, b=dst)), primary=True)
+        return True
+    path = [dst]
+    while path[-1] != src:
+        path.append(prev[path[-1]])
+    path.reverse()
+    res.add(T("Plus court chemin"), [item(latex=r" \to ".join(path), text=" → ".join(path)),
+                                    item(latex=rf"\text{{{T('longueur')}}} = " + " + ".join(tex(adj[a][b]) for a, b in zip(path, path[1:])) + f" = {tex(dist[dst])}",
+                                         text=f"{T('longueur')} = " + " + ".join(txt(adj[a][b]) for a, b in zip(path, path[1:])) + f" = {txt(dist[dst])}")],
+            primary=True)
+
+    def cell(d, v, fixed):
+        s_ = r"\infty" if d[v] == oo else tex(d[v])
+        return rf"\mathbf{{{s_}}}" if v == fixed else s_
+    head = r"\text{" + T("étape") + "} & " + " & ".join(nodes)
+    body_ = r" \\ ".join(f"{k + 1}\\ ({u}) & " + " & ".join(cell(d, v, u) if v not in fx[:-1] else "" for v in nodes)
+                         for k, (u, d, fx) in enumerate(rows))
+    res.add(T("Algorithme de Dijkstra"), [note(T("À chaque étape, on fixe le sommet non encore traité le plus proche (en gras) et on met à jour "
+                                                 "les distances de ses voisins.")),
+                                          item(latex=r"\begin{array}{l|" + "c" * len(nodes) + "}" + head + r" \\ \hline " + body_ + r"\end{array}",
+                                               text=pick(" ; ", "; ").join(f"{u}{colon()}" + ", ".join(f"{v}={'∞' if d[v] == oo else txt(d[v])}" for v in nodes) for u, d, _ in rows))])
+    res.add(T("Graphe"), note((T("Graphe orienté") if directed else T("Graphe non orienté")) + colon() +
+                              ", ".join(f"{a}{'→' if directed else '–'}{b} ({txt(w)})" for a in nodes for b, w in adj[a].items() if directed or a < b)))
     return True

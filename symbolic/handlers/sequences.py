@@ -678,3 +678,126 @@ def _sequence_from_terms(q, low, res):
     if all(v.is_real for v in allv):
         res.add(T("Tracé"), {"plot": _dots(list(range(len(allv))), allv, pick("u", "a") + "_n", T("Termes de la suite"))})
     return True
+
+
+# ================================================================== generating functions
+
+def _up_tex(e):
+    return sp.latex(e, order="rev-lex")
+
+
+def _up_txt(e):
+    return sp.sstr(e, order="rev-lex").replace("**", "^")
+
+
+def _gf_item(F, x):
+    """F(x) with its polynomials in increasing powers: x/(1 − x − x²)."""
+    num, den = sp.fraction(F)
+    factors = []
+    for f in sp.Mul.make_args(den):
+        base, e = (f.base, f.exp) if f.is_Pow else (f, 1)
+        if base.is_Add and base.subs(x, 0).is_negative and getattr(e, "is_Integer", False):
+            base = sp.expand(-base)
+            if e % 2:
+                num = -num
+            f = sp.Pow(base, e, evaluate=False) if e != 1 else base
+        factors.append(f)
+    den = sp.Mul(*factors, evaluate=False) if len(factors) > 1 else factors[0]
+    num = sp.factor(num)
+    if den == 1:
+        return item(latex=rf"F(x) = {_up_tex(num)}", text=f"F(x) = {_up_txt(num)}")
+    dt = _up_txt(den)
+    return item(latex=rf"F(x) = \frac{{{_up_tex(num)}}}{{{_up_tex(den)}}}",
+                text=f"F(x) = {'(' + _up_txt(num) + ')' if num.is_Add else _up_txt(num)}/{dt if den.is_Pow or den.is_Symbol else '(' + dt + ')'}")
+
+
+def _tidy_fraction(F, x):
+    """-1/(2x − 1) -> 1/(1 − 2x): a denominator with a positive constant term."""
+    num, den = sp.fraction(sp.cancel(sp.together(F)))
+    if den.subs(x, 0).is_negative:
+        num, den = sp.expand(-num), sp.expand(-den)
+    num, den = sp.factor(num), sp.factor(den)
+    if den.subs(x, 0).is_negative:          # factor() may flip it back: keep the expanded form
+        den = sp.expand(-den) if sp.expand(-den).subs(x, 0).is_positive else den
+        num = -num if sp.expand(-den).subs(x, 0).is_negative else num
+    return num / den if den != 1 else num
+
+
+def _rec2_generating(u0, u1, a, b, x):
+    """u_{n+2} = a u_{n+1} + b u_n: F(x) = (u0 + (u1 − a u0) x) / (1 − a x − b x²), with the derivation."""
+    F = _tidy_fraction((u0 + (u1 - a * u0) * x) / (1 - a * x - b * x ** 2), x)
+    rows = [note(T("On multiplie la relation par x^(n+2) et on somme pour n ≥ 0 :")),
+            item(latex=rf"F(x) - {tex(u0)} - {tex(u1)}x = {tex(a)}x\,\bigl(F(x) - {tex(u0)}\bigr) + {tex(b)}x^2 F(x)".replace("+ -", "- "),
+                 text=f"F(x) − {u0} − {u1}x = {a}x (F(x) − {u0}) + {b}x² F(x)"),
+            note(T("On isole F(x) :")),
+            _gf_item(F, x)]
+    return F, rows
+
+
+def handle_generating_function(q, res):
+    low = q.lower().replace("’", "'").strip().rstrip(" ?")
+    m = (re.match(r"^(?:la\s+)?(?:fonction|s[eé]rie)\s+g[eé]n[eé]ratrice\s+(?:ordinaire\s+)?(?:de\s+la\s+suite\s+|de\s+|des\s+|du\s+)(.+)$", low)
+         or re.match(r"^(?:the\s+)?(?:ordinary\s+)?generating\s+function\s+(?:of|for)\s+(?:the\s+sequence\s+)?(.+)$", low))
+    if not m:
+        return False
+    body = m.group(1).strip()
+    x = Symbol("x")
+    n = Symbol("n", integer=True, nonnegative=True)
+    if re.fullmatch(r"(?:la\s+suite\s+de\s+|the\s+|de\s+)?fibonacci(?:\s+(?:numbers|sequence))?|(?:(?:des\s+)?nombres\s+de\s+)?fibonacci", body):
+        res.interpretation(r"F(x) = \sum_{n \geq 0} F_n x^n,\quad F_0 = 0,\ F_1 = 1,\ F_{n+2} = F_{n+1} + F_n",
+                           "F(x) = Σ F_n x^n (Fibonacci)")
+        F, rows = _rec2_generating(S.Zero, S.One, 1, 1, x)
+        res.add(T("Fonction génératrice"), _gf_item(F, x), primary=True)
+        res.add(T("Calcul"), rows)
+        dev = sp.series(F, x, 0, 9).removeO()
+        res.add(T("Développement"), item(latex=_up_tex(dev) + r" + \ldots", text=_up_txt(dev) + " + …"))
+        res.add(T("Rayon de convergence"), item(latex=r"R = \frac{\sqrt{5} - 1}{2} = \frac{1}{\varphi}", text="R = (√5 − 1)/2 = 1/φ",
+                                                caption=T("plus petite racine en module de 1 − x − x²")))
+        return True
+    if re.fullmatch(r"(?:-?\d+\s*,\s*){2,}-?\d+(?:\s*,\s*(?:\.\.\.|…))?", body):
+        vals = [sp.Integer(v) for v in re.findall(r"-?\d+", body)]
+        g = _guess_sequence(vals)
+        if not g:
+            raise ParseError(T("Je ne reconnais pas la règle de cette suite."))
+        res.interpretation(r"\sum_{n \geq 0} u_n x^n,\quad (u_n) = " + ", ".join(map(str, vals)) + r", \ldots", "Σ u_n x^n")
+        if g["kind"] == "rec2":
+            a, b = g["ab"]
+            F, rows = _rec2_generating(vals[0], vals[1], a, b, x)
+            res.add(T("Fonction génératrice"), _gf_item(F, x), primary=True)
+            res.add(T("Calcul"), [note(g["why"])] + rows)
+            return True
+        if g.get("u") is None:
+            raise ParseError(T("Je ne reconnais pas la règle de cette suite."))
+        body = f"u_n = {sp.sstr(g['u'])}"
+    mm = re.match(r"^(?:[a-z]\s*_?\s*\{?n\}?|[a-z]\s*\(\s*n\s*\))\s*=\s*(.+)$", body)
+    expr_txt = mm.group(1) if mm else body
+    try:
+        u = parse_math(expr_txt).subs(Symbol("n"), n)
+    except ParseError:
+        return False
+    if not u.free_symbols <= {n}:
+        return False
+    cond = None
+    if u.is_polynomial(n):                   # Σ n^k x^n = (x d/dx)^k 1/(1 − x)
+        poly, s_ = sp.Poly(u, n), S.Zero
+        for (k,), c in poly.terms():
+            g_ = 1 / (1 - x)
+            for _ in range(k):
+                g_ = x * sp.diff(g_, x)
+            s_ += c * g_
+        cond = sp.Abs(x) < 1
+    else:
+        with time_limit(6):
+            s_ = sp.summation(u * x ** n, (n, 0, oo))
+        if isinstance(s_, sp.Piecewise):
+            s_, cond = s_.args[0]
+    if s_.has(sp.Sum):
+        raise ParseError(T("Pas de forme close trouvée pour cette somme."))
+    F = _tidy_fraction(sp.factor(sp.simplify(s_)), x)
+    res.interpretation(rf"\sum_{{n \geq 0}} {paren_tex(u)}\, x^n", f"Σ ({txt(u)}) x^n")
+    res.add(T("Fonction génératrice"), _gf_item(F, x), primary=True)
+    if cond is not None and cond is not sp.true:
+        res.add(T("Domaine de validité"), item(latex=tex(cond), text=txt(cond)))
+    res.add(T("Premiers termes"), item(latex=", ".join(tex(u.subs(n, k)) for k in range(8)) + r", \ldots",
+                                        text=", ".join(txt(u.subs(n, k)) for k in range(8)) + ", …"))
+    return True

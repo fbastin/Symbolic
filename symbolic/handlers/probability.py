@@ -603,6 +603,61 @@ def _partition_probability(known, target, res, tree):
     return True
 
 
+_STAT_NUM = r"(-?\d+(?:\.\d+)?)"
+
+
+def handle_p_value(q, res):
+    """p-value of a z, t (with its degrees of freedom) or χ² statistic."""
+    low = q.lower().replace("’", "'").strip().rstrip(" ?")
+    kinds = r"(z|t|χ\s*²|χ\s*\^?\s*2|chi\s*\^?\s*2|khi\s*\^?\s*2|khi[- ]deux|chi[- ]deux|chi[- ]squared?)"
+    m = (re.match(r"^(?:la\s+)?(?:p[- ]valeur|valeur[- ]p|p[- ]value)\s+(?:pour|de|associ[ée]e\s+[aà])\s+(?:une?\s+)?(?:statistique\s+(?:de\s+test\s+)?|score\s+)?"
+                  + kinds + r"\s*=\s*" + _STAT_NUM + r"(?:\s*(?:,|avec|et|pour)\s*(?:ddl\s*=\s*)?(\d+)\s*(?:degr[ée]s?\s+de\s+libert[ée]|ddl)?)?"
+                  r"(?:\s*,?\s*(?:test\s+)?(bilat[ée]ral|unilat[ée]ral(?:\s+[aà]\s+(?:droite|gauche))?))?$", low)
+         or re.match(r"^(?:the\s+)?p[- ]value\s+(?:for|of)\s+(?:a\s+)?" + kinds + r"\s*(?:score|statistic)?\s*(?:=|of)\s*" + _STAT_NUM
+                     + r"(?:\s*(?:,|with|and)\s*(?:df\s*=\s*)?(\d+)\s*(?:degrees\s+of\s+freedom|df)?)?"
+                       r"(?:\s*,?\s*(two[- ]sided|two[- ]tailed|one[- ]sided|one[- ]tailed|right[- ]tailed|left[- ]tailed))?$", low))
+    if not m:
+        return False
+    from scipy import stats as sst
+    kind = "z" if m.group(1) == "z" else "t" if m.group(1) == "t" else "chi2"
+    v, df = float(m.group(2)), int(m.group(3)) if m.group(3) else None
+    side = (m.group(4) or "").replace("é", "e")
+    if kind != "z" and not df:
+        raise ParseError(T("Précisez le nombre de degrés de liberté, par ex. « p-valeur pour t = 2,1 avec 10 degrés de liberté »."))
+    law = sst.norm() if kind == "z" else sst.t(df) if kind == "t" else sst.chi2(df)
+    sym = {"z": "Z", "t": "T", "chi2": r"\chi^2"}[kind]
+    sym_t = {"z": "Z", "t": "T", "chi2": "χ²"}[kind]
+    law_tex = {"z": r"Z \sim \mathcal{N}(0, 1)", "t": rf"T \sim t({df})", "chi2": rf"\chi^2 \sim \chi^2({df})"}[kind]
+    law_txt = {"z": "Z ~ N(0, 1)", "t": f"T ~ t({df})", "chi2": f"χ² ~ χ²({df})"}[kind]
+    vs = f"{v:g}"
+    res.interpretation(rf"{'z' if kind == 'z' else kind if kind == 't' else r'\chi^2'} = {vs},\quad {law_tex}", f"{sym_t.lower() if kind != 'chi2' else 'χ²'} = {vs}, {law_txt}")
+    right, left = float(law.sf(v)), float(law.cdf(v))
+    two = float(2 * law.sf(abs(v))) if kind != "chi2" else None
+    rows = []
+    if kind == "chi2":
+        rows.append(item(latex=rf"p = P({sym} \geq {vs}) \approx {right:.6g}", text=f"p = P({sym_t} ≥ {vs}) ≈ {right:.6g}", caption=T("test unilatéral à droite")))
+    else:
+        chosen = "two" if not side or side.startswith(("bilat", "two")) else "left" if ("gauche" in side or "left" in side) else "right"
+        entries = {"two": (rf"P(|{sym}| \geq {abs(v):g})", f"P(|{sym_t}| ≥ {abs(v):g})", two, T("test bilatéral")),
+                   "right": (rf"P({sym} \geq {vs})", f"P({sym_t} ≥ {vs})", right, T("test unilatéral à droite")),
+                   "left": (rf"P({sym} \leq {vs})", f"P({sym_t} ≤ {vs})", left, T("test unilatéral à gauche"))}
+        for key in [chosen] + [k for k in ("two", "right", "left") if k != chosen]:
+            lt, tt, val, cap = entries[key]
+            pre = "p = " if key == chosen else ""
+            rows.append(item(latex=rf"{pre}{lt} \approx {val:.6g}", text=f"{pre}{tt} ≈ {val:.6g}", caption=cap))
+    res.add(T("p-valeur"), rows, primary=True)
+    p_main = right if kind == "chi2" else (two if (not side or side.startswith(("bilat", "two"))) else (left if ("gauche" in side or "left" in side) else right))
+    res.add(T("Décision"), [note(T("Au seuil de 5 % : on rejette H₀ (p < 0,05).") if p_main < 0.05 else T("Au seuil de 5 % : on ne rejette pas H₀ (p ≥ 0,05).")),
+                            note(T("Au seuil de 1 % : on rejette H₀ (p < 0,01).") if p_main < 0.01 else T("Au seuil de 1 % : on ne rejette pas H₀ (p ≥ 0,01)."))])
+    crit = {"z": (sst.norm.ppf(0.975), sst.norm.ppf(0.995)), "t": (sst.t.ppf(0.975, df or 1), sst.t.ppf(0.995, df or 1)),
+            "chi2": (sst.chi2.ppf(0.95, df or 1), sst.chi2.ppf(0.99, df or 1))}[kind]
+    res.add(T("Valeurs critiques"), item(latex=(rf"{'|' + sym + '|' if kind != 'chi2' else sym}_{{5\%}} \approx {crit[0]:.4g},\quad "
+                                                rf"{'|' + sym + '|' if kind != 'chi2' else sym}_{{1\%}} \approx {crit[1]:.4g}"),
+                                         text=f"5 % : {crit[0]:.4g} ; 1 % : {crit[1]:.4g}",
+                                         caption=T("test bilatéral") if kind != "chi2" else T("test unilatéral à droite")))
+    return True
+
+
 def handle_probability_extras(q, res):
     low = q.lower().replace("’", "'")
     # Bayes' formula on its own
@@ -776,7 +831,11 @@ def handle_probability_extras(q, res):
     # birthday problem
     m = (re.match(r"^(?:le\s+)?(?:paradoxe|probl[eè]me)\s+des\s+anniversaires\s*(?:avec|pour|de)?\s*(\d+)(?:\s+personnes)?$", low)
          or re.match(r"^(?:the\s+)?birthday\s+(?:problem|paradox)\s*(?:with|for)?\s*(\d+)(?:\s+people|\s+persons)?$", low)
-         or re.match(r"^(?:la\s+)?probabilit[eé]\s+que\s+deux\s+personnes\s+(?:parmi|sur)\s+(\d+)\s+aient\s+(?:le\s+)?m[eê]me\s+anniversaire$", low))
+         or re.match(r"^(?:la\s+)?probabilit[eé]\s+que\s+deux\s+personnes\s+(?:parmi|sur)\s+(\d+)\s+aient\s+(?:le\s+)?m[eê]me\s+anniversaire$", low)
+         or re.match(r"^(?:la\s+)?probabilit[eé]\s+(?:que\s+deux\s+personnes\s+aient|qu'au\s+moins\s+deux\s+personnes\s+aient|d'avoir\s+deux\s+personnes\s+avec)\s+"
+                     r"(?:le\s+)?m[eê]me\s+(?:date\s+d')?anniversaire\s+(?:parmi|sur|dans\s+un\s+groupe\s+de)\s+(\d+)(?:\s+personnes)?$", low)
+         or re.match(r"^(?:the\s+)?probability\s+(?:that\s+)?(?:two|at\s+least\s+two)\s+(?:people|persons)\s+(?:share|have)\s+(?:the\s+same|a)\s+birthday\s+"
+                     r"(?:among|in\s+a\s+group\s+of|out\s+of)\s+(\d+)(?:\s+people)?$", low))
     if m:
         n_ = int(m.group(1))
         if n_ > 365:
@@ -858,8 +917,8 @@ def handle_probability_extras(q, res):
 def handle_counting_extras(q, res):
     low = q.lower().replace("’", "'").strip()
     # lattice paths
-    m = (re.match(r"^(?:le\s+)?nombre\s+de\s+chemins\s+(?:monotones\s+)?(?:dans|sur)\s+(?:une\s+)?(?:grille|quadrillage)\s+(?:de\s+)?(\d+)\s*[x×*]\s*(\d+)$", low)
-         or re.match(r"^(?:the\s+)?(?:number\s+of\s+)?(?:lattice\s+|monotone\s+)?paths\s+(?:in|on|through)\s+(?:an?\s+)?(\d+)\s*[x×*]\s*(\d+)\s+grid$", low))
+    m = (re.match(r"^(?:le\s+)?nombre\s+de\s+chemins\s+(?:monotones\s+)?(?:dans|sur)\s+(?:une\s+)?(?:grille|quadrillage)\s+(?:de\s+)?(\d+)\s*(?:[x×*]|par)\s*(\d+)$", low)
+         or re.match(r"^(?:the\s+)?(?:number\s+of\s+)?(?:lattice\s+|monotone\s+)?paths\s+(?:in|on|through)\s+(?:an?\s+)?(\d+)\s*(?:[x×*]|by)\s*(\d+)\s+grid$", low))
     if m:
         a, b = _bounded_int(m.group(1), 0, 2000), _bounded_int(m.group(2), 0, 2000)
         v = sp.binomial(a + b, a)

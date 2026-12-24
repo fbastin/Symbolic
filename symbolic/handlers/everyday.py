@@ -1326,3 +1326,80 @@ def handle_everyday_more(q, res):
         except ParseError:
             return False
     return False
+
+
+# ================================================================== kitchen measures and fuel economy
+
+# grams per millilitre (average, spooned and levelled): cooking measures are volumes
+_KITCHEN_DENSITY = {
+    "farine": 0.53, "flour": 0.53, "sucre en poudre": 0.85, "sucre glace": 0.5, "powdered sugar": 0.5, "icing sugar": 0.5,
+    "sucre roux": 0.93, "brown sugar": 0.93, "sucre": 0.85, "sugar": 0.85, "beurre": 0.96, "butter": 0.96, "eau": 1.0, "water": 1.0,
+    "lait": 1.03, "milk": 1.03, "huile": 0.92, "oil": 0.92, "miel": 1.42, "honey": 1.42, "riz": 0.78, "rice": 0.78,
+    "sel": 1.2, "salt": 1.2, "cacao": 0.42, "cocoa": 0.42, "flocons d'avoine": 0.38, "oats": 0.38, "rolled oats": 0.38,
+    "crème": 1.0, "cream": 1.0, "amandes en poudre": 0.42, "almond flour": 0.42,
+}
+_KITCHEN_VOLUME = {   # millilitres
+    "tasse": (250, "tasse"), "tasses": (250, "tasse"), "cup": (236.5882365, "cup"), "cups": (236.5882365, "cup"),
+    "cuillère à soupe": (15, "c. à soupe"), "cuillères à soupe": (15, "c. à soupe"), "cuillere a soupe": (15, "c. à soupe"),
+    "cuillère à café": (5, "c. à café"), "cuillères à café": (5, "c. à café"), "cuillere a cafe": (5, "c. à café"),
+    "tablespoon": (14.78676478125, "tbsp"), "tablespoons": (14.78676478125, "tbsp"), "tbsp": (14.78676478125, "tbsp"),
+    "teaspoon": (4.92892159375, "tsp"), "teaspoons": (4.92892159375, "tsp"), "tsp": (4.92892159375, "tsp"),
+}
+_KITCHEN_COUNT = {"une": 1, "un": 1, "a": 1, "an": 1, "one": 1, "deux": 2, "two": 2, "trois": 3, "three": 3, "demi": 0.5, "half": 0.5}
+
+
+def handle_everyday_conversions(q, res):
+    low = q.lower().replace("’", "'").strip().rstrip(" ?")
+    vol = "|".join(sorted((re.escape(k) for k in _KITCHEN_VOLUME), key=len, reverse=True))
+    ing = "|".join(sorted((re.escape(k) for k in _KITCHEN_DENSITY), key=len, reverse=True))
+    m = (re.match(rf"^(?:combien\s+(?:de\s+)?(?:grammes|g)\s+(?:dans|pour|fait|font|pèse|pèsent)?\s*|(?:poids|masse)\s+(?:d'|de\s+)?)?(?:une?\s+|(\d+(?:\.\d+)?|deux|trois|demi)\s+)?"
+                  rf"(?:tasse|tasses|{vol})\s+(?:de\s+|d')({ing})(?:\s+en\s+grammes)?$", low)
+         or re.match(rf"^(?:how\s+many\s+grams\s+(?:are\s+)?(?:in|is)\s+|grams\s+(?:in|of)\s+|weight\s+of\s+)?(?:an?\s+|(\d+(?:\.\d+)?|one|two|three|half\s+a)\s+)?"
+                     rf"({vol})\s+of\s+({ing})(?:\s+in\s+grams)?$", low))
+    if m:
+        groups = m.groups()
+        count_txt = groups[0]
+        if len(groups) == 2:     # French pattern: the measure is in the text
+            unit_word = re.search(rf"\b({vol}|tasses?)\b", low).group(1)
+            ingredient = groups[1]
+        else:
+            unit_word, ingredient = groups[1], groups[2]
+        count = _KITCHEN_COUNT.get((count_txt or "1").replace("half a", "half"), None) or float(count_txt or 1)
+        ml, short = _KITCHEN_VOLUME[unit_word]
+        rho = _KITCHEN_DENSITY[ingredient]
+        g = count * ml * rho
+        res.interpretation(T(r"\text{%(n)s %(u)s de %(i)s}", n=f"{count:g}", u=short, i=ingredient),
+                           T("%(n)s %(u)s de %(i)s", n=f"{count:g}", u=short, i=ingredient))
+        res.add(T("Masse"), item(latex=rf"\approx {g:.0f}\ \mathrm{{g}}", text=f"≈ {g:.0f} g"), primary=True)
+        res.add(T("Calcul"), item(latex=rf"{count:g} \times {ml:g}\ \mathrm{{mL}} \times {rho:g}\ \mathrm{{g/mL}}",
+                                  text=f"{count:g} × {ml:g} mL × {rho:g} g/mL"))
+        res.add(T("Remarque"), note(T("Valeur moyenne : la masse d'un volume de poudre dépend du tassement. Tasse française = 250 mL, "
+                                      "cup américaine ≈ 236,6 mL.")))
+        return True
+    # fuel economy from a distance and a volume
+    m = (re.match(r"^(?:miles\s+per\s+gallon|mpg|fuel\s+(?:economy|consumption))\s*(?:for|with|:)?\s*(\d+(?:\.\d+)?)\s*miles\s*(?:on|with|and|using|,)?\s*(\d+(?:\.\d+)?)\s*gallons?$", low)
+         or re.match(r"^(\d+(?:\.\d+)?)\s*miles\s+(?:on|with|using)\s+(\d+(?:\.\d+)?)\s*gallons?(?:\s*,?\s*(?:mpg|miles\s+per\s+gallon|fuel\s+economy))?$", low))
+    if m:
+        miles, gal = float(m.group(1)), float(m.group(2))
+        if gal == 0:
+            raise ParseError(T("Le volume ne peut pas être nul."))
+        mpg = miles / gal
+        l100 = 235.214583 / mpg
+        res.interpretation(rf"{miles:g}\ \text{{miles}},\ {gal:g}\ \text{{gallons}}", f"{miles:g} miles, {gal:g} gallons")
+        res.add(T("Consommation"), item(latex=rf"{mpg:.4g}\ \text{{mpg}}", text=f"{mpg:.4g} mpg", caption=T("miles par gallon (US)")), primary=True)
+        res.add(T("Équivalences"), [item(latex=rf"\approx {l100:.3g}\ \text{{L/100 km}}", text=f"≈ {l100:.3g} L/100 km"),
+                                    item(latex=rf"\approx {mpg * 0.425144:.3g}\ \text{{km/L}}", text=f"≈ {mpg * 0.425144:.3g} km/L")])
+        return True
+    m = (re.match(r"^(?:la\s+)?consommation\s+(?:aux\s+100\s+km\s+|moyenne\s+)?(?:pour|sur)\s+(\d+(?:\.\d+)?)\s*km\s+(?:avec|pour)\s+(\d+(?:\.\d+)?)\s*(?:l|litres?)$", low)
+         or re.match(r"^(?:fuel\s+consumption|consumption)\s+(?:for|over)\s+(\d+(?:\.\d+)?)\s*km\s+(?:with|using|on)\s+(\d+(?:\.\d+)?)\s*(?:l|liters?|litres?)$", low))
+    if m:
+        km, litres = float(m.group(1)), float(m.group(2))
+        if km == 0:
+            raise ParseError(T("La distance ne peut pas être nulle."))
+        l100 = litres / km * 100
+        res.interpretation(rf"{km:g}\ \text{{km}},\ {litres:g}\ \text{{L}}", f"{km:g} km, {litres:g} L")
+        res.add(T("Consommation"), item(latex=rf"{l100:.4g}\ \text{{L/100 km}}", text=f"{l100:.4g} L/100 km"), primary=True)
+        res.add(T("Calcul"), item(latex=rf"\frac{{{litres:g}}}{{{km:g}}} \times 100", text=f"{litres:g} / {km:g} × 100"))
+        res.add(T("Équivalences"), item(latex=rf"\approx {235.214583 / l100:.3g}\ \text{{mpg}}", text=f"≈ {235.214583 / l100:.3g} mpg"))
+        return True
+    return False

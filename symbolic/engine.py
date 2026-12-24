@@ -23,7 +23,7 @@ from .handlers.algebra import (handle_algebra_commands, handle_algebra_extras, h
 from .handlers.arithmetic import (_bit_operations, handle_arithmetic_extras, handle_bases, handle_digits,
                                   handle_integer_equation, handle_integer_functions, handle_math_constant,
                                   handle_modular, handle_number_extras, handle_number_phrases, handle_number_property,
-                                  handle_number_theory_extras, handle_repeating)
+                                  handle_number_theory_extras, handle_number_theory_more, handle_repeating)
 from .handlers.calculus import (handle_analysis_extras, handle_analysis_more, handle_area_between, handle_area_under,
                                 handle_derivative, handle_equivalent, handle_integral, handle_limit, handle_mean_value,
                                 handle_nth_derivative, handle_radius, handle_revolution, handle_series,
@@ -32,31 +32,31 @@ from .handlers.chemistry import handle_chemistry, handle_chemistry_lycee, handle
 from .handlers.complex_analysis import handle_complex_analysis
 from .handlers.complex_numbers import handle_complex_forms, handle_complex_parts, handle_nth_roots
 from .handlers.dates import _fridays_13th, handle_date_extras, handle_dates
-from .handlers.everyday import (handle_angle_conversion, handle_compound_interest, handle_everyday_extras,
+from .handlers.everyday import (handle_angle_conversion, handle_compound_interest, handle_everyday_conversions, handle_everyday_extras,
                                 handle_everyday_more, handle_everyday_phrasings, handle_fraction_of, handle_greeting,
                                 handle_loan, handle_number_conversions, handle_out_of_scope, handle_percentages,
                                 handle_present_value, handle_rephrasings, handle_roman_input, handle_rounding)
 from .handlers.exercises import handle_exercises
 from .handlers.functions import (handle_extremum, handle_full_study, handle_function_definition, handle_function_extras,
                                  handle_function_study, handle_variations)
-from .handlers.geometry import (handle_analytic_geometry, handle_geometry, handle_geometry_extras, handle_line_tools,
+from .handlers.geometry import (handle_analytic_geometry, handle_geometry, handle_geometry_extras, handle_geometry_radii, handle_line_tools,
                                 handle_polygon_angles, handle_triangle_sides, _planes_intersection, _sphere_questions)
 from .handlers.homework import handle_homework
 from .handlers.induction import handle_induction
-from .handlers.linear_algebra import (handle_bilinear, handle_linear_algebra_extras, handle_linear_algebra_more,
+from .handlers.linear_algebra import (handle_bilinear, handle_linear_algebra_exercises, handle_linear_algebra_extras, handle_linear_algebra_more,
                                       handle_matrix_command, handle_matrix_equation, handle_matrix_extras,
                                       handle_projection, handle_special_matrix, handle_vectors)
-from .handlers.logic_sets import handle_logic, handle_sets
-from .handlers.multivariable import (handle_multiple_integral, handle_multivariable, handle_polar_integral, handle_multivariate_series,
+from .handlers.logic_sets import handle_logic, handle_sets, handle_shortest_path
+from .handlers.multivariable import (handle_multiple_integral, handle_vector_calculus, handle_multivariable, handle_polar_integral, handle_multivariate_series,
                                      _line_integral)
 from .handlers.numerical import handle_linear_programming, handle_newton, handle_quadrature, split_numeric_request
-from .handlers.ode import handle_ode, handle_ode_system
-from .handlers.physics import (handle_constant, handle_photon, handle_physics, handle_physics_lycee, handle_physics_more, handle_temperature,
+from .handlers.ode import handle_ode, handle_ode_methods, handle_ode_system
+from .handlers.physics import (handle_constant, handle_photon, handle_physics, handle_physics_formulas, handle_physics_lycee, handle_physics_more, handle_temperature,
                                handle_units)
 from .handlers.plots import _contour_plot, handle_curves, handle_parametric_surface, handle_plot, handle_vector_field
-from .handlers.probability import (_distribution_quantile, handle_counting, handle_counting_extras, handle_dice,
+from .handlers.probability import (_distribution_quantile, handle_p_value, handle_counting, handle_counting_extras, handle_dice,
                                    handle_probability, handle_probability_extras, _surjections_multisets)
-from .handlers.sequences import handle_first_sums, handle_recurrence, handle_sequences, _sequence_from_terms
+from .handlers.sequences import handle_first_sums, handle_generating_function, handle_recurrence, handle_sequences, _sequence_from_terms
 from .handlers.statistics import (_chi_square_independence, handle_coins, handle_confidence_interval, handle_covariance,
                                   handle_quartiles, handle_regression, handle_statistics, handle_statistics_more,
                                   handle_stats_extras)
@@ -86,18 +86,22 @@ HANDLERS[:] = [
     handle_exercises,
     handle_homework,
     handle_number_theory_extras,
+    handle_number_theory_more,
     handle_counting_extras,
     handle_statistics_more,
     handle_everyday_phrasings,
     handle_rephrasings,
     handle_everyday_more,
     handle_everyday_extras,
+    handle_everyday_conversions,
+    handle_p_value,
     handle_probability_extras,
     handle_math_constant,
     handle_chemistry_lycee,
     handle_physics,
     handle_physics_more,
     handle_physics_lycee,
+    handle_physics_formulas,
     handle_element,
     handle_solutions,
     handle_constant,
@@ -105,12 +109,14 @@ HANDLERS[:] = [
     handle_roman_input,
     handle_trig_extras,
     handle_angle_conversion,
+    handle_shortest_path,
     handle_logic,
     handle_sets,
     handle_repeating,
     handle_number_conversions,
     handle_date_extras,
     handle_dates,
+    handle_geometry_radii,
     handle_geometry_extras,
     handle_analytic_geometry,
     handle_triangle_sides,
@@ -126,6 +132,7 @@ HANDLERS[:] = [
     handle_rounding,
     handle_vector_field,
     handle_parametric_surface,
+    handle_vector_calculus,
     handle_linear_programming,
     handle_complex_analysis,
     handle_analysis_more,
@@ -145,6 +152,7 @@ HANDLERS[:] = [
     handle_algebra_extras,
     handle_discriminant,
     handle_bilinear,
+    handle_linear_algebra_exercises,
     handle_linear_algebra_more,
     handle_matrix_equation,
     handle_projection,
@@ -162,9 +170,11 @@ HANDLERS[:] = [
     handle_multiple_integral,
     handle_multivariate_series,
     handle_fourier_series,
+    handle_generating_function,
     handle_sequences,
     handle_polynomial_tools,
     handle_function_definition,
+    handle_ode_methods,
     handle_ode_system,
     handle_ode,
     handle_recurrence,
@@ -244,7 +254,7 @@ def _suffix_command(q):
     """'sqrt(8) simplifié' -> 'simplifier sqrt(8)'."""
     for pat, cmd in _SUFFIX_CMDS:
         m = re.match(rf"^(.+?)[\s,]+(?:{pat})\s*$", q, re.I)
-        if m and not re.match(r"^\s*(?:simplif|factor|d[eé]velop|expand)", m.group(1), re.I):
+        if m and not re.match(r"^\s*(?:simplif|factor|d[eé]velop|d[eé]compos|expand)", m.group(1), re.I):
             body = re.sub(r"^(?:mettre|mets|mettez|[eé]crire|put|write)\s+", "", m.group(1), flags=re.I)
             return f"{cmd} {body}"
     return q

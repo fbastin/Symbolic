@@ -368,6 +368,145 @@ def _vectors_arg(text):
     return vs if vs and all(v is not None for v in vs) else None
 
 
+def _matrix_arg(text):
+    M = parse_math(text.strip())
+    if not isinstance(M, sp.MatrixBase):
+        raise ParseError(T("Une matrice est attendue, par ex. [[1,2],[3,4]]."))
+    return M
+
+
+def _basis_items(vs):
+    return [item(latex=tex(sp.Matrix(v)), text=_vtxt(list(v))) for v in vs]
+
+
+def handle_linear_algebra_exercises(q, res):
+    """Kernel and image together, Cayley-Hamilton, least squares A x ≈ b, basis of a span, change of basis."""
+    t = q.strip().rstrip(" ?")
+    m = (re.match(r"^(?:le\s+)?noyau\s+et\s+(?:l'\s*)?image\s+(?:de\s+(?:la\s+matrice\s+)?)?" + _MAT + "$", t, re.I)
+         or re.match(r"^(?:l'\s*)?image\s+et\s+(?:le\s+)?noyau\s+(?:de\s+(?:la\s+matrice\s+)?)?" + _MAT + "$", t, re.I)
+         or re.match(r"^(?:the\s+)?(?:kernel|null\s*space)\s+and\s+(?:the\s+)?(?:image|range|column\s+space)\s+of\s+(?:the\s+matrix\s+)?" + _MAT + "$", t, re.I)
+         or re.match(r"^(?:the\s+)?(?:image|range|column\s+space)\s+and\s+(?:the\s+)?(?:kernel|null\s*space)\s+of\s+(?:the\s+matrix\s+)?" + _MAT + "$", t, re.I))
+    if m:
+        M = _matrix_arg(m.group(1))
+        ker, im = M.nullspace(), M.columnspace()
+        res.interpretation(rf"\ker {tex(M)},\ \operatorname{{Im}} {tex(M)}", f"ker, Im {m.group(1)}")
+        res.add(T("Base du noyau"), _basis_items(ker) or note(T("Le noyau est réduit au vecteur nul.")), primary=True)
+        res.add(T("Base de l'image"), _basis_items(im) or note(T("Image réduite à {0}.")))
+        res.add(T("Théorème du rang"), item(latex=rf"\dim \ker + \operatorname{{rg}} = {len(ker)} + {len(im)} = {M.cols}",
+                                            text=f"dim ker + rg = {len(ker)} + {len(im)} = {M.cols}",
+                                            caption=T("nombre de colonnes")))
+        res.add(T("Rappel"), [note(T("Le noyau est l'ensemble des X tels que M X = 0 ; l'image est engendrée par les colonnes de M."))])
+        return True
+    m = (re.match(r"^(?:v[eé]rifier\s+|v[eé]rification\s+(?:de\s+|du\s+)?)?(?:le\s+)?(?:th[eé]or[eè]me\s+de\s+)?cayley[- ]hamilton\s+"
+                  r"(?:pour|sur|avec|de)\s+(?:la\s+matrice\s+)?" + _MAT + "$", t, re.I)
+         or re.match(r"^(?:verify\s+|check\s+)?(?:the\s+)?cayley[- ]hamilton(?:\s+theorem)?\s+(?:for|on|with)\s+(?:the\s+matrix\s+)?" + _MAT + "$", t, re.I))
+    if m:
+        M = _matrix_arg(m.group(1))
+        if not M.is_square or M.rows > 4:
+            raise ParseError(T("Une matrice carrée de taille au plus 4 est attendue."))
+        lam = Symbol("lambda")
+        p = M.charpoly(lam)
+        coeffs = p.all_coeffs()
+        n = M.rows
+        res.interpretation(rf"\chi_M(M),\ M = {tex(M)}", f"χ_M(M), M = {m.group(1)}")
+        res.add(T("Polynôme caractéristique"), item(latex=rf"\chi_M(\lambda) = {tex(p.as_expr())}", text=f"χ_M(λ) = {txt(p.as_expr())}"))
+        terms, total = [], sp.zeros(n)
+        for k, c in enumerate(coeffs):
+            e = n - k
+            total += c * (M ** e if e else sp.eye(n))
+            if c == 0:
+                continue
+            mono = ("M" if e == 1 else f"M^{{{e}}}") if e else "I"
+            mono_t = ("M" if e == 1 else f"M^{e}") if e else "I"
+            cs = "" if abs(c) == 1 else tex(abs(c)) + r"\,"
+            ct = "" if abs(c) == 1 else f"{txt(abs(c))} "
+            terms.append((c < 0, cs + mono, ct + mono_t))
+        lat = "".join((" - " if neg else " + ") + body if i else ("-" if neg else "") + body for i, (neg, body, _) in enumerate(terms))
+        tx = "".join((" − " if neg else " + ") + body if i else ("−" if neg else "") + body for i, (neg, _, body) in enumerate(terms))
+        pod = res.add(T("Théorème de Cayley-Hamilton"), [note(T("Toute matrice carrée annule son polynôme caractéristique :")),
+                                                        item(latex=rf"\chi_M(M) = {lat} = {tex(total)}", text=f"χ_M(M) = {tx} = {txt(total)}")],
+                      primary=True)
+        res.add(T("Puissances utilisées"), [item(latex=rf"M^{{{e}}} = {tex(M ** e)}", text=f"M^{e} = {txt(M ** e)}") for e in range(2, n + 1)])
+        c0 = coeffs[-1]
+        if c0 != 0:
+            # M (M^(n-1) + c1 M^(n-2) + … + c_(n-1) I) = −c0 I
+            Q = sp.zeros(n)
+            for k, c in enumerate(coeffs[:-1]):
+                e = n - 1 - k
+                Q += c * (M ** e if e else sp.eye(n))
+            inv = -Q / c0
+            res.add(T("Conséquence : l'inverse"), [note(T("Comme le terme constant %(c)s n'est pas nul, M est inversible et M⁻¹ s'exprime "
+                                                         "avec les puissances de M :", c=txt(c0))),
+                                                    item(latex=rf"M^{{-1}} = {tex(inv)}", text=f"M^-1 = {txt(inv)}")])
+        return True
+    m = (re.match(r"^(?:la\s+)?(?:solution\s+(?:au\s+sens\s+)?des\s+)?moindres\s+carr[eé]s\s+(?:pour|de|avec)?\s*(?:A\s*x\s*=\s*b\s*(?:avec|,)\s*)?"
+                  r"A\s*=\s*" + _MAT + r"\s*(?:,|et|;)\s*b\s*=\s*(.+)$", t, re.I)
+         or re.match(r"^(?:the\s+)?least[- ]squares?\s+(?:fit|solution|approximation)?\s*(?:for|of|to)?\s*(?:A\s*x\s*=\s*b\s*(?:with|,)\s*)?"
+                     r"A\s*=\s*" + _MAT + r"\s*(?:,|and|;)\s*b\s*=\s*(.+)$", t, re.I))
+    if m:
+        A = _matrix_arg(m.group(1))
+        b = _vector(m.group(2).strip())
+        if b is None or b.rows != A.rows:
+            raise ParseError(T("b doit avoir autant de composantes que A a de lignes."))
+        N, c = A.T * A, A.T * b
+        if N.det() == 0:
+            raise ParseError(T("Les colonnes de A sont liées : la solution des moindres carrés n'est pas unique."))
+        x = N.LUsolve(c)
+        r = b - A * x
+        res.interpretation(rf"\min_x \lVert A x - b \rVert,\ A = {tex(A)},\ b = {tex(b)}", f"min ‖Ax − b‖, A = {m.group(1)}, b = {m.group(2)}")
+        res.add(T("Solution des moindres carrés"), item(latex=rf"\hat x = {tex(x)}", text=f"x̂ = {txt(x.T)}"), primary=True)
+        res.add(T("Équations normales"), [item(latex=rf"A^{{T}} A\, \hat x = A^{{T}} b", text="AᵀA x̂ = Aᵀb"),
+                                          item(latex=rf"{tex(N)}\, \hat x = {tex(c)}", text=f"{txt(N)} x̂ = {txt(c.T)}")])
+        rn = sp.sqrt(sp.nsimplify((r.T * r)[0]))
+        res.add(T("Résidu"), [item(latex=rf"b - A\hat x = {tex(r)}", text=f"b − A x̂ = {txt(r.T)}"),
+                              item(latex=rf"\lVert b - A\hat x \rVert = {tex(rn)}" + (rf" \approx {sp.N(rn, 6)}" if not rn.is_Rational else ""),
+                                   text=f"‖b − A x̂‖ = {txt(rn)}")])
+        if A.cols == 2 and all(v == 1 for v in A[:, 0]):
+            res.add(T("Lien avec la régression"), note(T("Avec une colonne de 1, c'est la droite de régression y = %(a)s + %(b)s x "
+                                                         "des points (A[i,2], b[i]).", a=txt(x[0]), b=txt(x[1]))))
+        return True
+    m = (re.match(r"^(?:une\s+)?(?:base|dimension|rang)\s+(?:du\s+sous-espace\s+|de\s+(?:l'\s*espace\s+|la\s+famille\s+)?)?"
+                  r"(?:engendr[eé]\s+par\s+)?(.+)$", t, re.I)
+         or re.match(r"^(?:a\s+|the\s+)?(?:basis|dimension|rank)\s+(?:of|for)\s+(?:the\s+(?:subspace|space|family)\s+)?(?:spanned\s+by\s+)?(.+)$", t, re.I))
+    if re.match(r"^(?:le\s+)?rang\s+de\s+(?:la\s+famille|des\s+vecteurs)\s", t, re.I):
+        m = None                        # the older rank-of-a-family handler answers these
+    if m and (re.match(r"^(?:vect|span)\s*[({]", m.group(1).strip(), re.I) or re.search(r"engendr|spanned", t, re.I)
+              or re.match(r"^\(.+\)\s*,\s*\(", m.group(1).strip())):
+        body = m.group(1).strip()
+        vs = _span_vectors(body) or _vectors_arg(body)
+        if not vs or len({v.rows for v in vs}) != 1:
+            return False
+        A = sp.Matrix.hstack(*vs)
+        _, piv = A.rref()
+        r = len(piv)
+        res.interpretation(r"\operatorname{Vect}(" + ", ".join(_vtex(list(v)) for v in vs) + ")", "Vect(" + ", ".join(_vtxt(list(v)) for v in vs) + ")")
+        size_first = re.match(r"^(?:dimension|rang|rank)", t, re.I) is not None
+        dim_item = item(latex=str(r), text=str(r), caption=T("rang de la famille de %(n)s vecteurs", n=len(vs)))
+        if size_first:
+            res.add(T("Dimension"), dim_item, primary=True)
+        res.add(T("Base"), _basis_items([vs[i] for i in piv]) or note(T("Le sous-espace est réduit au vecteur nul.")), primary=not size_first)
+        if not size_first:
+            res.add(T("Dimension"), dim_item)
+        if r < len(vs):
+            extra = [i for i in range(len(vs)) if i not in piv]
+            rows = []
+            R, _ = A.rref()
+            for j in extra:
+                comb = [(R[k, j], piv[k]) for k in range(r) if R[k, j] != 0]
+                rhs = " + ".join((rf"{tex(c)}\,v_{{{i + 1}}}" if c != 1 else f"v_{{{i + 1}}}") for c, i in comb) or "0"
+                rhs_t = " + ".join((f"{txt(c)} v{i + 1}" if c != 1 else f"v{i + 1}") for c, i in comb) or "0"
+                rows.append(item(latex=rf"v_{{{j + 1}}} = {rhs}".replace("+ -", "- "), text=f"v{j + 1} = {rhs_t}".replace("+ -", "- ")))
+            res.add(T("Vecteurs superflus"), rows)
+        return True
+    m = (re.match(r"^(?:le\s+)?changement\s+de\s+base\s+(?:de\s+|du\s+vecteur\s+|pour\s+)(.+?)\s+(?:dans|vers)\s+la\s+base\s+(.+)$", t, re.I)
+         or re.match(r"^(?:express|write)\s+(.+?)\s+in\s+the\s+basis\s+(.+)$", t, re.I)
+         or re.match(r"^change\s+(?:of\s+)?basis\s+(?:of|for)\s+(.+?)\s+(?:in|into|to)\s+the\s+basis\s+(.+)$", t, re.I))
+    if m:
+        return handle_linear_algebra_extras(pick(f"coordonnées de {m.group(1)} dans la base {m.group(2)}",
+                                                 f"coordinates of {m.group(1)} in the basis {m.group(2)}"), res)
+    return False
+
+
 def handle_linear_algebra_extras(q, res):
     m = (re.match(r"^(?:l'\s*)?image\s+(?:de\s+(?:la\s+matrice\s+)?)" + _MAT + "$", q, re.I)
          or re.match(r"^(?:the\s+)?(?:column\s+space|range|image)\s+of\s+(?:the\s+matrix\s+)?" + _MAT + "$", q, re.I))
@@ -404,8 +543,14 @@ def handle_linear_algebra_extras(q, res):
         r = A.rank()
         free = r == len(vs)
         res.interpretation(", ".join(tex(sp.Matrix(v).T) for v in vs), ", ".join(str(list(v)) for v in vs))
-        res.add(T("Résultat"), note(T("Oui : la famille est libre (linéairement indépendante).") if free else
-                                    T("Non : la famille est liée (linéairement dépendante).")), primary=True)
+        asks_dependent = re.match(r"(?:lie|dep)", strip_accents(m.group(2).lower())) is not None   # « sont-ils liés », "dependent"
+        if asks_dependent:
+            verdict = (T("Non : la famille est libre (linéairement indépendante).") if free else
+                       T("Oui : la famille est liée (linéairement dépendante)."))
+        else:
+            verdict = (T("Oui : la famille est libre (linéairement indépendante).") if free else
+                       T("Non : la famille est liée (linéairement dépendante)."))
+        res.add(T("Résultat"), note(verdict), primary=True)
         res.add(T("Rang"), item(latex=f"{r}", text=str(r), caption=T("rang de la matrice des vecteurs (%(n)s vecteurs)", n=len(vs))))
         if not free:
             c = A.nullspace()[0]

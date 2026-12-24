@@ -13,7 +13,7 @@ from .. import plotting
 from .. import steps as st
 from ..i18n import T
 from ..parsing import ParseError, make_relation, parse_math, split_relation, split_top
-from .common import (colon, eq_item, _implicit_window, _INTEG, item, LEAD, _lead_cmd, note, OF, paren_tex,
+from .common import (colon, eq_item, extract_range, _implicit_window, _INTEG, item, LEAD, _lead_cmd, note, OF, paren_tex,
                      parse_display, _point, _SERIES, tex, time_limit, Timeout, txt, _VAR_ORDER)
 from .generic import _periodic_items, _periodic_pieces
 
@@ -718,3 +718,351 @@ def handle_polar_integral(q, res):
         item(latex=rf"\int_{{{tex(r0)}}}^{{{tex(r1)}}} {paren_tex(integrand)}\,dr = {tex(inner)}", text=f"∫ dr → {txt(inner)}"),
         item(latex=rf"\int_{{{tex(t0)}}}^{{{tex(t1)}}} {paren_tex(inner)}\,d\theta = {tex(total)}", text=f"∫ dθ → {txt(total)}")])
     return True
+
+
+# ================================================================== vector calculus: potentials, Green, divergence theorem, lengths, areas
+
+_XYZ = [Symbol(v) for v in "xyz"]
+_NUMV = r"([-+]?[\w.π/()*^√]+?)"
+
+
+def _ptxt(e):
+    return f"({txt(e)})" if e.is_Add else txt(e)
+
+
+def _vfield(text, dims=(2, 3)):
+    """'(2xy, x^2)' -> its components, of dimension 2 or 3 in x, y (, z); or a ParseError."""
+    F = _field(text)
+    if F is None or len(F) not in dims:
+        raise ParseError(T("Donnez un champ entre parenthèses, par ex. « (2xy, x^2) » ou « (x, y, z) »."))
+    allowed = set(_XYZ[:len(F)])
+    if any(not e.free_symbols <= allowed for e in F):
+        raise ParseError(T("Les composantes du champ doivent dépendre de %(v)s.", v=", ".join(str(v) for v in allowed)))
+    return F
+
+
+def _potential(F):
+    X = _XYZ[:len(F)]
+    phi = sp.integrate(F[0], X[0])
+    for i in range(1, len(F)):
+        phi += sp.integrate(sp.simplify(F[i] - sp.diff(phi, X[i])), X[i])
+    return sp.simplify(phi)
+
+
+def _closed_conditions(F):
+    """∂F_j/∂x_i = ∂F_i/∂x_j for i < j: list of (i, j, left, right)."""
+    X = _XYZ[:len(F)]
+    return [(i, j, sp.diff(F[j], X[i]), sp.diff(F[i], X[j])) for i in range(len(F)) for j in range(i + 1, len(F))]
+
+
+def _comp_name(F, k):
+    return ("P", "Q", "R")[k] if len(F) <= 3 else f"F_{k + 1}"
+
+
+def _conditions_items(F):
+    X = _XYZ[:len(F)]
+    out = []
+    for i, j, a, b in _closed_conditions(F):
+        pj, pi_ = _comp_name(F, j), _comp_name(F, i)
+        ok = sp.simplify(a - b) == 0
+        out.append(item(latex=rf"\frac{{\partial {pj}}}{{\partial {X[i]}}} = {tex(a)},\quad \frac{{\partial {pi_}}}{{\partial {X[j]}}} = {tex(b)}"
+                              + (r"\quad \checkmark" if ok else r"\quad \neq"),
+                        text=f"∂{pj}/∂{X[i]} = {txt(a)}, ∂{pi_}/∂{X[j]} = {txt(b)}" + (" ✓" if ok else " ≠")))
+    return out
+
+
+def _plane_domain(text):
+    """« le disque unité », "the disk of radius 2", « x^2 + y^2 <= 4 », « [0,1] x [0,2] », "the unit square" ->
+    ("disk", R) or ("rect", a, b, c, d); or None."""
+    t = text.strip().rstrip(".")
+    if re.match(r"^(?:le\s+|the\s+)?(?:disque\s+unit[eé]|unit\s+dis[ck]|closed\s+unit\s+dis[ck])$", t, re.I):
+        return ("disk", sp.Integer(1))
+    m = (re.match(r"^(?:le\s+)?disque\s+(?:de\s+centre\s+(?:O|\(0\s*,\s*0\))\s+)?(?:et\s+)?de\s+rayon\s+(\S+)$", t, re.I)
+         or re.match(r"^(?:the\s+)?dis[ck]\s+(?:of|with)\s+radius\s+(\S+)(?:\s+(?:centered|centred)\s+at\s+(?:the\s+)?origin)?$", t, re.I))
+    if m:
+        return ("disk", parse_math(m.group(1)))
+    m = re.match(r"^(?:le\s+domaine\s+|the\s+region\s+)?x\s*\^\s*2\s*\+\s*y\s*\^\s*2\s*(?:<=|≤|<)\s*(\S+)$", t, re.I)
+    if m:
+        return ("disk", sp.sqrt(parse_math(m.group(1))))
+    if re.match(r"^(?:le\s+|the\s+)?(?:carr[eé]\s+unit[eé]|unit\s+square)$", t, re.I):
+        return ("rect", 0, 1, 0, 1)
+    m = re.match(r"^(?:le\s+|the\s+)?(?:rectangle|carr[eé]|square|pav[eé])?\s*\[\s*([^,\]]+)\s*,\s*([^\]]+)\]\s*(?:\^\s*2|(?:x|×|\*)\s*\[\s*([^,\]]+)\s*,\s*([^\]]+)\])$", t, re.I)
+    if m:
+        a, b = parse_math(m.group(1)), parse_math(m.group(2))
+        c, d = (parse_math(m.group(3)), parse_math(m.group(4))) if m.group(3) else (a, b)
+        return ("rect", a, b, c, d)
+    return None
+
+
+def _space_domain(text):
+    """« la sphère unité », "the sphere of radius 2", « le cube [0,1]^3 », "the box [0,1]x[0,2]x[0,3]" ->
+    ("ball", R) or ("box", a, b, c, d, e, f); or None."""
+    t = text.strip().rstrip(".")
+    if re.match(r"^(?:la\s+|the\s+)?(?:sph[eè]re\s+unit[eé]|unit\s+sphere|boule\s+unit[eé]|unit\s+ball)$", t, re.I):
+        return ("ball", sp.Integer(1))
+    m = (re.match(r"^(?:la\s+)?(?:sph[eè]re|boule)\s+(?:de\s+centre\s+(?:O|\(0\s*,\s*0\s*,\s*0\))\s+)?(?:et\s+)?de\s+rayon\s+(\S+)$", t, re.I)
+         or re.match(r"^(?:the\s+)?(?:sphere|ball)\s+(?:of|with)\s+radius\s+(\S+)(?:\s+(?:centered|centred)\s+at\s+(?:the\s+)?origin)?$", t, re.I))
+    if m:
+        return ("ball", parse_math(m.group(1)))
+    m = re.match(r"^(?:la\s+sph[eè]re\s+|the\s+sphere\s+)?x\s*\^\s*2\s*\+\s*y\s*\^\s*2\s*\+\s*z\s*\^\s*2\s*=\s*(\S+)$", t, re.I)
+    if m:
+        return ("ball", sp.sqrt(parse_math(m.group(1))))
+    if re.match(r"^(?:le\s+|the\s+)?(?:cube\s+unit[eé]|unit\s+cube)$", t, re.I):
+        return ("box", 0, 1, 0, 1, 0, 1)
+    iv = r"\[\s*([^,\]]+)\s*,\s*([^\]]+)\]"
+    m = re.match(rf"^(?:le\s+|the\s+|la\s+surface\s+du\s+|the\s+surface\s+of\s+the\s+)?(?:cube|pav[eé]|box)?\s*{iv}\s*(?:\^\s*3|(?:x|×|\*)\s*{iv}\s*(?:x|×|\*)\s*{iv})$", t, re.I)
+    if m:
+        g = m.groups()
+        a, b = parse_math(g[0]), parse_math(g[1])
+        if g[2] is None:
+            return ("box", a, b, a, b, a, b)
+        return ("box", a, b, parse_math(g[2]), parse_math(g[3]), parse_math(g[4]), parse_math(g[5]))
+    return None
+
+
+def _domain_tex(D):
+    if D[0] == "disk":
+        return rf"x^2 + y^2 \leq {tex(D[1] ** 2)}"
+    if D[0] == "rect":
+        return rf"[{tex(D[1])}, {tex(D[2])}] \times [{tex(D[3])}, {tex(D[4])}]"
+    if D[0] == "ball":
+        return rf"x^2 + y^2 + z^2 \leq {tex(D[1] ** 2)}"
+    return r" \times ".join(rf"[{tex(D[k])}, {tex(D[k + 1])}]" for k in (1, 3, 5))
+
+
+def _domain_txt(D):
+    if D[0] == "disk":
+        return f"x² + y² ≤ {txt(D[1] ** 2)}"
+    if D[0] == "rect":
+        return f"[{txt(D[1])}, {txt(D[2])}] × [{txt(D[3])}, {txt(D[4])}]"
+    if D[0] == "ball":
+        return f"x² + y² + z² ≤ {txt(D[1] ** 2)}"
+    return " × ".join(f"[{txt(D[k])}, {txt(D[k + 1])}]" for k in (1, 3, 5))
+
+
+def _integrate_plane(g, D):
+    """∬_D g dA, in polar coordinates on a disk; (value, how) with how a (latex, text) description."""
+    x, y = _XYZ[:2]
+    r, th = Symbol("r", positive=True), Symbol("theta", real=True)
+    with time_limit(8):
+        if D[0] == "disk":
+            h = sp.simplify(g.subs({x: r * sp.cos(th), y: r * sp.sin(th)}) * r)
+            v = sp.integrate(h, (r, 0, D[1]), (th, 0, 2 * sp.pi))
+            how = (rf"\int_0^{{2\pi}}\!\!\int_0^{{{tex(D[1])}}} {paren_tex(h)}\, dr\, d\theta", f"∫∫ {_ptxt(h)} dr dθ, r ∈ [0, {txt(D[1])}], θ ∈ [0, 2π]")
+        else:
+            v = sp.integrate(g, (x, D[1], D[2]), (y, D[3], D[4]))
+            how = (rf"\int_{{{tex(D[3])}}}^{{{tex(D[4])}}}\!\!\int_{{{tex(D[1])}}}^{{{tex(D[2])}}} {paren_tex(g)}\, dx\, dy",
+                   f"∫∫ {_ptxt(g)} dx dy")
+        v = sp.simplify(v)
+    if v.has(Integral):
+        raise ParseError(T("Intégrale non calculée exactement."))
+    return v, how
+
+
+def _integrate_space(g, D):
+    x, y, z = _XYZ
+    rho, ph, th = Symbol("rho", positive=True), Symbol("phi", real=True), Symbol("theta", real=True)
+    with time_limit(10):
+        if D[0] == "ball":
+            h = sp.simplify(g.subs({x: rho * sp.sin(ph) * sp.cos(th), y: rho * sp.sin(ph) * sp.sin(th), z: rho * sp.cos(ph)}) * rho ** 2 * sp.sin(ph))
+            v = sp.integrate(h, (rho, 0, D[1]), (ph, 0, sp.pi), (th, 0, 2 * sp.pi))
+            how = (rf"\int_0^{{2\pi}}\!\!\int_0^{{\pi}}\!\!\int_0^{{{tex(D[1])}}} {paren_tex(h)}\, d\rho\, d\varphi\, d\theta",
+                   f"∫∫∫ {_ptxt(h)} dρ dφ dθ")
+        else:
+            v = sp.integrate(g, (x, D[1], D[2]), (y, D[3], D[4]), (z, D[5], D[6]))
+            how = (rf"\iiint {paren_tex(g)}\, dx\, dy\, dz", f"∫∫∫ {_ptxt(g)} dx dy dz")
+        v = sp.simplify(v)
+    if v.has(Integral):
+        raise ParseError(T("Intégrale non calculée exactement."))
+    return v, how
+
+
+def _boundary_circulation(P, Q, D):
+    """∮ P dx + Q dy along the positively oriented boundary of D."""
+    x, y = _XYZ[:2]
+    t = Symbol("t", real=True)
+    with time_limit(6):
+        if D[0] == "disk":
+            R = D[1]
+            X_, Y_ = R * sp.cos(t), R * sp.sin(t)
+            return sp.simplify(sp.integrate((P.subs({x: X_, y: Y_}) * sp.diff(X_, t) + Q.subs({x: X_, y: Y_}) * sp.diff(Y_, t)), (t, 0, 2 * sp.pi)))
+        a, b, c, d = D[1:]
+        tot = (sp.integrate(P.subs(y, c), (x, a, b)) + sp.integrate(Q.subs(x, b), (y, c, d))
+               - sp.integrate(P.subs(y, d), (x, a, b)) - sp.integrate(Q.subs(x, a), (y, c, d)))
+        return sp.simplify(tot)
+
+
+def _curve_tuple(text):
+    """'(cos t, sin t, t)' or 'x = cos t, y = sin t, z = t' -> coordinates in t, or None."""
+    t = text.strip()
+    m = re.match(r"^x\s*=\s*(.+?)\s*,\s*y\s*=\s*(.+?)(?:\s*,\s*z\s*=\s*(.+?))?$", t)
+    parts = [g for g in m.groups() if g] if m else None
+    if parts is None and t[:1] + t[-1:] in ("()", "[]"):
+        parts = split_top(t[1:-1], (",", ";"))
+    if not parts or len(parts) not in (2, 3):
+        return None
+    tt = Symbol("t", real=True)
+    return [parse_math(p, exclude={"t"}).subs(Symbol("t"), tt) for p in parts]
+
+
+def handle_vector_calculus(q, res):
+    t = q.strip().rstrip(" ?").replace("’", "'")
+    # ---- is the field conservative?
+    m = (re.match(r"^(?:le\s+champ\s+(?:de\s+vecteurs\s+|vectoriel\s+)?(?:F\s*=\s*)?)?(?P<F>\(.+\))\s+(?:d[eé]rive[- ]t[- ]il\s+d'un\s+potentiel(?:\s+scalaire)?|"
+                  r"est[- ]il\s+(?:conservatif|un\s+champ\s+de\s+gradients?|un\s+gradient|irrotationnel))$", t, re.I)
+         or re.match(r"^is\s+(?:the\s+(?:vector\s+)?field\s+)?(?:F\s*=\s*)?(?P<F>\(.+\))\s+(?:conservative|a\s+gradient(?:\s+field)?|path[- ]independent)$", t, re.I))
+    if m:
+        F = _vfield(m.group("F"))
+        conds = _closed_conditions(F)
+        ok = all(sp.simplify(a - b) == 0 for _, _, a, b in conds)
+        res.interpretation(rf"\vec F = {_tuple_tex(F)}", f"F = {_tuple_txt(F)}")
+        res.add(T("Résultat"), note(T("Oui : le champ dérive d'un potentiel (il est conservatif).") if ok else
+                                    T("Non : le champ ne dérive pas d'un potentiel.")), primary=True)
+        res.add(T("Critère"), [note(T("Sur ℝ² ou ℝ³ (un ouvert étoilé), F dérive d'un potentiel si et seulement si ses dérivées croisées "
+                                      "sont égales (rot F = 0) :"))] + _conditions_items(F))
+        if ok:
+            phi = _potential(F)
+            res.add(T("Potentiel"), [item(latex=rf"\varphi({', '.join(str(v) for v in _XYZ[:len(F)])}) = {tex(phi)} + C",
+                                          text=f"φ = {txt(phi)} + C"), note(T("On vérifie que ∇φ = F."))])
+        return True
+    # ---- potential of a field
+    m = (re.match(r"^(?:un\s+|le\s+)?potentiel\s+(?:scalaire\s+)?(?:du\s+champ\s+(?:de\s+vecteurs\s+|vectoriel\s+)?|de\s+)(?:F\s*=\s*)?(?P<F>\(.+\))$", t, re.I)
+         or re.match(r"^(?:a\s+|the\s+)?(?:scalar\s+)?potential(?:\s+function)?\s+(?:of|for)\s+(?:the\s+(?:vector\s+)?field\s+)?(?:F\s*=\s*)?(?P<F>\(.+\))$", t, re.I))
+    if m:
+        F = _vfield(m.group("F"))
+        res.interpretation(rf"\nabla \varphi = {_tuple_tex(F)}", f"∇φ = {_tuple_txt(F)}")
+        conds = _closed_conditions(F)
+        if not all(sp.simplify(a - b) == 0 for _, _, a, b in conds):
+            res.add(T("Résultat"), note(T("Ce champ ne dérive d'aucun potentiel : ses dérivées croisées diffèrent.")), primary=True)
+            res.add(T("Critère"), _conditions_items(F))
+            return True
+        phi = _potential(F)
+        X = _XYZ[:len(F)]
+        res.add(T("Potentiel"), item(latex=rf"\varphi({', '.join(map(str, X))}) = {tex(phi)} + C", text=f"φ = {txt(phi)} + C"), primary=True)
+        steps = [item(latex=rf"\varphi = \int {paren_tex(F[0])}\, dx = {tex(sp.integrate(F[0], X[0]))} + g({', '.join(map(str, X[1:]))})",
+                      text=f"φ = ∫ {txt(F[0])} dx = {txt(sp.integrate(F[0], X[0]))} + g")]
+        res.add(T("Méthode"), steps + [note(T("On dérive par rapport aux autres variables et on identifie avec les autres composantes."))]
+                + _conditions_items(F))
+        return True
+    # ---- Green's theorem
+    m = (re.match(r"^(?:le\s+)?(?:th[eé]or[eè]me\s+de\s+green(?:[- ]riemann)?|formule\s+de\s+green(?:[- ]riemann)?)\s+(?:pour|avec)\s+"
+                  r"P\s*=\s*(?P<P>.+?)\s*(?:,|et)\s*Q\s*=\s*(?P<Q>.+?)\s+(?:sur|dans)\s+(?P<D>.+)$", t, re.I)
+         or re.match(r"^(?:green'?s\s+theorem)\s+(?:for|with)\s+P\s*=\s*(?P<P>.+?)\s*(?:,|and)\s*Q\s*=\s*(?P<Q>.+?)\s+(?:on|over|in|for)\s+(?P<D>.+)$", t, re.I))
+    if m:
+        P, Q = parse_math(m.group("P")), parse_math(m.group("Q"))
+        D = _plane_domain(m.group("D"))
+        if D is None:
+            raise ParseError(T("Domaine non reconnu : le disque unité, un disque de rayon R ou un rectangle [a,b] x [c,d]."))
+        x, y = _XYZ[:2]
+        g = sp.simplify(sp.diff(Q, x) - sp.diff(P, y))
+        val, how = _integrate_plane(g, D)
+        res.interpretation(rf"\oint_{{\partial D}} {paren_tex(P)}\, dx + {paren_tex(Q)}\, dy,\quad D : {_domain_tex(D)}",
+                           f"∮ {txt(P)} dx + {txt(Q)} dy, D : {_domain_txt(D)}")
+        res.add(T("Résultat"), eq_item(Symbol("I"), val), primary=True)
+        res.add(T("Formule de Green-Riemann"), [item(latex=r"\oint_{\partial D} P\, dx + Q\, dy = \iint_D \left(\frac{\partial Q}{\partial x} - \frac{\partial P}{\partial y}\right) dA",
+                                                     text="∮ P dx + Q dy = ∬ (∂Q/∂x − ∂P/∂y) dA"),
+                                                note(T("le bord étant parcouru dans le sens direct"))])
+        res.add(T("Calcul"), [item(latex=rf"\frac{{\partial Q}}{{\partial x}} - \frac{{\partial P}}{{\partial y}} = {tex(g)}", text=f"∂Q/∂x − ∂P/∂y = {txt(g)}"),
+                              item(latex=rf"\iint_D {paren_tex(g)}\, dA = {how[0]} = {tex(val)}", text=f"∬ {_ptxt(g)} dA = {how[1]} = {txt(val)}")])
+        try:
+            circ = _boundary_circulation(P, Q, D)
+            if sp.simplify(circ - val) == 0:
+                res.add(T("Vérification sur le bord"), item(latex=rf"\oint_{{\partial D}} P\, dx + Q\, dy = {tex(circ)}", text=f"∮ = {txt(circ)}",
+                                                             caption=T("intégrale curviligne calculée directement")))
+        except (Timeout, Exception):  # noqa: BLE001 - the check is optional
+            pass
+        if sp.simplify(g - 2) == 0:
+            res.add(T("Aire"), note(T("Avec P = −y, Q = x, l'intégrale vaut deux fois l'aire de D.")))
+        return True
+    # ---- flux through a closed surface (divergence theorem)
+    m = (re.match(r"^(?:le\s+)?flux\s+(?:sortant\s+)?(?:du\s+champ\s+(?:de\s+vecteurs\s+)?)?(?:de\s+)?(?:F\s*=\s*)?(?P<F>\(.+\))\s+"
+                  r"(?:[aà]\s+travers|au\s+travers\s+de|sortant\s+de|hors\s+de)\s+(?P<S>.+)$", t, re.I)
+         or re.match(r"^(?:the\s+)?(?:outward\s+)?flux\s+of\s+(?:the\s+(?:vector\s+)?field\s+)?(?:F\s*=\s*)?(?P<F>\(.+\))\s+(?:through|across|out\s+of)\s+(?P<S>.+)$", t, re.I))
+    if m:
+        F = _vfield(m.group("F"), dims=(3,))
+        D = _space_domain(m.group("S"))
+        if D is None:
+            raise ParseError(T("Surface non reconnue : la sphère unité, une sphère de rayon R ou le bord d'un pavé [a,b] x [c,d] x [e,f]."))
+        x, y, z = _XYZ
+        div = sp.simplify(sum(sp.diff(F[i], _XYZ[i]) for i in range(3)))
+        val, how = _integrate_space(div, D)
+        res.interpretation(rf"\iint_{{\partial V}} \vec F \cdot \vec n\, dS,\ \vec F = {_tuple_tex(F)},\ V : {_domain_tex(D)}",
+                           T("flux de F = %(F)s, V : %(V)s", F=_tuple_txt(F), V=_domain_txt(D)))
+        res.add(T("Flux sortant"), eq_item(Symbol("Phi"), val), primary=True)
+        res.add(T("Théorème de la divergence (Green-Ostrogradski)"),
+                item(latex=r"\iint_{\partial V} \vec F \cdot \vec n\, dS = \iiint_V \operatorname{div} \vec F\, dV", text="∯ F·n dS = ∭ div F dV"))
+        res.add(T("Calcul"), [item(latex=rf"\operatorname{{div}} \vec F = {tex(div)}", text=f"div F = {txt(div)}"),
+                              item(latex=rf"\iiint_V {paren_tex(div)}\, dV = {how[0]} = {tex(val)}", text=f"∭ {_ptxt(div)} dV = {how[1]} = {txt(val)}")])
+        if D[0] == "ball":
+            res.add(T("Coordonnées sphériques"), item(latex=r"x = \rho \sin\varphi \cos\theta,\ y = \rho \sin\varphi \sin\theta,\ z = \rho \cos\varphi,\ "
+                                                            r"dV = \rho^2 \sin\varphi\, d\rho\, d\varphi\, d\theta",
+                                                      text="x = ρ sin φ cos θ, y = ρ sin φ sin θ, z = ρ cos φ, dV = ρ² sin φ dρ dφ dθ"))
+        return True
+    # ---- length of a parametrised curve
+    m = (re.match(r"^(?:la\s+)?longueur\s+(?:d'arc\s+)?(?:de\s+(?:la\s+courbe|l'h[eé]lice|l'arc|la\s+trajectoire)|du\s+chemin)\s+(?:param[eé]tr[eé]e\s+(?:par\s+)?)?(?P<C>.+)$", t, re.I)
+         or re.match(r"^(?:the\s+)?(?:arc\s+)?length\s+of\s+(?:the\s+)?(?:(?:parametric\s+)?curve|helix|path|arc)?\s*(?P<C>.+)$", t, re.I))
+    if m:
+        c = re.sub(r",?\s+(?:(?:pour|for|with|avec)\s+)?t\s+(?=(?:de|from|entre|between)\b)", " ", m.group("C").strip())
+        c = re.sub(r",?\s+(?:(?:pour|for|with|avec)\s+)?t\s*(?:∈|in)\s*\[\s*(.+?)\s*,\s*(.+?)\s*\]$", r" de \1 à \2", c)
+        body, _, lo, hi = extract_range(c)
+        coords = _curve_tuple(re.sub(r"\s*,\s*$", "", body.strip()))
+        if coords is not None and lo is not None:
+            tt = Symbol("t", real=True)
+            a, b = parse_math(lo), parse_math(hi)
+            speed2 = sp.simplify(sum(sp.diff(c, tt) ** 2 for c in coords))
+            speed = sp.sqrt(speed2)
+            speed_s = sp.simplify(sp.trigsimp(speed))
+            if (a >= 0) == True:                    # t > 0 on the interval: |t| = t  # noqa: E712
+                tp = Symbol("t", positive=True)
+                speed_s = sp.simplify(speed_s.subs(tt, tp)).subs(tp, tt)
+            res.interpretation(rf"\int_{{{tex(a)}}}^{{{tex(b)}}} \lVert \gamma'(t) \rVert\, dt,\ \gamma(t) = {_tuple_tex(coords)}",
+                               f"∫ ‖γ'(t)‖ dt, γ(t) = {_tuple_txt(coords)}, t ∈ [{txt(a)}, {txt(b)}]")
+            exact = None
+            try:
+                with time_limit(6):
+                    exact = sp.simplify(sp.integrate(speed_s, (tt, a, b)))
+                if exact.has(Integral):
+                    exact = None
+            except Timeout:
+                exact = None
+            if exact is not None:
+                res.add(T("Longueur"), eq_item(Symbol("L"), exact), primary=True)
+            else:
+                num = sp.Integral(speed_s, (tt, a, b)).evalf(12)
+                res.add(T("Longueur"), item(latex=rf"L \approx {tex(num)}", text=f"L ≈ {num}"), primary=True)
+            d = [sp.diff(c, tt) for c in coords]
+            res.add(T("Calcul"), [item(latex=rf"\gamma'(t) = {_tuple_tex(d)}", text=f"γ'(t) = {_tuple_txt(d)}"),
+                                  item(latex=rf"\lVert \gamma'(t) \rVert = {tex(speed_s)}", text=f"‖γ'(t)‖ = {txt(speed_s)}"),
+                                  item(latex=rf"L = \int_{{{tex(a)}}}^{{{tex(b)}}} {paren_tex(speed_s)}\, dt", text=f"L = ∫ {_ptxt(speed_s)} dt")])
+            return True
+    # ---- area of a graph surface z = f(x, y) over a plane domain
+    m = (re.match(r"^(?:l'\s*)?aire\s+(?:de\s+la\s+(?:portion\s+de\s+)?surface|du\s+graphe)\s+(?:z\s*=\s*)?(?P<f>.+?)\s+(?:au[- ]dessus\s+d[ue]|sur|pour)\s+(?P<D>.+)$", t, re.I)
+         or re.match(r"^(?:the\s+)?(?:surface\s+)?area\s+of\s+(?:the\s+(?:surface|graph|part\s+of\s+the\s+surface)\s+)?z\s*=\s*(?P<f>.+?)\s+(?:over|above|for|on|inside)\s+(?P<D>.+)$", t, re.I))
+    if m:
+        D = _plane_domain(m.group("D"))
+        if D is None:
+            return False
+        f = parse_math(m.group("f"))
+        x, y = _XYZ[:2]
+        if not f.free_symbols <= {x, y}:
+            return False
+        g = sp.simplify(sp.sqrt(1 + sp.diff(f, x) ** 2 + sp.diff(f, y) ** 2))
+        res.interpretation(rf"\iint_D \sqrt{{1 + f_x^2 + f_y^2}}\, dA,\ z = {tex(f)},\ D : {_domain_tex(D)}", T("aire de z = %(f)s, D : %(D)s", f=txt(f), D=_domain_txt(D)))
+        try:
+            val, how = _integrate_plane(g, D)
+            res.add(T("Aire"), eq_item(Symbol("A"), val), primary=True)
+        except (ParseError, Timeout):
+            how = None
+            xr, yr = Symbol("r", positive=True), Symbol("theta")
+            if D[0] == "disk":
+                h = g.subs({x: xr * sp.cos(yr), y: xr * sp.sin(yr)}) * xr
+                num = sp.Integral(h, (xr, 0, D[1]), (yr, 0, 2 * sp.pi)).evalf(10)
+            else:
+                num = sp.Integral(g, (x, D[1], D[2]), (y, D[3], D[4])).evalf(10)
+            res.add(T("Aire"), item(latex=rf"A \approx {tex(num)}", text=f"A ≈ {num}"), primary=True)
+        rows = [item(latex=rf"\sqrt{{1 + f_x^2 + f_y^2}} = {tex(g)}", text=f"√(1 + f_x² + f_y²) = {txt(g)}")]
+        if how:
+            rows.append(item(latex=rf"A = {how[0]}", text=f"A = {how[1]}"))
+        res.add(T("Calcul"), rows)
+        return True
+    return False
