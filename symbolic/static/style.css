@@ -189,6 +189,8 @@ code { font-family: var(--mono); font-size: .92em; background: var(--surface-2);
 .math { overflow-x: auto; overflow-y: hidden; max-width: 100%; padding: 2px 0; flex: 1; --math-bg: var(--surface-1); }
 .math .katex-display { margin: 6px 0; text-align: left; }
 .math .katex-display > .katex { text-align: left; }
+/* a table too wide for its box, shown with its rows and columns swapped (app.js), in a slightly smaller size */
+.math.narrow .katex { font-size: 1em; }
 /* too wide for its box: broken after "=", "+"… (app.js), the next lines indented */
 .math.wrap { line-height: 2.1; padding: 4px 0 4px 1.2em; text-indent: -1.2em; }
 /* still too wide: a shadow on the side that has more, hidden at the ends by the background scrolling with it */

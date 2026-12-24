@@ -5,6 +5,7 @@ from .analysis import area_between_steps, extrema_steps, implicit_steps, laplace
 from .arith import base_steps, congruence_steps, factor_steps, fraction_steps, gcd_steps, modinv_steps, to_decimal_steps
 from .calculus import derivative_steps, integral_steps, limit_steps, series_steps
 from .core import NoSteps, Step, flatten, m
+from .fourier import fourier_steps
 from .inequality import inequality_steps
 from .sums import sum_steps
 from .linalg import eigen_steps, kernel_steps, rank_steps
@@ -19,5 +20,5 @@ __all__ = [
     "inequality_steps", "sum_steps", "area_between_steps", "extrema_steps", "implicit_steps", "laplace_steps",
     "recurrence_steps", "tangent_steps", "base_steps", "congruence_steps", "fraction_steps", "modinv_steps",
     "to_decimal_steps", "complete_square_steps", "partial_fraction_steps", "poly_division_steps", "rational_simplify_steps",
-    "eigen_steps", "kernel_steps", "rank_steps",
+    "eigen_steps", "kernel_steps", "rank_steps", "fourier_steps",
 ]

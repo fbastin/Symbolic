@@ -45,19 +45,24 @@
      sideways, with a shadow on the side where there is more. Done again whenever the box changes width: rotation,
      steps opened. */
   const fittedWidth = new WeakMap();
-  function setMath(node, wrap) {
-    const latex = node.dataset.latex;
+  function setMath(node, wrap, narrow) {
+    const latex = narrow ? node.dataset.narrow : node.dataset.latex;
     katex.render(wrap ? "\\displaystyle " + breakable(latex) : latex, node,
                  { displayMode: !wrap, throwOnError: false, output: "html" });
     node.classList.toggle("wrap", wrap);
+    node.classList.toggle("narrow", !!narrow);
   }
+  /* A formula may come with a narrow form (a table with its rows and columns swapped): shown when the usual one
+     does not fit. */
   function fitMath(node) {
     const width = node.clientWidth;
     if (!width || fittedWidth.get(node) === width || !node.isConnected) return;
     fittedWidth.set(node, width);
     try {
-      if (node.classList.contains("wrap")) setMath(node, false);
-      if (node.scrollWidth > width + 1) setMath(node, true);
+      if (node.classList.contains("wrap") || node.classList.contains("narrow")) setMath(node, false, false);
+      const narrow = !!node.dataset.narrow && node.scrollWidth > width + 1;
+      if (narrow) setMath(node, false, true);
+      if (node.scrollWidth > width + 1) setMath(node, true, narrow);
     } catch (e) { /* keep what is there */ }
     node.classList.toggle("scrolls", node.scrollWidth > width + 1);
   }
@@ -72,11 +77,12 @@
     });
   }
 
-  function renderMath(latex, node) {
+  function renderMath(latex, node, narrow) {
     if (window.katex) {
       try {
         katex.render(latex, node, { displayMode: true, throwOnError: false, output: "html" });
         node.dataset.latex = latex;
+        if (narrow) node.dataset.narrow = narrow;
         if (fitter) fitter.observe(node);
         return;
       } catch (e) { /* fall back to raw text */ }
@@ -222,7 +228,7 @@
       } else {
         const m = document.createElement("div");
         m.className = "math";
-        renderMath(it.latex, m);
+        renderMath(it.latex, m, it.narrow);
         row.appendChild(m);
       }
       texts.push((it.caption ? it.caption + t("captionSep") : "") + (it.text ?? it.plain ?? ""));

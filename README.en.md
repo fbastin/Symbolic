@@ -141,6 +141,7 @@ time or show all at once. Adding “step by step”, “show steps”, « étape
 | Inequalities | linear (the direction flips when dividing by a negative number), absolute value (a double inequality or the union of two inequalities), sign tables of products and quotients (critical values, excluded values); the result is compared with SymPy's |
 | Sums | sum of a constant term, finite geometric sums and series (convergent when \|q\| < 1), standard sums Σk, Σk², Σk³ by linearity, telescoping sums (partial fractions) |
 | Polynomials and fractions | long division term by term, partial fractions (prior division, factoring the denominator, cover-up method or comparing coefficients), vertex form, simplifying a rational function (excluded values), sum of fractions (common denominator) |
+| Fourier series | formulas for the coefficients, parity (integral over [0, L] doubled), sin(nπ) = 0 and cos(nπ) = (−1)^n, products of sines and cosines turned into sums, repeated integration by parts, antiderivative of e^(px) cos(kx); the values of n where the general formula does not apply (n = 1 for \|sin x\|) are given apart; each coefficient is compared with the engine's |
 | Modular arithmetic and bases | modular inverse (Euclid then back-substitution for Bézout), linear congruence ax ≡ b (gcd, division, inverse), change of base (repeated division, powers of the base) |
 | Analysis (more) | implicit derivative, equation of the tangent, extrema (second derivative or change of sign), area between two curves (intersection points, splitting), limits 1^∞, 0^0, ∞^0 (e^(v ln u) then L'Hôpital), Laplace transform (table, linearity, frequency shift), equations a^f = b^g (logarithms) |
 | Recurrences | arithmetic, geometric and arithmetic-geometric sequences (fixed point), second-order linear recurrences (characteristic equation, double root), initial conditions |
@@ -182,12 +183,14 @@ symbolic/
   locales/      English translations (en_*.py), keyed by the French text
   sandbox.py    confinement of the computing process (Landlock + seccomp)
   steps/        step-by-step solutions (calculus.py, algebra.py, arith.py, transforms.py,
-                ode.py, ode_nonlinear.py, inequality.py, sums.py, polynomials.py, analysis.py, linalg.py)
+                ode.py, ode_nonlinear.py, inequality.py, sums.py, polynomials.py, analysis.py, linalg.py,
+                fourier.py)
   server.py     HTTP server (stdlib) + isolated execution of the queries
   static/       web interface (index.html, i18n.js, app.js, plot.js, style.css)
 tests/          end-to-end tests of the engine, the confinement and the translations
 tools/          check_readme.py: runs every example of both READMEs through the engine;
-                golden.py: compares the answers with those of tests/golden.json
+                golden.py: compares the answers with those of tests/golden.json;
+                phone_audit.py: shows every example at phone width and reports what sticks out
 docs/           README screenshots
 deploy/         hosting on slashbin.net (systemd service, script), synchronization with Earth
 ```

@@ -1787,5 +1787,58 @@ class ThirteenthRoundTests(unittest.TestCase):
         self.assertIn("≈ 48.7477 L", texts(self.fr("volume de 2 mol de gaz à 20 °C et 1 bar")["Volume"]))
 
 
+class Round13FinishTests(unittest.TestCase):
+    """After round 13: Laurent plot, Fourier coefficients step by step, narrow progress table, English numbers and
+    chemistry phrasings, French queries in the English interface."""
+
+    def steps(self, query, lang, title):
+        pod = answer_pods(query, lang)[title]
+        return " ".join((s.get("text") or "") + " " + (s.get("latex") or "") for s in pod.get("steps", []))
+
+    def test_laurent_plot(self):
+        pod = answer_pods("série de Laurent de 1/(z(z-1)) en 0", "fr")["Sur l'axe réel"]
+        self.assertEqual(pod["plot"]["type"], "line")
+        self.assertIn("0 < |z| < 1", texts(pod))
+
+    def test_fourier_steps(self):
+        s = self.steps("série de Fourier de x^2 sur [-pi, pi]", "fr", "Coefficients")
+        self.assertIn("f est paire", s)
+        self.assertIn("Intégration par parties 2 fois", s)
+        self.assertIn(r"a_n = \frac{2}{\pi} \cdot", s)
+        s = self.steps("Fourier series of |sin x|", "en", "Coefficients")
+        self.assertIn("Turn the product into a sum (for n ≠ 1", s)
+        self.assertIn("For n = 1, the general formula does not apply", s)
+        self.assertIn("Deux intégrations par parties", self.steps("série de Fourier de e^x sur [-pi, pi]", "fr", "Coefficients"))
+
+    def test_narrow_progress_table(self):
+        it = answer_pods("réactif limitant de 2H2 + O2 -> 2H2O avec 3 mol de H2 et 1 mol de O2", "fr")["Tableau d'avancement"]["items"][0]
+        self.assertTrue(it["narrow"].startswith(r"\begin{array}{l|ccc}"))
+        self.assertIn(r"\mathrm{O_{2}} & 1 & 1 - x & 0", it["narrow"])
+        table = texts(answer_pods("limiting reagent of N2 + 3H2 -> 2NH3 with 14 g N2 and 4 g H2", "en")["Progress table"])
+        self.assertIn("during: N2 = 0.49975 - x, H2 = 1.98413 - 3x", table)
+
+    def test_english_numbers(self):
+        self.assertEqual(texts(answer_pods("15% of 2,500", "en")["Result"]), "375")
+        self.assertEqual(texts(answer_pods("1,000,000 / 8", "en")["Result"]), "125000")
+        self.assertEqual(texts(answer_pods("gcd(12,180)", "en")["Result"]), "12")
+        self.assertEqual(texts(answer_pods("0,5 + 1", "en")["Result"]), "1.5")
+        self.assertIn("count = 2", texts(answer_pods("3,5", "en")["Statistics"]))
+        out = answer("derivative of (x^2, 5x)", "en")
+        self.assertNotIn("Internal error", out.get("error") or "")
+
+    def test_french_query_in_english_interface(self):
+        self.assertEqual(texts(answer_pods("diluer 10 fois une solution à 0,1 mol/L", "en")["Final concentration"]), "c_f = 0.01 mol/L")
+        self.assertEqual(texts(answer_pods("pH d'une solution d'acide chlorhydrique à 0,01 mol/L", "en")["pH"]), "2")
+
+    def test_english_chemistry(self):
+        self.assertEqual(texts(answer_pods("pH of a 0.01 mol/L HCl solution", "en")["pH"]), "2")
+        self.assertEqual(texts(answer_pods("mass concentration of 5 g of NaCl in 200 mL", "en")["Mass concentration"]), "25 g/L")
+        self.assertIn("mol/L", texts(answer_pods("molar concentration of 5.85 g of NaCl in 500 mL", "en")["Molar concentration"]))
+        self.assertIn("mol", texts(answer_pods("number of moles in 18 g of H2O", "en")["Amount of substance"]))
+        self.assertEqual(texts(answer_pods("pH of a buffer of 0.2 M ammonia and 0.1 M ammonium chloride", "en")["pH"]), "pH ≈ 9.55103")
+        self.assertEqual(texts(answer_pods("absorbance 0.5 with molar absorptivity 1000 L/mol/cm and path length 1 cm", "en")["Concentration"]),
+                         "c = 0.0005 mol/L")
+
+
 if __name__ == "__main__":
     unittest.main()

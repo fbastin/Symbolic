@@ -8,6 +8,7 @@ import re
 import sympy as sp
 from sympy import I, Symbol
 
+from .. import plotting
 from .. import steps as st
 from ..steps.core import paren
 from ..i18n import T
@@ -678,6 +679,7 @@ def handle_complex_analysis(q, res):
         res.add(T("Résidu"), item(latex=rf"\operatorname{{Res}}(f, {tex(a)}) = c_{{-1}} = {tex(coeffs.get(-1, 0))}",
                                   text=f"Res = {txt(coeffs.get(-1, 0))}"))
         res.add(T("Nature"), note(_kind_text(kind, value)[:1].upper() + _kind_text(kind, value)[1:] + "."))
+        res.pod(T("Sur l'axe réel"), lambda: _real_axis_plot(f, a, coeffs))
         return True
 
     # ---- contour integral by the residue theorem
@@ -796,6 +798,28 @@ def handle_complex_analysis(q, res):
                                         "z^a = e^(a Log z).")))
         return True
     return False
+
+
+def _real_axis_plot(f, a, coeffs):
+    """f and its truncated Laurent series for real z near a real point a, when f is real there. The window
+    reaches past the nearest other singularity, where the series stops converging."""
+    if not a.is_real or f.has(I) or f.free_symbols != {_Z}:
+        return None
+    x = Symbol("x", real=True)
+    g = f.subs(_Z, x)
+    others = [abs(complex(sp.N(p)) - float(a)) for p in _candidates(f) if p != a]
+    R = min(others, default=None)
+    half = 3.0 if not R else min(3.0, max(1.5 * R, 0.5))
+    partial = sum(c * (x - a) ** k for k, c in coeffs.items())
+    c = float(a)
+    out = plotting.line_plot(x, [(rf"f(x) = {tex(g)}", g),
+                                 (T(r"\text{série de Laurent tronquée}"), partial)], xrange=(c - half, c + half))
+    if out is None or not R:
+        return out
+    r = txt(sp.Integer(round(R))) if abs(R - round(R)) < 1e-12 else f"{R:.3g}"
+    disc = f"|z − {txt(a)}|" if a != 0 else "|z|"
+    return {"items": [note(T("La série converge pour 0 < %(d)s < %(r)s : au-delà, la somme tronquée s'écarte de f.",
+                             d=disc, r=r))], "plot": out}
 
 
 def _shown(text, f):

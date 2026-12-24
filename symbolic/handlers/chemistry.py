@@ -9,7 +9,7 @@ import sympy as sp
 from .. import chemistry as chem
 from ..i18n import T, pick
 from ..parsing import ParseError
-from .common import colon, item, note, _sci, tex
+from .common import colon, item, note, _sci, tex, txt
 from .physics import _q
 
 Symbol = sp.Symbol
@@ -101,7 +101,8 @@ def handle_chemistry(q, res):
         return True
     # amount of substance: moles <-> grams
     m = re.match(r"^(?:combien\s+de\s+moles?\s+(?:dans|y\s+a-t-il\s+dans)|nombre\s+de\s+moles?\s+(?:dans|de)|quantit[eé]\s+de\s+"
-                 r"mati[eè]re\s+(?:dans|de)|how\s+many\s+moles?\s+(?:are\s+)?(?:in|of)|moles?\s+(?:in|of))\s+(?P<g>\d+(?:[.,]\d+)?)\s*"
+                 r"mati[eè]re\s+(?:dans|de)|how\s+many\s+moles?\s+(?:are\s+)?(?:in|of)|(?:the\s+)?(?:number|amount)\s+of\s+moles?\s+(?:in|of)|"
+                 r"moles?\s+(?:in|of))\s+(?P<g>\d+(?:[.,]\d+)?)\s*"
                  r"(?P<u>g|kg|mg|grammes?|grams?)\s+(?:de\s+|d['’]\s*|of\s+)?(?P<s>.+)$", q, re.I) or \
         re.match(r"^(?P<g>\d+(?:[.,]\d+)?)\s*(?P<u>g|kg|mg|grammes?|grams?)\s+(?:de\s+|d['’]\s*|of\s+)?(?P<s>.+?)\s+"
                  r"(?:en|in|to|into)\s+(?:moles?|mol)$", q, re.I)
@@ -334,6 +335,7 @@ def _solute(text):
     t = re.sub(r"^(?:une\s+solution\s+(?:aqueuse\s+)?|a\s+solution\s+of\s+|solution\s+)?(?:d'\s*|de\s+|du\s+|of\s+)?", "", text.strip(),
                flags=re.I).strip()
     t = re.sub(r"^(?:l'\s*|la\s+|le\s+|the\s+)", "", t, flags=re.I).strip()
+    t = re.sub(r"\s+(?:aqueous\s+)?solution$", "", t, flags=re.I).strip()
     f = _EXTRA_SPECIES.get(t.lower())
     if f:
         return f
@@ -404,7 +406,7 @@ def handle_solutions(q, res):
             return True
         raise ParseError(T("pH connu pour les acides et bases fortes (HCl, NaOH…) et quelques acides faibles (acide acétique…)."))
     # concentration of a solution
-    m = re.match(r"^(?:la\s+|the\s+)?(?:concentration|molarit[eé]|molarity)(?:\s+(?P<kind>massique|molaire|mass|molar))?\s+"
+    m = re.match(r"^(?:la\s+|the\s+|what\s+is\s+the\s+)?(?:(?P<kind0>mass|molar)\s+)?(?:concentration|molarit[eé]|molarity)(?:\s+(?P<kind>massique|molaire))?\s+"
                  r"(?:de\s+|d'\s*|of\s+|when\s+dissolving\s+|en\s+dissolvant\s+)?(?P<g>\d+(?:\.\d+)?)\s*(?P<gu>mg|kg|g)\s+"
                  r"(?:de\s+|d'\s*|of\s+)?(?P<s>.+?)\s+(?:dans|in|pour|for)\s+(?P<v>\d+(?:\.\d+)?)\s*(?P<vu>ml|cl|dl|l|m3|m³|litres?|liters?)"
                  r"(?:\s+(?:d'eau|of\s+water|de\s+solution|of\s+solution))?\s*\??$", low) \
@@ -428,7 +430,7 @@ def handle_solutions(q, res):
         res.add(T("Formule"), item(latex=r"C_m = \frac{m}{V},\quad c = \frac{n}{V} = \frac{m}{M\,V}", text="Cm = m / V, c = n / V = m / (M V)"))
         massic = _q(cm, r"\mathrm{g/L}", "g/L")
         molar = _q(n / V, r"\mathrm{mol/L}", "mol/L")
-        if m.groupdict().get("kind") in ("massique", "mass"):
+        if m.groupdict().get("kind") == "massique" or m.groupdict().get("kind0") == "mass":
             res.add(T("Concentration massique"), massic, primary=True)
             res.add(T("Concentration molaire"), molar)
         else:
@@ -518,6 +520,22 @@ def _couple(text):
     return None
 
 
+def _buffer_concs(text, row):
+    """([A⁻], [AH]) from « 0,1 mol/L d'acide acétique et 0,2 mol/L d'acétate de sodium », "0.1 M ammonia and 0.2 M
+    ammonium chloride": two parts, one concentration each, the acid named in exactly one of them."""
+    acid = row[0].replace("⁺", "+").replace("⁻", "-")
+    marker = r"\bacide\b|\bacid\b|ammonium|hydronium|oxonium|bicarbonate|hydrog[eé]nocarbonate|hydrogen\s*carbonate|" \
+             r"dihydrog[eé]nophosphate|dihydrogen\s+phosphate|(?<![A-Za-z0-9])" + re.escape(acid) + r"(?![A-Za-z0-9])"
+    parts = [p for p in re.split(r"\s+(?:et|and)\s+|\s*;\s*", text) if _concs(p)]
+    if len(parts) != 2 or any(len(_concs(p)) != 1 or _concs(p)[0][1] != "mol" for p in parts):
+        return None
+    acidic = [bool(re.search(marker, p, re.I)) for p in parts]
+    if acidic.count(True) != 1:
+        return None
+    k = acidic.index(True)
+    return _concs(parts[1 - k])[0][0], _concs(parts[k])[0][0]
+
+
 def _equation_amounts(text):
     """« 2H2 + O2 -> 2H2O avec 3 mol de H2 et 1 mol de O2 » -> (reactants, products, coefficients, {species: mol}, notes)."""
     m = re.search(r"([A-Z0-9(][A-Za-z0-9()\s+]*?(?:->|→|=>|⟶)\s*[A-Za-z0-9()\s+]*?[A-Za-z0-9)])(?=\s*(?:,|;|:|$|\s(?:avec|with|pour|for|si|if|en\s+partant|starting|and|et)\b))", text)
@@ -573,12 +591,17 @@ def _progress_table(reactants, products, coeffs, amounts, res, primary):
     res.interpretation(eq_tex, eq_txt)
 
     def cell(v):
-        return _amount(v)[0] if v.is_number else tex(v)
+        return _linear_amount(v)[0]
 
     head = " & ".join([r"\text{" + T("État") + "}", r"\text{" + T("Avancement") + "}"] + [chem.formula_latex(s) for s in species])
     rows = [(T("initial"), "0", init), (T("en cours"), "x", during), (T("final"), cell(xmax), final)]
     body = r" \\ ".join(" & ".join([rf"\text{{{name}}}", xv] + [cell(d[s]) for s in species]) for name, xv, d in rows)
     table = (r"\begin{array}{l|c|" + "c" * len(species) + "}" + head + r" \\ \hline " + body + r"\end{array}")
+    # the same table with one row per species, for narrow screens (phones)
+    narrow = (r"\begin{array}{l|ccc}" + " & ".join(rf"\text{{{name}}}" for name in [T("État")] + [r[0] for r in rows]) +
+              r" \\ \hline " + " & ".join([r"x\ (\mathrm{mol})"] + [r[1] for r in rows]) + r" \\ \hline " +
+              r" \\ ".join(" & ".join([chem.formula_latex(s)] + [cell(d[s]) for _, _, d in rows]) for s in species) +
+              r"\end{array}")
     lim_txt = ", ".join(limiting)
     if len(limiting) == len(reactants):
         verdict = T("Mélange stœchiométrique : tous les réactifs sont épuisés ensemble.")
@@ -589,8 +612,10 @@ def _progress_table(reactants, products, coeffs, amounts, res, primary):
             [note(verdict), item(latex=rf"x_{{\max}} = {_amount(xmax)[0]}\ \mathrm{{mol}}", text=f"x_max = {_amount(xmax)[1]} mol")] if primary == "limit"
             else [item(latex=rf"x_{{\max}} = {_amount(xmax)[0]}\ \mathrm{{mol}}", text=f"x_max = {_amount(xmax)[1]} mol"), note(verdict)],
             primary=primary in ("limit", "xmax"))
-    pod = res.add(T("Tableau d'avancement"), item(latex=table, text=pick(" ; ", "; ").join(
-        f"{name}{colon()}" + ", ".join(f"{s} = {txt_v(d[s])}" for s in species) for name, _, d in rows)), primary=primary == "table")
+    table_item = item(latex=table, text=pick(" ; ", "; ").join(
+        f"{name}{colon()}" + ", ".join(f"{s} = {txt_v(d[s])}" for s in species) for name, _, d in rows))
+    table_item["narrow"] = narrow
+    pod = res.add(T("Tableau d'avancement"), table_item, primary=primary == "table")
     res.add(T("Calcul de x_max"), [item(latex=rf"{chem.formula_latex(s)}\colon\ \frac{{{_amount(amounts[s])[0]}}}{{{nu[s]}}} = {_amount(ratios[s])[0]}\ \mathrm{{mol}}",
                                         text=f"{s}{colon()}{_amount(amounts[s])[1]} / {nu[s]} = {_amount(ratios[s])[1]} mol")
                                    for s in reactants] + [note(T("x_max est la plus petite de ces valeurs : le premier réactif épuisé arrête la réaction."))])
@@ -618,8 +643,22 @@ def _amount(v):
     return _sci(v)[0], _sci(v)[1]
 
 
+def _linear_amount(e):
+    """(latex, text) of an amount n0 ± k x in a progress table, n0 written as _amount writes it (0.49975 − x)."""
+    if getattr(e, "is_number", False):
+        return _amount(e)
+    x = next(iter(e.free_symbols))
+    c0, k = e.subs(x, 0), sp.expand(e).coeff(x)
+    kx = (tex(abs(k)) if abs(k) != 1 else "") + "x", (txt(abs(k)) if abs(k) != 1 else "") + "x"
+    if c0 == 0:
+        return ("-" if k < 0 else "") + kx[0], ("-" if k < 0 else "") + kx[1]
+    a = _amount(c0)
+    sign = "-" if k < 0 else "+"
+    return f"{a[0]} {sign} {kx[0]}", f"{a[1]} {sign} {kx[1]}"
+
+
 def txt_v(v):
-    return _amount(v)[1] if getattr(v, "is_number", False) else str(v).replace("*", "")
+    return _linear_amount(v)[1]
 
 
 def handle_chemistry_lycee(q, res):
@@ -767,7 +806,7 @@ def handle_chemistry_lycee(q, res):
         meps = re.search(r"(?:ε|epsilon|coefficient\s+d'(?:absorption|extinction)\s+molaire|molar\s+(?:absorptivity|extinction\s+coefficient))\s*(?:=|:|de|of)?\s*"
                          + _NUM, q, re.I)
         ml = re.search(r"(?:\bl\b|ℓ|longueur\s+de\s+(?:la\s+)?cuve|path\s+length|[eé]paisseur)\s*(?:=|:|de|of)?\s*" + _NUM + r"\s*(cm|mm|m)\b", q, re.I)
-        mA = re.search(r"\bA\s*=\s*" + _NUM + r"|absorbance\s+(?:de|of|=)\s*" + _NUM, q)
+        mA = re.search(r"\bA\s*=\s*" + _NUM + r"|absorbance\s+(?:de\s+|of\s+|=\s*|:\s*|is\s+)?" + _NUM + r"(?!\s*(?:cm|mm|m|L|mol)\b)", q, re.I)
         cs = _concs(q)
         if not meps or not ml:
             raise ParseError(T("Donnez ε (L/mol/cm), la longueur de cuve l et la concentration ou l'absorbance."))
@@ -850,9 +889,10 @@ def handle_chemistry_lycee(q, res):
             pka = row[2]
         mb = re.search(r"\[\s*(?:a\s*-|a⁻|base|b)\s*\]\s*=\s*(\d+(?:[.,]\d+)?(?:\s*(?:[eE]|[×x*]\s*10\^)\s*-?\d+)?)", low)
         ma = re.search(r"\[\s*(?:ah|ha|acide|acid)\s*\]\s*=\s*(\d+(?:[.,]\d+)?(?:\s*(?:[eE]|[×x*]\s*10\^)\s*-?\d+)?)", low)
-        if pka is None or not mb or not ma:
+        named = _buffer_concs(q, row) if pka is not None and row and not (mb and ma) else None
+        if pka is None or not named and (not mb or not ma):
             raise ParseError(T("Donnez le pKa, [A⁻] et [AH], par ex. « pH d'un tampon avec pKa = 4,8, [A-] = 0,1 et [AH] = 0,2 »."))
-        b, a = _num(mb.group(1).replace(",", ".")), _num(ma.group(1).replace(",", "."))
+        b, a = named or (_num(mb.group(1).replace(",", ".")), _num(ma.group(1).replace(",", ".")))
         if a == 0 or b == 0:
             raise ParseError(T("Les deux concentrations doivent être non nulles."))
         ph = pka + sp.log(b / a, 10)

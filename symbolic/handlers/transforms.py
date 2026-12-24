@@ -250,7 +250,7 @@ def handle_fourier_series(q, res):
             return None
         (an, ex_a), (bn, ex_b) = _regular(an, n), _regular(bn, n)
         first = max([1] + [j + 1 for j in list(ex_a) + list(ex_b)])
-        holder.update(a0=a0, an=an, bn=bn, first=first,
+        holder.update(a0=a0, an=an, bn=bn, first=first, ex_a=ex_a, ex_b=ex_b,
                       extra=sum(ex_a.get(j, an.subs(n, j)) * sp.cos(j * w * x) + ex_b.get(j, bn.subs(n, j)) * sp.sin(j * w * x)
                                 for j in range(1, first)))
         rows = []
@@ -279,10 +279,13 @@ def handle_fourier_series(q, res):
                                  caption=T("seuls les n pairs comptent")))
         return rows
 
-    res.pod(T("Coefficients"), coefficients, budget=12, primary=parseval is False and kind == "full" and "coefficient" in head)
+    cpod = res.pod(T("Coefficients"), coefficients, budget=12, primary=parseval is False and kind == "full" and "coefficient" in head)
     if "a0" not in holder:
         res.add(T("Résultat"), note(T("Coefficients introuvables sous forme exacte.")), primary=True)
         return True
+    res.attach_steps(cpod, lambda: st.fourier_steps([(e.subs(_X, x), lo_, hi_) for e, lo_, hi_ in pieces], x, kind, a, b, L, n,
+                                                    holder, {"an": holder["ex_a"], "bn": holder["ex_b"]}, holder["first"]),
+                     budget=8)
     a0, an, bn, first, extra = holder["a0"], holder["an"], holder["bn"], holder["first"], holder["extra"]
     general = sp.simplify(an * sp.cos(n * w * x) + bn * sp.sin(n * w * x))
     lead = a0 + extra

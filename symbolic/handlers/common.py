@@ -357,12 +357,43 @@ def _enclosing_group(q, pos):
     return q[start:]
 
 
+# words that mark a query written in French, whatever the interface language: its « 3,5 » are decimal numbers
+_FRENCH_WORDS = re.compile(r"(?<![\w'])(?:de|des|du|à|au|aux|un|une|avec|dans|pour|sur|fois|est|et|les|le|la|quel|quelle|"
+                           r"combien|calcule|calculer|calculez)(?![\w'])|(?<!\w)d'|[éèêàùç]")
+
+
+def _english_numbers(q: str) -> str:
+    """English number formats: « 1,000,000 », « 12,345.67 » (groups of three digits after commas); « 0,5 » typed
+    for 0.5 next to an operator or stuck to a variable (« 0,5x + 1 », « 2^0,5 »). Numeric tuples such as
+    gcd(12,180), (1,500) or [[1,2],[3,4]], runs such as 3,1,4 and lists such as « mean of 3,5 » stay as typed."""
+    def in_tuple(pos):
+        group = _enclosing_group(q, pos)
+        return group is not None and _PURE_TUPLE.fullmatch(group) and not (
+            re.fullmatch(r"\s*\d+,\d+\s*", group) and re.search(_UNARY_BEFORE, q[:pos]))
+
+    q = re.sub(r"(?<![\w.,])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\d,])",
+               lambda m: m.group(0) if in_tuple(m.start()) else m.group(0).replace(",", ""), q)
+    out, last = [], 0
+    for m in re.finditer(r"(?<![\w.,])\d+(,)\d+(?![\d,.])", q):
+        if in_tuple(m.start()):
+            continue
+        before, after = q[:m.start()].rstrip(), q[m.end():]
+        if (before[-1:] and before[-1] in "+-*/^=<>") or re.match(r"\s*[+\-*/^=<>]|[a-zA-Z(]", after) or \
+                re.search(_UNARY_BEFORE, q[:m.start()]):
+            out.append(q[last:m.start(1)] + ".")
+            last = m.end(1)
+    return "".join(out) + q[last:]
+
+
 def normalize_numbers(q: str) -> str:
-    """French number formats: « 1 000 000 » -> 1000000 (groups of three digits); in French, « 3,5 » -> 3.5 when
-    the comma stands alone between two digits, outside numeric tuples such as (1,2), pgcd(12,18) or [[1,2],[3,4]]
-    and runs such as 3,1,4,1; « 30 degrés » -> 30° (not before Celsius or Fahrenheit)."""
+    """French number formats: « 1 000 000 » -> 1000000 (groups of three digits); in French (interface or query),
+    « 3,5 » -> 3.5 when the comma stands alone between two digits, outside numeric tuples such as (1,2), pgcd(12,18)
+    or [[1,2],[3,4]] and runs such as 3,1,4,1; English formats otherwise (_english_numbers); « 30 degrés » -> 30°
+    (not before Celsius or Fahrenheit)."""
     q = re.sub(r"(?<![\w.,])\d{1,3}(?: \d{3})+(?![\d])(?!\s*[,.]\d{3}\b)", lambda m: m.group(0).replace(" ", ""), q)
-    if i18n.get_lang() == "fr":
+    if i18n.get_lang() != "fr" and not _FRENCH_WORDS.search(q):
+        q = _english_numbers(q)
+    else:
         out, last = [], 0
         for m in re.finditer(r"(?<![\d.])(?<!\d,)\d+(,)\d+(?!\d|,\d)", q):
             group = _enclosing_group(q, m.start())

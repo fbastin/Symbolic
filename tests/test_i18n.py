@@ -255,7 +255,7 @@ QUERIES = [
 ]
 
 
-LATEX_KEYS = {"latex", "label", "tlabel", "xlabel", "ylabel", "ulabel", "vlabel", "plabel", "llabel"}   # formulas: only \\text{} is prose
+LATEX_KEYS = {"latex", "narrow", "label", "tlabel", "xlabel", "ylabel", "ulabel", "vlabel", "plabel", "llabel"}   # formulas: only \\text{} is prose
 SKIP_KEYS = {"query", "type"}                                                          # the input, the plot kind
 
 

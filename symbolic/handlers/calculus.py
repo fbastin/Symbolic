@@ -60,6 +60,8 @@ def handle_derivative(q, res):
     if mw:
         rest, var_name = mw.group(1), mw.group(2)
     f = parse_math(rest)
+    if not isinstance(f, sp.Expr):
+        raise ParseError(T("Une seule expression est attendue, pas une liste de valeurs séparées par des virgules."))
     x = Symbol(var_name) if var_name else pick_var(f)
     shown = parse_display(rest)
     D = Derivative(shown, (x, n))

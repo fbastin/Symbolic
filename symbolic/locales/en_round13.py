@@ -237,7 +237,7 @@ EN = {
     'Donnez la quantité initiale de chaque réactif, par ex. « avec 3 mol de H2 et 1 mol de O2 ».':
         'Give the initial amount of each reactant, e.g. “with 3 mol of H2 and 1 mol of O2”.',
     'initial': 'initial',
-    'en cours': 'intermediate',
+    'en cours': 'during',
     'final': 'final',
     '%(s)s est entièrement consommé en premier.': '%(s)s is used up first.',
     'Réactif limitant : %(s)s.': 'Limiting reagent: %(s)s.',
@@ -294,4 +294,41 @@ EN = {
     'titrage': 'titration',
     'volume final pour %(v)s de solution mère': 'final volume for %(v)s of stock solution',
     'aucune des deux formes': 'neither form',
+
+    # ---- Laurent series on the real axis
+    "Sur l'axe réel": 'On the real axis',
+    '\\text{série de Laurent tronquée}': '\\text{truncated Laurent series}',
+    "La série converge pour 0 < %(d)s < %(r)s : au-delà, la somme tronquée s'écarte de f.":
+        'The series converges for 0 < %(d)s < %(r)s: beyond that, the truncated sum moves away from f.',
+    # ---- Fourier coefficients step by step
+    'Formules des coefficients sur %(i)s (période %(p)s) :': 'Formulas for the coefficients on %(i)s (period %(p)s):',
+    'Formules de la série en cosinus sur %(i)s (f prolongée en fonction paire) :':
+        'Formulas for the cosine series on %(i)s (f extended to an even function):',
+    'Formule de la série en sinus sur %(i)s (f prolongée en fonction impaire) :':
+        'Formula for the sine series on %(i)s (f extended to an odd function):',
+    'f est paire : les b_n sont nuls, et on intègre sur %(i)s en doublant :':
+        'f is even: the b_n are zero, and we integrate over %(i)s and double:',
+    'f est impaire : a_0 et les a_n sont nuls, et on intègre sur %(i)s en doublant :':
+        'f is odd: a_0 and the a_n are zero, and we integrate over %(i)s and double:',
+    'Pour n entier : \\(\\sin(n\\pi) = 0\\) et \\(\\cos(n\\pi) = (-1)^n\\).':
+        'For an integer n: \\(\\sin(n\\pi) = 0\\) and \\(\\cos(n\\pi) = (-1)^n\\).',
+    'Calcul de %(c)s :': 'Computing %(c)s:',
+    'Calcul de %(c)s pour n ≥ %(m)s :': 'Computing %(c)s for n ≥ %(m)s:',
+    'Sur %(i)s, f(x) = %(f)s :': 'On %(i)s, f(x) = %(f)s:',
+    'Primitive usuelle de %(f)s :': 'Standard antiderivative of %(f)s:',
+    'Une primitive de %(f)s est %(F)s :': 'An antiderivative of %(f)s is %(F)s:',
+    'Intégration par parties avec \\(u = %(u)s\\) et \\(dv = %(dv)s\\,dx\\) :':
+        'Integration by parts with \\(u = %(u)s\\) and \\(dv = %(dv)s\\,dx\\):',
+    "Intégration par parties %(k)s fois : on dérive %(u)s jusqu'à une constante et on intègre %(dv)s autant de fois :":
+        'Integration by parts %(k)s times: differentiate %(u)s down to a constant and integrate %(dv)s as many times:',
+    "Deux intégrations par parties redonnent l'intégrale de départ ; on en tire une primitive :":
+        'Two integrations by parts give back the starting integral; solving for it gives an antiderivative:',
+    'On linéarise le produit :': 'Turn the product into a sum:',
+    'On linéarise le produit (pour n ≠ %(j)s, sinon une fréquence est nulle) :':
+        'Turn the product into a sum (for n ≠ %(j)s, otherwise a frequency is zero):',
+    'Linéarité : on intègre chaque terme de %(f)s.': 'Linearity: integrate each term of %(f)s.',
+    "Pour n = %(j)s, la formule générale ne s'applique pas : on calcule directement %(c)s.":
+        'For n = %(j)s, the general formula does not apply: compute %(c)s directly.',
+    'Une seule expression est attendue, pas une liste de valeurs séparées par des virgules.':
+        'A single expression is expected, not a list of comma-separated values.',
 }

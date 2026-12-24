@@ -148,6 +148,7 @@ ce panneau.
 | Inéquations | premier degré (le sens change quand on divise par un négatif), valeur absolue (encadrement ou réunion de deux inéquations), tableau de signes des produits et quotients (valeurs critiques, valeurs interdites) ; le résultat est comparé à celui de SymPy |
 | Sommes | somme d'un terme constant, sommes géométriques finies et séries (convergence si \|q\| < 1), sommes usuelles Σk, Σk², Σk³ par linéarité, sommes télescopiques (éléments simples) |
 | Polynômes et fractions | division euclidienne posée terme à terme, éléments simples (division préalable, factorisation du dénominateur, méthode de la couverture ou identification des coefficients), forme canonique, simplification d'une fraction rationnelle (valeurs interdites), somme de fractions (dénominateur commun) |
+| Séries de Fourier | formules des coefficients, parité (intégrale sur [0, L] doublée), sin(nπ) = 0 et cos(nπ) = (−1)^n, linéarisation des produits de sinus et cosinus, intégrations par parties répétées, primitive de e^(px) cos(kx) ; les valeurs de n où la formule générale ne s'applique pas (n = 1 pour \|sin x\|) sont données à part ; chaque coefficient est comparé à celui du moteur |
 | Arithmétique modulaire et bases | inverse modulaire (Euclide puis remontée de Bézout), congruence linéaire ax ≡ b (pgcd, division, inverse), changement de base (divisions successives, puissances de la base) |
 | Analyse (suite) | dérivée implicite, équation de la tangente, extremums (dérivée seconde ou changement de signe), aire entre deux courbes (points d'intersection, découpage), limites 1^∞, 0^0, ∞^0 (e^(v ln u) puis L'Hôpital), transformée de Laplace (table, linéarité, décalage en fréquence), équations a^f = b^g (logarithmes) |
 | Suites récurrentes | suites arithmétiques, géométriques, arithmético-géométriques (point fixe), récurrences linéaires d'ordre 2 (équation caractéristique, racine double), conditions initiales |
@@ -189,12 +190,14 @@ symbolic/
   locales/      traductions anglaises (en_*.py), indexées par le texte français
   sandbox.py    confinement du processus de calcul (Landlock + seccomp)
   steps/        solutions étape par étape (calculus.py, algebra.py, arith.py, transforms.py,
-                ode.py, ode_nonlinear.py, inequality.py, sums.py, polynomials.py, analysis.py, linalg.py)
+                ode.py, ode_nonlinear.py, inequality.py, sums.py, polynomials.py, analysis.py, linalg.py,
+                fourier.py)
   server.py     serveur HTTP (stdlib) + exécution isolée des requêtes
   static/       interface web (index.html, i18n.js, app.js, plot.js, style.css)
 tests/          tests de bout en bout du moteur, du confinement et des traductions
 tools/          check_readme.py : passe chaque exemple des deux README au moteur ;
-                golden.py : compare les réponses à celles de tests/golden.json
+                golden.py : compare les réponses à celles de tests/golden.json ;
+                phone_audit.py : affiche chaque exemple à la largeur d'un téléphone et signale ce qui dépasse
 docs/           captures d'écran des README
 deploy/         publication sur slashbin.net (service systemd, script), synchronisation avec Earth
 ```
