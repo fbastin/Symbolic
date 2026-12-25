@@ -1142,3 +1142,456 @@ def handle_algorithms(q, res):
             raise ParseError(T("Symboles distincts et fréquences positives attendus."))
         return _huffman(res, freqs)
     return False
+
+
+# ================================================================== classical ciphers, key exchange, primality and factoring
+
+_ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+_CIPHER_WORDS = {"CESAR", "CAESAR", "VIGENERE", "AFFINE", "HILL", "ROT", "ROT13", "LA", "LE", "DE", "AVEC", "CLE", "KEY", "SHIFT",
+                 "OF", "WITH", "THE", "CHIFFRE", "CHIFFREMENT", "CIPHER", "CODE", "DECRYPT", "ENCRYPT", "DECHIFFRER", "CHIFFRER",
+                 "DECALAGE", "MATRICE", "MATRIX", "TEXTE", "TEXT", "MESSAGE", "MOT", "WORD", "PAR", "BY", "AND", "ET", "USING", "UN", "A"}
+
+
+def _plain(s):
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn").upper()
+
+
+def _cipher_text(t, exclude=()):
+    """The text to encrypt: a quoted string, else the words written in capitals (minus the key and the cipher's name)."""
+    m = re.search(r"[«\"“]\s*([^«»\"“”]+?)\s*[»\"”]", t)
+    if m:
+        return _plain(m.group(1))
+    words = [w for w in re.findall(r"\b[A-ZÀ-Ý][A-ZÀ-Ý]+\b", t) if _plain(w) not in _CIPHER_WORDS and w not in exclude]
+    if words:
+        return " ".join(_plain(w) for w in words)
+    for m in re.finditer(r"(?:\bde|\bof|:)\s+([A-Za-zÀ-ÿ]+(?:\s+[A-Za-zÀ-ÿ]+)*?)\s*(?:,|\bavec\b|\bwith\b|\bpar\b|\bby\b|\bd[ée]calage\b|\bshift\b|\bcl[ée]\b|\bkey\b|\ba\s*=|$)", t):
+        words = [w for w in m.group(1).split() if _plain(w).upper() not in _CIPHER_WORDS and w not in exclude]
+        if words:
+            return " ".join(_plain(w) for w in words)
+    return None
+
+
+def _letter_table(rows):
+    """rows: [(label, [cells])] -> LaTeX array, one column per letter; narrow form: one row per letter."""
+    n = len(rows[0][1])
+    wide = (r"\begin{array}{l|" + "c" * n + "}" + r" \\ ".join(rf"\text{{{lab}}} & " + " & ".join(cells) for lab, cells in rows) + r"\end{array}")
+    narrow = (r"\begin{array}{" + "c" * len(rows) + "}" + " & ".join(rf"\text{{{lab}}}" for lab, _ in rows) + r" \\ \hline "
+              + r" \\ ".join(" & ".join(r[1][k] for r in rows) for k in range(n)) + r"\end{array}")
+    return wide, narrow
+
+
+def _shift_text(text, shifts):
+    """Shift each letter by the next value of shifts (an iterator); other characters unchanged."""
+    out = []
+    for c in text:
+        if c in _ALPHA:
+            out.append(_ALPHA[(_ALPHA.index(c) + next(shifts)) % 26])
+        else:
+            out.append(c)
+    return "".join(out)
+
+
+def _decrypting(low):
+    return bool(re.search(r"d[ée]chiffr|d[ée]crypt|d[ée]cod|decipher|decode", low))
+
+
+def _caesar(res, t, low):
+    rot13 = re.search(r"\brot\s*-?13\b", low)
+    km = re.search(r"(?:d[ée]calage|shift|cl[ée]|key|k|rotation)\s*(?:de|of|=|:)?\s*(-?\d+)|(?:avec|with|by|de)\s+(-?\d+)\b", low)
+    k = 13 if rot13 else (int(km.group(1) or km.group(2)) if km else None)
+    text = _cipher_text(t)
+    if not text:
+        raise ParseError(T("Donnez le texte et le décalage, par ex. « chiffrement de César de BONJOUR avec un décalage de 3 »."))
+    dec = _decrypting(low)
+    letters = [c for c in text if c in _ALPHA]
+    if not letters or len(text) > 500:
+        raise ParseError(T("Le texte doit contenir des lettres (500 caractères au plus)."))
+    if k is None:
+        if not dec:
+            raise ParseError(T("Donnez le texte et le décalage, par ex. « chiffrement de César de BONJOUR avec un décalage de 3 »."))
+        # brute force: the 25 shifts
+        res.interpretation(rf"\text{{{T('César, décalage inconnu')}{colon()}{text}}}", f"{T('César, décalage inconnu')}{colon()}{text}")
+        cands = [(s, _shift_text(text, itertools.repeat(-s))) for s in range(1, 26)]
+        res.add(T("Les 25 décalages possibles"), [item(latex=rf"k = {s} :\ \texttt{{{c}}}".replace(" :", pick(r"\ :", ":")), text=f"k = {s}{colon()}{c}") for s, c in cands],
+                primary=True)
+        res.add(T("Méthode"), note(T("Avec seulement 25 clés possibles, on les essaie toutes (attaque par force brute) ; une analyse des fréquences "
+                                     "(E est la lettre la plus fréquente en français et en anglais) désigne la bonne.")))
+        return True
+    k %= 26
+    out = _shift_text(text, itertools.repeat(-k if dec else k))
+    name = "ROT13" if rot13 else T("César")
+    res.interpretation(rf"\text{{{name}{colon()}{text}}},\ k = {k}" + (rf"\ (\text{{{T('déchiffrement')}}})" if dec else ""),
+                       f"{name}{colon()}{text}, k = {k}" + (f" ({T('déchiffrement')})" if dec else ""))
+    res.add(T("Texte déchiffré") if dec else T("Texte chiffré"), item(latex=rf"\texttt{{{out}}}", text=out), primary=True)
+    shown = [(c, o) for c, o in zip(text, out) if c in _ALPHA][:20]
+    sign = "-" if dec else "+"
+    wide, narrow = _letter_table([(T("lettre"), [c for c, _ in shown]), (T("rang"), [str(_ALPHA.index(c)) for c, _ in shown]),
+                                  (rf"{sign} {k} \bmod 26".replace("\\bmod", "mod"), [str(_ALPHA.index(o)) for _, o in shown]),
+                                  (T("résultat"), [o for _, o in shown])])
+    it = item(latex=wide, text=pick(" ; ", "; ").join(f"{c} ({_ALPHA.index(c)}) → {o} ({_ALPHA.index(o)})" for c, o in shown))
+    it["narrow"] = narrow
+    res.add(T("Lettre par lettre"), it)
+    res.add(T("Principe"), note(T("Chaque lettre de rang x (A = 0, …, Z = 25) devient la lettre de rang (x + k) mod 26 ; on déchiffre avec (x − k) mod 26.")))
+    return True
+
+
+def _vigenere(res, t, low):
+    km = re.search(r"(?:cl[ée]|key|mot[- ]cl[ée]|keyword)\s*(?:=|:|est|is)?\s*[«\"“]?\s*([A-Za-zÀ-ÿ]+)", t, re.I)
+    if not km:
+        raise ParseError(T("Donnez le texte et la clé, par ex. « chiffre de Vigenère de ATTAQUE avec la clé LEMON »."))
+    key = _plain(km.group(1))
+    text = _cipher_text(t[:km.start()] + " " + t[km.end():], exclude=(km.group(1),))
+    if not text or not any(c in _ALPHA for c in text) or len(text) > 500:
+        raise ParseError(T("Donnez le texte et la clé, par ex. « chiffre de Vigenère de ATTAQUE avec la clé LEMON »."))
+    dec = _decrypting(low)
+    ks = [(-1 if dec else 1) * _ALPHA.index(c) for c in key if c in _ALPHA]
+    if not ks:
+        raise ParseError(T("La clé doit être formée de lettres."))
+    out = _shift_text(text, itertools.cycle(ks))
+    res.interpretation(rf"\text{{{pick('Vigenère', 'Vigenere')}{colon()}{text}}},\ \text{{{T('clé')} {key}}}" + (rf"\ (\text{{{T('déchiffrement')}}})" if dec else ""),
+                       f"{pick('Vigenère', 'Vigenere')}{colon()}{text}, {T('clé')} {key}" + (f" ({T('déchiffrement')})" if dec else ""))
+    res.add(T("Texte déchiffré") if dec else T("Texte chiffré"), item(latex=rf"\texttt{{{out}}}", text=out), primary=True)
+    letters = [(c, o) for c, o in zip(text, out) if c in _ALPHA]
+    keyrow = [key[i % len(key)] for i in range(len(letters))]
+    shown = list(zip(letters, keyrow))[:20]
+    wide, narrow = _letter_table([(T("texte"), [c for (c, _), _ in shown]), (T("clé"), [k for _, k in shown]),
+                                  (T("résultat"), [o for (_, o), _ in shown])])
+    it = item(latex=wide, text=pick(" ; ", "; ").join(f"{c} {'−' if dec else '+'} {k} → {o}" for (c, o), k in shown))
+    it["narrow"] = narrow
+    res.add(T("Lettre par lettre"), it)
+    res.add(T("Principe"), note(T("La clé est répétée sous le texte ; chaque lettre est décalée du rang de la lettre de clé correspondante "
+                                  "(A = 0, …, Z = 25), modulo 26.") + (T(" Déchiffrer : on retranche les rangs.") if dec else "")))
+    return True
+
+
+def _affine(res, t, low):
+    am = re.search(r"\ba\s*=\s*(-?\d+)", t)
+    bm = re.search(r"\bb\s*=\s*(-?\d+)", t)
+    if not (am and bm):
+        raise ParseError(T("Donnez le texte, a et b, par ex. « chiffrement affine de HELLO avec a = 5 et b = 8 »."))
+    a, b = int(am.group(1)) % 26, int(bm.group(1)) % 26
+    if math.gcd(a, 26) != 1:
+        raise ParseError(T("a = %(a)s n'est pas inversible modulo 26 (il doit être premier avec 26) : le chiffrement ne serait pas déchiffrable.", a=a))
+    text = _cipher_text(re.sub(r"\b[ab]\s*=\s*-?\d+", " ", t))
+    if not text or not any(c in _ALPHA for c in text) or len(text) > 500:
+        raise ParseError(T("Donnez le texte, a et b, par ex. « chiffrement affine de HELLO avec a = 5 et b = 8 »."))
+    dec = _decrypting(low)
+    ai = pow(a, -1, 26)
+    f = (lambda x: ai * (x - b) % 26) if dec else (lambda x: (a * x + b) % 26)
+    out = "".join(_ALPHA[f(_ALPHA.index(c))] if c in _ALPHA else c for c in text)
+    res.interpretation(rf"\text{{{T('affine')}{colon()}{text}}},\ a = {a},\ b = {b}" + (rf"\ (\text{{{T('déchiffrement')}}})" if dec else ""),
+                       f"{T('affine')}{colon()}{text}, a = {a}, b = {b}" + (f" ({T('déchiffrement')})" if dec else ""))
+    res.add(T("Texte déchiffré") if dec else T("Texte chiffré"), item(latex=rf"\texttt{{{out}}}", text=out), primary=True)
+    shown = [(c, o) for c, o in zip(text, out) if c in _ALPHA][:20]
+    rule = rf"{ai}(x - {b}) \bmod 26" if dec else rf"({a}x + {b}) \bmod 26"
+    wide, narrow = _letter_table([(T("lettre"), [c for c, _ in shown]), ("x", [str(_ALPHA.index(c)) for c, _ in shown]),
+                                  (T("image"), [str(_ALPHA.index(o)) for _, o in shown]), (T("résultat"), [o for _, o in shown])])
+    it = item(latex=wide, text=pick(" ; ", "; ").join(f"{c} ({_ALPHA.index(c)}) → {o} ({_ALPHA.index(o)})" for c, o in shown),
+              caption=T("image = %(r)s", r=rule.replace(r"\bmod", "mod").replace(" - ", " − ")))
+    it["narrow"] = narrow
+    res.add(T("Lettre par lettre"), it)
+    res.add(T("Clés"), [item(latex=rf"E(x) = ({a}x + {b}) \bmod 26", text=f"E(x) = ({a}x + {b}) mod 26", caption=T("chiffrement")),
+                        item(latex=rf"{a}^{{-1}} \equiv {ai} \pmod{{26}},\quad D(y) = {ai}(y - {b}) \bmod 26",
+                             text=f"{a}^-1 ≡ {ai} (mod 26), D(y) = {ai}(y − {b}) mod 26", caption=T("déchiffrement : a doit être premier avec 26"))])
+    return True
+
+
+def _hill(res, t, low):
+    ms = re.findall(r"\[\s*\[.*?\]\s*\]", t)
+    if not ms:
+        raise ParseError(T("Donnez le texte et la matrice clé 2 × 2, par ex. « chiffre de Hill de HELP avec la matrice [[3, 3], [2, 5]] »."))
+    K = parse_math(ms[0])
+    if not isinstance(K, sp.MatrixBase) or K.shape != (2, 2) or not all(v.is_Integer for v in K):
+        raise ParseError(T("La clé doit être une matrice 2 × 2 d'entiers."))
+    K = K.applyfunc(lambda v: v % 26)
+    det = int(K.det()) % 26
+    if math.gcd(det, 26) != 1:
+        raise ParseError(T("det K = %(d)s n'est pas inversible modulo 26 : la matrice ne peut pas servir de clé.", d=det))
+    text = "".join(c for c in (_cipher_text(t.replace(ms[0], " ")) or "") if c in _ALPHA)
+    if not text or len(text) > 200:
+        raise ParseError(T("Donnez le texte et la matrice clé 2 × 2, par ex. « chiffre de Hill de HELP avec la matrice [[3, 3], [2, 5]] »."))
+    padded = text + ("X" if len(text) % 2 else "")
+    dec = _decrypting(low)
+    Kinv = (pow(det, -1, 26) * K.adjugate()).applyfunc(lambda v: v % 26)
+    M = Kinv if dec else K
+    out, steps = [], []
+    sep = pick(r"\ :", ":")
+    for i in range(0, len(padded), 2):
+        v = sp.Matrix([_ALPHA.index(padded[i]), _ALPHA.index(padded[i + 1])])
+        w = (M * v).applyfunc(lambda x: x % 26)
+        pair = _ALPHA[int(w[0])] + _ALPHA[int(w[1])]
+        out.append(pair)
+        if len(steps) < 6:
+            raw = M * v
+            steps.append(item(latex=rf"\text{{{padded[i:i + 2]}}}{sep}\ {tex(M)} {tex(v)} = {tex(raw)} \equiv {tex(w)} \to \text{{{pair}}}",
+                              text=f"{padded[i:i + 2]}{colon()}{txt(M)} × {txt(v)} = {txt(raw)} ≡ {txt(w)} → {pair}"))
+    out = "".join(out)
+    res.interpretation(rf"\text{{Hill{colon()}{text}}},\ K = {tex(K)}" + (rf"\ (\text{{{T('déchiffrement')}}})" if dec else ""),
+                       f"Hill{colon()}{text}, K = {txt(K)}" + (f" ({T('déchiffrement')})" if dec else ""))
+    res.add(T("Texte déchiffré") if dec else T("Texte chiffré"), item(latex=rf"\texttt{{{out}}}", text=out,
+                                                                  caption=T("texte complété par X pour former des paires") if padded != text else None), primary=True)
+    res.add(T("Paires de lettres"), steps)
+    res.add(T("Clé de déchiffrement"), item(latex=rf"\det K = {int(K.det())} \equiv {det},\quad K^{{-1}} \equiv {det}^{{-1}} \operatorname{{adj}}(K) \equiv {tex(Kinv)} \pmod{{26}}",
+                                            text=f"det K ≡ {det}, K^-1 ≡ {txt(Kinv)} (mod 26)"))
+    return True
+
+
+def _ints(t, name):
+    m = re.search(r"(?<![\w])" + name + r"\s*=\s*(\d+)", t)
+    return int(m.group(1)) if m else None
+
+
+def _diffie_hellman(res, t):
+    p, g, a, b = _ints(t, "p"), _ints(t, "g"), _ints(t, "a"), _ints(t, "b")
+    if None in (p, g, a, b):
+        raise ParseError(T("Donnez p, g et les secrets a et b, par ex. « Diffie-Hellman p = 23, g = 5, a = 6, b = 15 »."))
+    if not sp.isprime(p) or not 1 < g < p:
+        raise ParseError(T("p doit être premier et 1 < g < p."))
+    A, B = pow(g, a, p), pow(g, b, p)
+    K = pow(B, a, p)
+    res.interpretation(rf"\text{{Diffie-Hellman}} : p = {p},\ g = {g},\ a = {a},\ b = {b}".replace(" :", pick(r"\ :", ":")),
+                       f"Diffie-Hellman{colon()}p = {p}, g = {g}, a = {a}, b = {b}")
+    res.add(T("Clé secrète commune"), item(latex=rf"K = {K}", text=f"K = {K}"), primary=True)
+    res.add(T("Échange"), [item(latex=rf"A = g^a \bmod p = {g}^{{{a}}} \bmod {p} = {A}", text=f"A = {g}^{a} mod {p} = {A}", caption=T("envoyé par Alice")),
+                           item(latex=rf"B = g^b \bmod p = {g}^{{{b}}} \bmod {p} = {B}", text=f"B = {g}^{b} mod {p} = {B}", caption=T("envoyé par Bob")),
+                           item(latex=rf"K = B^a \bmod p = {B}^{{{a}}} \bmod {p} = {K}", text=f"K = {B}^{a} mod {p} = {K}", caption=T("calculé par Alice")),
+                           item(latex=rf"K = A^b \bmod p = {A}^{{{b}}} \bmod {p} = {pow(A, b, p)}", text=f"K = {A}^{b} mod {p} = {pow(A, b, p)}",
+                                caption=T("calculé par Bob : la même valeur, g^(ab) mod p"))])
+    res.add(T("Sécurité"), note(T("Un espion voit p, g, A et B ; retrouver a ou b demande de résoudre un logarithme discret, difficile pour p grand.")))
+    return True
+
+
+def _elgamal(res, t, low):
+    p, g = _ints(t, "p"), _ints(t, "g")
+    x = _ints(t, "x")
+    xm = re.search(r"(?:cl[ée]\s+priv[ée]e|private\s+key|secret)\s*(?:=|:)?\s*(\d+)", low)
+    if xm:
+        x = int(xm.group(1))
+    mm = re.search(r"(?:message|msg|\bm)\s*(?:=|:)?\s*(\d+)", low)
+    k = _ints(t, "k")
+    if None in (p, g, x) or not mm:
+        raise ParseError(T("Donnez p, g, la clé privée, le message et l'aléa k, par ex. « chiffrement ElGamal p = 23, g = 5, clé privée 6, message 10, k = 3 »."))
+    m = int(mm.group(1))
+    if not sp.isprime(p) or not 1 < g < p or not 0 < m < p:
+        raise ParseError(T("p doit être premier, 1 < g < p et 0 < message < p."))
+    if k is None:
+        raise ParseError(T("Donnez aussi l'aléa k (éphémère), par ex. « chiffrement ElGamal p = 23, g = 5, clé privée 6, message 10, k = 3 »."))
+    if not 1 <= k <= p - 2:
+        raise ParseError(T("L'aléa k doit être compris entre 1 et p − 2."))
+    h = pow(g, x, p)
+    c1, s = pow(g, k, p), pow(h, k, p)
+    c2 = m * s % p
+    s2 = pow(c1, x, p)
+    back = c2 * pow(s2, -1, p) % p
+    res.interpretation(rf"\text{{ElGamal}} : p = {p},\ g = {g},\ x = {x},\ m = {m},\ k = {k}".replace(" :", pick(r"\ :", ":")),
+                       f"ElGamal{colon()}p = {p}, g = {g}, x = {x}, m = {m}, k = {k}")
+    res.add(T("Message chiffré"), item(latex=rf"(c_1, c_2) = ({c1}, {c2})", text=f"(c1, c2) = ({c1}, {c2})"), primary=True)
+    res.add(T("Calcul"), [item(latex=rf"h = g^x \bmod p = {g}^{{{x}}} \bmod {p} = {h}", text=f"h = {g}^{x} mod {p} = {h}", caption=T("clé publique")),
+                          item(latex=rf"c_1 = g^k \bmod p = {g}^{{{k}}} \bmod {p} = {c1}", text=f"c1 = {g}^{k} mod {p} = {c1}"),
+                          item(latex=rf"c_2 = m\,h^k \bmod p = {m} \times {s} \bmod {p} = {c2}", text=f"c2 = m h^k mod p = {m} × {s} mod {p} = {c2}")])
+    res.add(T("Déchiffrement"), item(latex=rf"s = c_1^x \bmod p = {s2},\quad m = c_2\, s^{{-1}} \bmod p = {c2} \times {pow(s2, -1, p)} \bmod {p} = {back}",
+                                     text=f"s = c1^x mod p = {s2}, m = c2 s^-1 mod p = {back}", caption=T("on retrouve le message")))
+    return True
+
+
+def _discrete_log(res, t, low):
+    m = (re.search(r"(?:logarithme\s+discret|log\s+discret)\s+(?:de\s+)?(\d+)\s+(?:en\s+)?base\s+(\d+)\s+(?:modulo|mod)\s+(\d+)", low)
+         or re.search(r"discrete\s+log(?:arithm)?\s+(?:of\s+)?(\d+)\s+(?:to\s+)?(?:the\s+)?base\s+(\d+)\s+(?:modulo|mod)\s+(\d+)", low))
+    m2 = re.search(r"(\d+)\s*\^\s*x\s*(?:≡|=|==)\s*(\d+)\s*(?:\(\s*)?(?:mod(?:ulo)?)\s*(\d+)", low)
+    if m:
+        h, g, p = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    elif m2:
+        g, h, p = int(m2.group(1)), int(m2.group(2)), int(m2.group(3))
+    else:
+        raise ParseError(T("Donnez le nombre, la base et le module, par ex. « logarithme discret de 13 en base 3 modulo 17 »."))
+    if p < 2 or p > 10**12:
+        raise ParseError(T("Module entre 2 et 10^12."))
+    g, h = g % p, h % p
+    order = sp.n_order(g, p) if math.gcd(g, p) == 1 else None
+    if order is None:
+        raise ParseError(T("La base doit être inversible modulo %(p)s.", p=p))
+    N = order
+    mstep = math.isqrt(N - 1) + 1
+    baby = {}
+    v = 1
+    for j in range(mstep):
+        baby.setdefault(v, j)
+        v = v * g % p
+    factor = pow(g, -mstep, p)
+    gamma, x, giants = h, None, []
+    for i in range(mstep + 1):
+        giants.append((i, gamma))
+        if gamma in baby:
+            x = i * mstep + baby[gamma]
+            break
+        gamma = gamma * factor % p
+    res.interpretation(rf"{g}^x \equiv {h} \pmod{{{p}}}", f"{g}^x ≡ {h} (mod {p})")
+    if x is None:
+        res.add(T("Logarithme discret"), note(T("Aucune solution : %(h)s n'est pas une puissance de %(g)s modulo %(p)s.", h=h, g=g, p=p)), primary=True)
+        return True
+    res.add(T("Logarithme discret"), [item(latex=rf"x = {x}", text=f"x = {x}", caption=T("%(g)s^%(x)s ≡ %(h)s (mod %(p)s)", g=g, x=x, h=h, p=p)),
+                                      item(latex=rf"x \equiv {x} \pmod{{{N}}}", text=f"x ≡ {x} (mod {N})", caption=T("toutes les solutions (%(n)s est l'ordre de %(g)s)", n=N, g=g))],
+            primary=True)
+    if mstep <= 40:
+        bt = sorted(((j, val) for val, j in baby.items()), key=lambda u: u[0])
+        b_wide = r"\begin{array}{c|" + "c" * len(bt) + "}" + "j & " + " & ".join(str(j) for j, _ in bt) + rf" \\ \hline {g}^j & " + " & ".join(str(v_) for _, v_ in bt) + r"\end{array}"
+        b_it = item(latex=b_wide, text=pick(" ; ", "; ").join(f"{g}^{j} ≡ {v_}" for j, v_ in bt), caption=T("pas de bébé : g^j mod p pour j < m = %(m)s", m=mstep))
+        b_it["narrow"] = r"\begin{array}{c|c}j & " + rf"{g}^j \\ \hline " + r" \\ ".join(f"{j} & {v_}" for j, v_ in bt) + r"\end{array}"
+        g_it = item(latex=r",\ ".join(rf"\gamma_{{{i}}} = {gm}" for i, gm in giants), text=", ".join(f"γ{i} = {gm}" for i, gm in giants),
+                    caption=T("pas de géant : γ(i+1) = γ(i) × g^(−m) mod p, avec g^(−m) ≡ %(f)s ; arrêt quand γ est dans la table", f=factor))
+        res.add(T("Pas de bébé, pas de géant"), [b_it, g_it,
+                                                 item(latex=rf"x = i\,m + j = {giants[-1][0]} \times {mstep} + {baby[giants[-1][1]]} = {x}",
+                                                      text=f"x = i m + j = {giants[-1][0]} × {mstep} + {baby[giants[-1][1]]} = {x}")])
+    res.add(T("Vérification"), item(latex=rf"{g}^{{{x}}} \bmod {p} = {pow(g, x, p)}", text=f"{g}^{x} mod {p} = {pow(g, x, p)}"))
+    return True
+
+
+def _miller_rabin(res, t, low):
+    m = re.search(r"(\d+)", re.sub(r"miller[- ]rabin", " ", low))
+    if not m:
+        raise ParseError(T("Donnez l'entier à tester, par ex. « test de Miller-Rabin pour 561 »."))
+    n = int(m.group(1))
+    if n < 5 or n > 10**30:
+        raise ParseError(T("Entier impair entre 5 et 10^30."))
+    res.interpretation(rf"\text{{Miller-Rabin}} : n = {n}".replace(" :", pick(r"\ :", ":")), f"Miller-Rabin{colon()}n = {n}")
+    if n % 2 == 0:
+        res.add(T("Résultat"), note(T("%(n)s est pair : composé.", n=n)), primary=True)
+        return True
+    s, d = 0, n - 1
+    while d % 2 == 0:
+        s += 1
+        d //= 2
+    bases = [b_ for b_ in (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37) if b_ < n - 1]
+    rows, witness = [], None
+    for a in bases:
+        x = pow(a, d, n)
+        seq = [x]
+        ok = x in (1, n - 1)
+        for _ in range(s - 1):
+            if ok:
+                break
+            x = x * x % n
+            seq.append(x)
+            if x == n - 1:
+                ok = True
+        shown = ", ".join("−1" if v == n - 1 else str(v) for v in seq)
+        rows.append(item(latex=rf"a = {a} :\ {shown.replace('−', '-')}".replace(" :", pick(r"\ :", ":")),
+                         text=f"a = {a}{colon()}{shown}",
+                         caption=T("a^d ≡ 1 ou −1 apparaît : test passé") if ok else T("ni 1 au départ ni −1 : %(a)s est un témoin, n est composé", a=a)))
+        if not ok:
+            witness = a
+            break
+    res.add(T("Résultat"), note(T("%(n)s est composé (%(a)s est un témoin de Miller).", n=n, a=witness) if witness else
+                                T("%(n)s est premier (test déterministe avec les 12 premiers nombres premiers comme bases, valable pour n < 3,1 × 10^23).", n=n)
+                                if n < 318665857834031151167461 else T("%(n)s est probablement premier.", n=n)), primary=True)
+    res.add(T("Écriture de n − 1"), item(latex=rf"n - 1 = {n - 1} = 2^{{{s}}} \times {d}", text=f"n − 1 = {n - 1} = 2^{s} × {d}", caption=T("s = %(s)s, d = %(d)s impair", s=s, d=d)))
+    res.add(T("Bases testées"), rows + [note(T("Pour chaque base a : on calcule a^d mod n puis on élève au carré jusqu'à s − 1 fois ; n passe le test si l'on obtient 1 d'emblée ou −1 en chemin."))])
+    if witness and pow(2, n - 1, n) == 1:
+        res.add(T("Remarque"), note(T("%(n)s passe pourtant le test de Fermat en base 2 (2^(n−1) ≡ 1) : Miller-Rabin démasque ce faux premier.", n=n)))
+    return True
+
+
+def _fermat_factor(res, t, low):
+    m = re.search(r"(\d+)", low)
+    if not m:
+        raise ParseError(T("Donnez l'entier, par ex. « factorisation de Fermat de 5959 »."))
+    n = int(m.group(1))
+    if n < 3 or n > 10**24:
+        raise ParseError(T("Entier impair entre 3 et 10^24."))
+    res.interpretation(rf"\text{{{T('méthode de Fermat')}}} : n = {n}".replace(" :", pick(r"\ :", ":")), f"{T('méthode de Fermat')}{colon()}n = {n}")
+    if n % 2 == 0:
+        res.add(T("Résultat"), note(T("%(n)s est pair : la méthode de Fermat s'applique aux entiers impairs (%(n)s = 2 × %(h)s).", n=n, h=n // 2)), primary=True)
+        return True
+    a = math.isqrt(n)
+    if a * a < n:
+        a += 1
+    rows = []
+    for _ in range(2000):
+        b2 = a * a - n
+        b = math.isqrt(b2)
+        square = b * b == b2
+        if len(rows) < 12 or square:
+            rows.append((a, b2, square, b))
+        if square:
+            break
+        a += 1
+    else:
+        raise ParseError(T("Trop d'itérations : les facteurs de n sont trop éloignés de √n pour la méthode de Fermat."))
+    p, q_ = a - b, a + b
+    res.add(T("Factorisation"), item(latex=rf"{n} = {a}^2 - {b}^2 = ({a} - {b})({a} + {b}) = {p} \times {q_}", text=f"{n} = {a}² − {b}² = {p} × {q_}",
+                                     caption=T("%(n)s est premier (seule factorisation triviale)", n=n) if p == 1 else None), primary=True)
+    lines, sep = [], pick(r"\ :", ":")
+    for a_, b2, sq, b_ in rows:
+        lines.append(item(latex=rf"a = {a_}{sep}\ a^2 - n = {b2}" + (rf" = {b_}^2" if sq else r"\ (\text{" + T("pas un carré") + "})"),
+                          text=f"a = {a_}{colon()}a² − n = {b2}" + (f" = {b_}²" if sq else f" ({T('pas un carré')})")))
+    res.add(T("Étapes"), [note(T("On part de a = ⌈√n⌉ = %(a)s et on augmente a jusqu'à ce que a² − n soit un carré b² ; alors n = (a − b)(a + b).", a=rows[0][0]))] + lines)
+    return True
+
+
+def _pollard_rho(res, t, low):
+    m = re.search(r"(\d+)", re.sub(r"\brho\b|ρ", " ", low))
+    if not m:
+        raise ParseError(T("Donnez l'entier, par ex. « algorithme rho de Pollard pour 8051 »."))
+    n = int(m.group(1))
+    if n < 4 or n > 10**30:
+        raise ParseError(T("Entier composé entre 4 et 10^30."))
+    res.interpretation(rf"\text{{{T('rho de Pollard')}}} : n = {n},\ f(x) = x^2 + 1,\ x_0 = 2".replace(" :", pick(r"\ :", ":")),
+                       f"{T('rho de Pollard')}{colon()}n = {n}, f(x) = x² + 1, x0 = 2")
+    if sp.isprime(n):
+        res.add(T("Résultat"), note(T("%(n)s est premier : rien à factoriser.", n=n)), primary=True)
+        return True
+    for c in (1, 2, 3, 5):
+        f = lambda v: (v * v + c) % n
+        x = y = 2
+        rows, dfound = [], 1
+        for i in range(1, 100000):
+            x, y = f(x), f(f(y))
+            dfound = math.gcd(abs(x - y), n)
+            if i <= 15:
+                rows.append((i, x, y, dfound))
+            if dfound != 1:
+                break
+        if 1 < dfound < n:
+            break
+    if not 1 < dfound < n:
+        raise ParseError(T("Échec de la méthode pour cet entier."))
+    lo, hi = sorted((dfound, n // dfound))
+    res.add(T("Facteur trouvé"), item(latex=rf"{n} = {lo} \times {hi}", text=f"{n} = {lo} × {hi}",
+                                      caption=T("facteur %(d)s trouvé à l'étape %(i)s", d=dfound, i=rows[-1][0] if rows else "?")), primary=True)
+    hdr = r"\begin{array}{c|ccc}i & x_i & x_{2i} & \gcd(|x_i - x_{2i}|, n) \\ \hline "
+    body = r" \\ ".join(f"{i} & {a} & {b} & {g_}" for i, a, b, g_ in rows)
+    it = item(latex=hdr + body + r"\end{array}", text=pick(" ; ", "; ").join(f"i = {i}{colon()}x = {a}, y = {b}, pgcd = {g_}".replace("pgcd", pick("pgcd", "gcd")) for i, a, b, g_ in rows),
+              caption=T("tortue x_i et lièvre x_(2i) (cycle de Floyd), avec f(x) = x² + %(c)s mod n", c=c))
+    res.add(T("Suite"), it)
+    res.add(T("Principe"), note(T("La suite x_(i+1) = f(x_i) mod n finit par boucler modulo un facteur premier p bien avant de boucler modulo n : "
+                                  "pgcd(|x_i − x_(2i)|, n) révèle alors p.")))
+    return True
+
+
+def handle_cryptography(q, res):
+    t = q.strip().rstrip(" ?.")
+    low = _plain(t).lower().replace("’", "'")
+    if re.search(r"\brot\s*-?13\b", low) or (re.search(r"\b(?:cesar|caesar)\b", low)
+                                                and re.search(r"chiffr|cipher|crypt|\bcode\b|decod|encod|decalage|\bshift\b", low)):
+        return _caesar(res, t, low)
+    if re.search(r"\bvigenere\b", low):
+        return _vigenere(res, t, low)
+    if re.search(r"\b(?:chiffre(?:ment)?|code|cipher|encrypt(?:ion)?|decrypt(?:ion)?|dechiffre(?:ment|r)?|chiffrer)\s+(?:de\s+|of\s+)?(?:\w+\s+)?affine\b|\baffine\s+(?:cipher|encryption)\b", low):
+        return _affine(res, t, low)
+    if re.search(r"\b(?:chiffre(?:ment)?|code|cipher|encrypt(?:ion)?|dechiffre(?:ment|r)?)\s+(?:de\s+)?hill\b|\bhill\s+cipher\b", low):
+        return _hill(res, t, low)
+    if re.search(r"diffie[- ]hellman", low):
+        return _diffie_hellman(res, t)
+    if re.search(r"\bel\s*gamal\b", low):
+        return _elgamal(res, t, low)
+    if re.search(r"(?:logarithme|log)\s+discret|discrete\s+log", low) or re.search(r"\d+\s*\^\s*x\s*(?:≡|=)\s*\d+\s*\(?\s*mod", low):
+        return _discrete_log(res, t, low)
+    if re.search(r"miller[- ]rabin", low):
+        return _miller_rabin(res, t, low)
+    if re.search(r"factori[sz]ation\s+de\s+fermat|fermat(?:'s)?\s+factori[sz]ation", low) or \
+            re.search(r"(?:methode\s+de\s+fermat|fermat(?:'s)?\s+method)\s+(?:pour\s+|de\s+|for\s+|on\s+|to\s+)?(?:n\s*=\s*)?\d", low):
+        return _fermat_factor(res, t, low)
+    if re.search(r"\brho\b.*\bpollard|pollard(?:'s)?\s+rho|pollard\s+ρ", low):
+        return _pollard_rho(res, t, low)
+    return False

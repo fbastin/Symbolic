@@ -2271,5 +2271,210 @@ class NumericalMethodsTests(unittest.TestCase):
         self.assertIn("1010", self.first("10 en binaire")[1])
 
 
+class SignalsElectronicsTests(unittest.TestCase):
+    """Round 17 (part A): transfer functions, Routh, responses, margins, second-order systems, discrete signals, electronics."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_transfer_functions(self):
+        out = answer("pôles et zéros de la fonction de transfert H(s) = (s + 1)/(s^2 + 3s + 2)")
+        titles = [p["title"] for p in out["pods"]]
+        self.assertIn("Simplification pôle-zéro", titles)
+        self.assertEqual(self.first("poles and zeros of the transfer function H(s) = (s + 1)/(s^2 + 3s + 2)", "en")[1], "-2, -1 | -1")
+        self.assertIn("2 changement(s) de signe", self.first("critère de Routh pour s^4 + 2s^3 + 3s^2 + 4s + 5")[1])
+        out = answer("is H(s) = 1/(s^3 + 2s^2 + 3s + 1) stable", "en")
+        routh = next(p for p in out["pods"] if p["title"] == "Routh-Hurwitz criterion")
+        self.assertIn("no sign change in the first column", texts(routh).lower())
+        self.assertIn("Asymptotically stable", self.first("is H(s) = 1/(s^3 + 2s^2 + 3s + 1) stable", "en")[1])
+        self.assertEqual(self.first("gain statique de H(s) = 5/(2s + 1)")[1], "K = H(0) = 5")
+
+    def test_responses_and_margins(self):
+        self.assertEqual(self.first("réponse indicielle de H(s) = 1/(s + 2)")[1], "y(t) = 1/2 - exp(-2*t)/2")
+        self.assertEqual(self.first("step response of H(s) = 1/(s + 2)", "en")[1], "y(t) = 1/2 - exp(-2*t)/2")
+        self.assertEqual(self.first("impulse response of H(s) = 1/(s^2 + 2s + 5)", "en")[1], "y(t) = exp(-t)*sin(2*t)/2")
+        self.assertIn("Mφ ≈ 17.96°", self.first("marge de phase de G(s) = 10/(s(s + 1))")[1])
+        self.assertIn("10/(s^2 + s + 10)", self.first("closed loop transfer function G(s) = 10/(s(s + 1)) unity feedback", "en")[1])
+        self.assertEqual(self.first("erreur statique d'un système de type 1 G(s) = 10/(s(s + 2)) pour une rampe")[1], "ε∞ = 1/5")
+        self.assertEqual(self.first("final value theorem F(s) = 5/(s(s + 2))", "en")[1], "lim f(t) = lim sF(s) = 5/2")
+
+    def test_second_order(self):
+        t = self.first("système du second ordre ωn = 2 rad/s, ζ = 0.3 : dépassement et temps de réponse")[1]
+        self.assertIn("37.23 %", t)
+        self.assertIn("tp ≈ 1.647 s", t)
+        self.assertIn("16.3 %", self.first("dépassement pour un amortissement de 0.5")[1])
+
+    def test_discrete_signals(self):
+        self.assertEqual(self.first("transformée en z inverse de z/(z - 0.5)")[1], "x[n] = 2^(-n)")
+        self.assertEqual(self.first("z-transform of a^n", "en")[1], "z/(-a + z)")
+        self.assertEqual(self.first("DFT of 1, 2, 3, 4", "en")[1], "X0 = 10 | X1 = -2 + 2 i | X2 = -2 | X3 = -2 - 2 i")
+        self.assertEqual(self.first("produit de convolution de 1, 2, 3 et 1, 1")[1], "x * h = (1, 3, 5, 3)")
+        self.assertIn("40 kHz", self.first("Nyquist rate for a 20 kHz signal", "en")[1])
+        self.assertIn("159.155 Hz", self.first("fréquence de coupure d'un filtre RC R = 1 kΩ, C = 1 µF")[1])
+
+    def test_electronics(self):
+        self.assertIn("G = −Rf/R1 = -10", self.first("gain d'un amplificateur inverseur R1 = 1 kΩ, Rf = 10 kΩ")[1])
+        self.assertIn("Eth = E R2/(R1 + R2) ≈ 7.2 V", self.first("Thevenin equivalent E = 12 V, R1 = 4 Ω, R2 = 6 Ω", "en")[1])
+        self.assertIn("= 150 Ω", self.first("résistance de protection d'une LED 5 V, 2 V, 20 mA")[1])
+        self.assertIn("P = √3 U I cos φ ≈ 5888.97 W", self.first("puissance en triphasé U = 400 V, I = 10 A, cos φ = 0.85")[1])
+        self.assertIn("U2 = U1 N2/N1 = 11.5 V", self.first("transformer 230 V primary 1000 turns secondary 50 turns", "en")[1])
+        self.assertIn("= 1 kΩ", self.first("resistor color code brown black red", "en")[1])
+        self.assertIn("≈ 26.02 dB", self.first("gain de 20 en décibels")[1])
+
+
+class CryptoLearningTests(unittest.TestCase):
+    """Round 17 (part B): classical ciphers, key exchange, primality and factoring; machine learning metrics; time series and further statistics."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_classical_ciphers(self):
+        self.assertEqual(self.first("chiffrement de César de BONJOUR avec un décalage de 3"), ("Texte chiffré", "ERQMRXU"))
+        self.assertEqual(self.first("decrypt Caesar KHOOR shift 3", "en"), ("Decrypted text", "HELLO"))
+        self.assertEqual(self.first("Vigenere cipher ATTACKATDAWN key LEMON", "en")[1], "LXFOPVEFRNHR")
+        self.assertEqual(self.first("déchiffrer Vigenère LXFOPVEFRNHR avec la clé LEMON")[1], "ATTACKATDAWN")
+        self.assertEqual(self.first("chiffrement affine de HELLO avec a = 5 et b = 8")[1], "RCLLA")
+        self.assertIn("n'est pas inversible modulo 26", answer("chiffrement affine de HELLO avec a = 4 et b = 8")["error"])
+        self.assertEqual(self.first("chiffre de Hill de HELP avec la matrice [[3, 3], [2, 5]]")[1], "HIAT")
+        self.assertEqual(self.first("decrypt Hill cipher HIAT with matrix [[3, 3], [2, 5]]", "en")[1], "HELP")
+        self.assertNotIn("décalage", answer("Jules César").get("error", ""))           # not claimed by the cipher handler
+
+    def test_key_exchange_and_discrete_log(self):
+        self.assertEqual(self.first("Diffie-Hellman p = 23, g = 5, a = 6, b = 15", "en"), ("Shared secret key", "K = 2"))
+        self.assertEqual(self.first("chiffrement ElGamal p = 23, g = 5, clé privée 6, message 10, k = 3")[1], "(c1, c2) = (10, 14)")
+        self.assertEqual(self.first("logarithme discret de 13 en base 3 modulo 17")[1], "x = 4 | x ≡ 4 (mod 16)")
+        out, p = pods("logarithme discret de 13 en base 3 modulo 17")
+        self.assertIn("x = i m + j = 1 × 4 + 0 = 4", texts(p["Pas de bébé, pas de géant"]))
+
+    def test_primality_and_factoring(self):
+        self.assertEqual(self.first("Miller-Rabin test 561", "en")[1], "561 is composite (2 is a Miller witness).")
+        out, p = pods("test de Miller-Rabin pour 561")
+        self.assertIn("n − 1 = 560 = 2^4 × 35", texts(p["Écriture de n − 1"]))
+        self.assertIn("97 est premier", self.first("test de Miller-Rabin pour 97")[1])
+        self.assertEqual(self.first("factorisation de Fermat de 5959")[1], "5959 = 80² − 21² = 59 × 101")
+        self.assertEqual(self.first("Pollard rho factorization of 8051", "en")[1], "8051 = 83 × 97")
+
+    def test_classification_metrics(self):
+        self.assertEqual(self.first("precision recall F1 TP = 40 FP = 10 FN = 5", "en")[1],
+                         "precision = 40/50 = 0.8 | recall (sensitivity) = 40/45 ≈ 0.8889 | F1 = 80/95 ≈ 0.8421")
+        out, p = pods("matrice de confusion VP = 40, FP = 10, FN = 5, VN = 45")
+        self.assertIn("exactitude = 85/100 = 0.85", texts(p["Mesures de performance"]))
+        self.assertIn("spécificité = 45/55 ≈ 0.8182", texts(p["Mesures de performance"]))
+        self.assertIn("TP = 40", self.first("confusion matrix TP = 40, FP = 10, FN = 5, TN = 45", "en")[1])
+
+    def test_information_and_similarity(self):
+        self.assertEqual(self.first("entropie de Shannon de 0.5, 0.25, 0.25")[1], "H = 1.5 bit | H = 1.03972 nat")
+        self.assertEqual(self.first("Gini impurity of 0.5, 0.5", "en"), ("Gini impurity", "G = 0.5"))
+        self.assertEqual(self.first("gain d'information de (9, 5) vers (6, 2) et (3, 3)")[1], "IG = 0.04813 bit")
+        self.assertEqual(self.first("gain d'information")[0], "Gain d'information")
+        self.assertEqual(self.first("cosine similarity of (1, 2, 3) and (4, 5, 6)", "en")[1], "cos θ ≈ 0.974632")
+        self.assertIn("0.356675 nat", self.first("entropie croisée entre (1, 0, 0) et (0.7, 0.2, 0.1)")[1])
+        self.assertIn("0.510826 nat", self.first("KL divergence between (0.5, 0.5) and (0.9, 0.1)", "en")[1])
+        self.assertEqual(self.first("distance de Manhattan entre (1, 2) et (4, 6)")[1], "d1 = 3 + 4 = 7")
+
+    def test_models(self):
+        self.assertIn("≈ 0.622459", self.first("sigmoid of 0.5", "en")[1])
+        self.assertEqual(self.first("softmax de 1, 2, 3")[1], "(0.09003, 0.2447, 0.6652)")
+        self.assertEqual(self.first("k-means k = 2 on 1, 2, 3, 10, 11, 12", "en")[1], "C1 = {1, 2, 3}, μ1 = 2 | C2 = {10, 11, 12}, μ2 = 11")
+        self.assertEqual(self.first("k plus proches voisins k = 3 du point (2, 2) parmi (1, 1) A, (1, 2) A, (3, 3) B, (4, 3) B, (2, 3) A")[1], "A")
+        self.assertEqual(self.first("perceptron pour la fonction ET")[1], "w = (2, 1), b = -2 | 2 x1 + 1 x2 − 2 > 0")
+        self.assertIn("not linearly separable", self.first("perceptron XOR", "en")[1])
+        self.assertEqual(self.first("perceptron")[0], "Perceptron")
+
+    def test_time_series(self):
+        self.assertEqual(self.first("moyenne mobile d'ordre 3 de 2, 4, 6, 8, 10, 12")[1], "4, 6, 8, 10")
+        self.assertEqual(self.first("exponential smoothing alpha 0.3 of 10, 12, 11, 13, 15", "en")[1], "x̂6 = s5 = 12.4828")
+        self.assertEqual(self.first("autocorrélation d'ordre 1 de 1, 3, 2, 4, 3, 5")[1], "r1 = -0.1")
+        self.assertEqual(self.first("taux de croissance annuel moyen de 100 à 150 en 5 ans")[1], "8.447 %")
+        self.assertEqual(self.first("indice base 100 de 50, 55, 60, 66")[1], "100, 110, 120, 132")
+
+    def test_further_statistics(self):
+        self.assertEqual(self.first("Cohen's kappa [[20, 5], [10, 15]]", "en"), ("Cohen's kappa", "κ = 0.4"))
+        self.assertIn("S(8) = 0.3", self.first("estimateur de Kaplan-Meier durées 3, 5, 5+, 8, 10+")[1])
+        self.assertEqual(self.first("régression multiple de y = 1, 2, 3, 5 sur x1 = 1, 2, 3, 4 et x2 = 0, 1, 0, 1")[1], "ŷ = -0.5 + 1.25 x1 + 0.25 x2")
+        self.assertEqual(self.first("adjusted R squared R² = 0.8, n = 30, k = 3", "en")[1], "R²adj = 0.77692")
+        self.assertEqual(self.first("carte de contrôle moyenne 50, écart type 2, n = 4")[1], "LSC = μ + 3σ/√n = 53 | LC = 50 | LIC = μ − 3σ/√n = 47")
+
+
+class EconomicsLifeSciencesTests(unittest.TestCase):
+    """Round 17 (part C): economics (elasticity, equilibrium and surpluses, costs and profit, Cobb-Douglas, Gini,
+    Herfindahl, Fisher, multiplier, real GDP), astronomy and biology and medicine."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_elasticity_and_markets(self):
+        self.assertIn("= -2/3 ≈ -0.666667", self.first("élasticité-prix de la demande Q = 100 - 2P en P = 20")[1])
+        self.assertIn("= -11/19 ≈ -0.578947", self.first("arc elasticity price 10 to 12 quantity 100 to 90", "en")[1])
+        self.assertEqual(self.first("équilibre du marché demande Q = 100 - 2P, offre Q = 3P - 20")[1], "P* = 24 | Q* = 52")
+        title, text = self.first("consumer surplus demand P = 50 - Q price 20", "en")
+        self.assertEqual(title, "Consumer surplus")
+        self.assertIn("= 450", text)
+        self.assertIn("Cm(q) = C'(q) = 3*q^2 - 12*q + 15", self.first("coût marginal de C(q) = q^3 - 6q^2 + 15q + 10")[1])
+        self.assertEqual(self.first("profit maximization R(q) = 100q - q^2, C(q) = 20q + 300", "en")[1], "q* = 40 | π(q*) = 1300")
+
+    def test_optimisation_and_indices(self):
+        self.assertIn("K* = 25, L* = 25/2", self.first("fonction de Cobb-Douglas Q = K^0.5 L^0.5, maximiser sous 2K + 4L = 100")[1])
+        self.assertIn("= 0.25", self.first("Gini coefficient of incomes 10, 20, 30, 40", "en")[1])
+        self.assertIn("= 3000", self.first("indice de Herfindahl parts 40 %, 30 %, 20 %, 10 %")[1])
+        self.assertIn("≈ 2.9412 %", self.first("real interest rate nominal 5% inflation 2%", "en")[1])
+        self.assertEqual(self.first("multiplicateur keynésien propension marginale à consommer 0.8")[1], "k = 1 / (1 − 0.8) = 5")
+        self.assertIn("= 1000", self.first("real GDP nominal 1100 deflator 110", "en")[1])
+        self.assertEqual(self.first("indice de Laspeyres")[0], "Formule")
+        self.assertEqual(self.first("point mort et seuil de rentabilité")[0], "Seuil de rentabilité")
+        self.assertIn("250", self.first("seuil de rentabilité coûts fixes 5000 €, prix 50 €, coût variable 30 €")[1])
+
+    def test_astronomy(self):
+        self.assertEqual(self.first("altitude d'un satellite géostationnaire")[1], "≈ 35786.1 km")
+        self.assertEqual(self.first("distance of a star with parallax 0.1 arcsec", "en")[1], "10 pc")
+        self.assertEqual(self.first("magnitude absolue d'une étoile de magnitude 5 à 10 parsecs")[1], "5")
+        self.assertEqual(self.first("Schwarzschild radius of the Sun", "en")[1], "≈ 2.95334 km")
+        self.assertEqual(self.first("loi de Hubble vitesse de récession à 100 Mpc")[1], "7000 km/s")
+        self.assertIn("≈ 28487.1 km/s", self.first("redshift z = 0.1 velocity", "en")[1])
+        self.assertIn("≈ 36.0375", self.first("luminosité d'une étoile de rayon 2 rayons solaires et température 10000 K")[1])
+        self.assertEqual(self.first("synodic period of Mars", "en")[1], "≈ 779.934 days")
+        self.assertEqual(self.first("distance Terre-Lune en secondes-lumière")[1], "≈ 1.28222 s")
+        self.assertEqual(self.first("surface gravity on Mars", "en")[1], "≈ 3.72798 m/s²")
+
+    def test_epidemiology_and_genetics(self):
+        text = self.first("modèle SIR β = 0.3, γ = 0.1, population 1000, 1 infecté")[1]
+        self.assertIn("R₀ = β/γ = 0.3/0.1 = 3", text)
+        self.assertIn("≈ 300.8", text)
+        self.assertIn("≈ 94.06 %", text)
+        self.assertIn("(66.67 %)", self.first("herd immunity threshold R0 = 3", "en")[1])
+        self.assertIn("AA : p² = 0.49 | Aa : 2pq = 0.42 | aa : q² = 0.09", self.first("équilibre de Hardy-Weinberg p = 0.7")[1])
+        self.assertIn("3:1", self.first("Punnett square Aa x Aa", "en")[1])
+        self.assertIn("9:3:3:1", self.first("croisement AaBb × AaBb")[1])
+
+    def test_medicine(self):
+        text = self.first("concentration plasmatique dose 500 mg, volume 50 L, demi-vie 6 h, après 12 h")[1]
+        self.assertIn("C₀ = D/V = 500/50 = 10 mg/L", text)
+        self.assertIn("= 2.5 mg/L", text)
+        self.assertIn("= 400 mg", self.first("dose de charge concentration cible 10 mg/L volume 40 L")[1])
+        self.assertIn("= 1648.75 kcal/day", self.first("basal metabolic rate male 70 kg 175 cm 30 years", "en")[1])
+        self.assertIn("N/N₀ = 2^9 = 512", self.first("croissance bactérienne doublement toutes les 20 minutes pendant 3 h")[1])
+        self.assertIn("HRmax = 220 − 40 = 180 bpm", self.first("maximum heart rate at 40 years", "en")[1])
+        self.assertIn("≈ 41.6667 gouttes/min", self.first("débit de perfusion 1 L en 8 h avec 20 gouttes par mL")[1])
+        self.assertEqual(self.first("modèle proie-prédateur de Lotka-Volterra")[0], "Équations")
+
+    def test_neighbours_untouched(self):
+        """Nearby phrasings still reach their own handlers."""
+        self.assertEqual(self.first("maximiser le bénéfice B(x) = -x^2 + 10x")[1], "x* = 5 | B(x*) = 25")
+        self.assertEqual(self.first("1 année-lumière en km")[0], "Résultat")
+        self.assertEqual(self.first("poids de 70 kg sur Mars")[0], "Poids")
+        self.assertEqual(self.first("magnitude of the vector (3, 4)", "en")[0], "Norm")
+        self.assertIn("5730", self.first("demi-vie du carbone 14")[1])
+        self.assertNotIn("Gini coefficient", [p["title"] for p in answer("Gini impurity of 0.5, 0.5", "en").get("pods", [])])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -47,15 +47,19 @@ from .handlers.linear_algebra import (handle_bilinear, handle_linear_algebra_exe
                                       handle_matrix_command, handle_matrix_equation, handle_matrix_extras,
                                       handle_projection, handle_special_matrix, handle_vectors)
 from .handlers.logic_sets import handle_logic, handle_sets, handle_shortest_path
-from .handlers.discrete import handle_algorithms, handle_coding, handle_counting_principles, handle_graphs
-from .handlers.inference import handle_inference, handle_inference_more
+from .handlers.discrete import handle_algorithms, handle_coding, handle_counting_principles, handle_cryptography, handle_graphs
+from .handlers.inference import handle_inference, handle_inference_more, handle_time_series
+from .handlers.learning import handle_learning
 from .handlers.multivariable import (handle_multiple_integral, handle_vector_calculus, handle_multivariable, handle_polar_integral, handle_multivariate_series,
                                      _line_integral)
 from .handlers.markets import handle_market_finance
+from .handlers.economics import handle_economics
+from .handlers.biology import handle_biology
 from .handlers.operations import handle_operations_research
+from .handlers.signals import handle_signals_electronics
 from .handlers.numerical import handle_linear_programming, handle_newton, handle_numerical_methods, handle_quadrature, split_numeric_request
 from .handlers.ode import handle_ode, handle_ode_methods, handle_ode_system
-from .handlers.physics import (handle_thermo_circuits, handle_physics_modern, handle_constant, handle_photon, handle_physics, handle_physics_formulas, handle_physics_lycee, handle_physics_more, handle_temperature,
+from .handlers.physics import (handle_astronomy, handle_thermo_circuits, handle_physics_modern, handle_constant, handle_photon, handle_physics, handle_physics_formulas, handle_physics_lycee, handle_physics_more, handle_temperature,
                                handle_units)
 from .handlers.plots import _contour_plot, handle_curves, handle_parametric_surface, handle_plot, handle_vector_field
 from .handlers.probability import (_distribution_quantile, handle_p_value, handle_counting, handle_counting_extras, handle_dice,
@@ -99,6 +103,7 @@ HANDLERS[:] = [
     handle_everyday_extras,
     handle_everyday_conversions,
     handle_operations_research,
+    handle_signals_electronics,
     handle_graphs,
     handle_counting_principles,
     handle_coding,
@@ -116,6 +121,12 @@ HANDLERS[:] = [
     handle_thermo_circuits,
     handle_chemistry_kinetics,
     handle_numerical_methods,
+    handle_cryptography,
+    handle_learning,
+    handle_time_series,
+    handle_economics,
+    handle_astronomy,
+    handle_biology,
     handle_p_value,
     handle_probability_extras,
     handle_math_constant,
@@ -244,7 +255,7 @@ HANDLERS[:] = [
 _STEPS_WORDS = (r"(?:step[- ]by[- ]step|show(?:\s+the)?\s+steps|with\s+steps|steps?|"
                 r"[eé]tapes?\s+par\s+[eé]tapes?|pas\s+[aà]\s+pas|avec\s+(?:les\s+)?[eé]tapes|[eé]tapes|"
                 r"en\s+d[eé]tail|d[eé]taill?(?:e|é|ée|er|ez)?|explique(?:r|z)?|explain)")
-_STEPS_PREFIX = re.compile(rf"^{_STEPS_WORDS}\s*[:,]?\s+(?:(?:la|le|les|l')\s*)?", re.I)
+_STEPS_PREFIX = re.compile(rf"^(?!(?:unit\s+)?step\s+(?:response|function|input|signal|size)\b){_STEPS_WORDS}\s*[:,]?\s+(?:(?:la|le|les|l')\s*)?", re.I)   # not « step response of H(s) »
 _STEPS_SUFFIX = re.compile(rf"\s*[,:(]?\s*{_STEPS_WORDS}\s*\)?$", re.I)
 
 

@@ -2032,3 +2032,319 @@ def handle_thermo_circuits(q, res):
                     _q(i_ * 1000 / 2, r"\mathrm{mm}", "mm", caption=T("position de la première frange sombre"))])
         return True
     return False
+
+
+# ================================================================== astronomy
+
+_PARSEC = sp.Rational("3.0856775814913673e16")       # m
+_LIGHT_YEAR = sp.Rational("9.4607304725808e15")      # m
+_AU = sp.Rational("1.495978707e11")                  # m
+_SIDEREAL_DAY = sp.Rational("86164.0905")            # s
+_EARTH_EQ_RADIUS = sp.Rational("6.378137e6")         # m
+_SUN_T = 5772                                        # K, effective temperature of the Sun
+_STEFAN = sp.Rational("5.670374419e-8")              # W m⁻² K⁻⁴
+_H0_DEFAULT = sp.Integer(70)                         # km/s/Mpc
+_ORBIT_DAYS = {   # sidereal orbital periods (days)
+    "Mercure": sp.Rational("87.969"), "Vénus": sp.Rational("224.701"), "Terre": sp.Rational("365.256"), "Mars": sp.Rational("686.980"),
+    "Jupiter": sp.Rational("4332.59"), "Saturne": sp.Rational("10759.22"), "Uranus": sp.Rational("30688.5"), "Neptune": sp.Rational("60182"),
+    "Lune": sp.Rational("27.321661")}
+_PLANET_RE = r"\b(mercure|mercury|v[eé]nus|mars|jupiter|saturne|saturn|uranus|neptune|lune|moon)\b"
+_PLANET_KEY = {"mercure": "Mercure", "mercury": "Mercure", "venus": "Vénus", "vénus": "Vénus", "mars": "Mars", "jupiter": "Jupiter",
+               "saturne": "Saturne", "saturn": "Saturne", "uranus": "Uranus", "neptune": "Neptune", "lune": "Lune", "moon": "Lune"}
+_ASTRO_DIST = {"pc": _PARSEC, "parsec": _PARSEC, "parsecs": _PARSEC, "kpc": 1000 * _PARSEC, "mpc": 10**6 * _PARSEC, "gpc": 10**9 * _PARSEC,
+               "al": _LIGHT_YEAR, "ly": _LIGHT_YEAR, "année-lumière": _LIGHT_YEAR, "années-lumière": _LIGHT_YEAR, "annee-lumiere": _LIGHT_YEAR,
+               "light-year": _LIGHT_YEAR, "light-years": _LIGHT_YEAR, "light year": _LIGHT_YEAR, "light years": _LIGHT_YEAR,
+               "ua": _AU, "au": _AU, "km": sp.Integer(1000)}
+_ASTRO_DIST_RE = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?(?:\s*[eE]\s*-?\d+)?)\s*(kpc|mpc|gpc|pc|parsecs?|ann[eé]es?[- ]lumi[eè]re|al|ly|light[- ]years?|ua|au|km)\b(?!\s*/)",
+                            re.I)
+
+
+def _astro_distance(low):
+    """The first distance with an astronomical unit, in metres, and as typed."""
+    m = _ASTRO_DIST_RE.search(low)
+    if not m:
+        return None, None
+    unit = m.group(2).lower().replace("é", "e").replace("è", "e").replace(" ", "-")
+    unit = {"annee-lumiere": "al", "annees-lumiere": "al", "light-year": "ly", "light-years": "ly"}.get(unit, unit)
+    return sp.Rational(m.group(1).replace(" ", "")) * _ASTRO_DIST[unit], re.sub(r"\s+", " ", m.group(0))
+
+
+def _planet(low):
+    m = re.search(_PLANET_RE, low)
+    return _PLANET_KEY[m.group(1)] if m else None
+
+
+def _planet_name(key):
+    return {"Uranus": "Uranus", "Neptune": "Neptune"}.get(key) or _body_name(_BODIES[{"Vénus": "venus"}.get(key, key.lower())])
+
+
+def _strip_primary(res):
+    """Unitless results (magnitudes): no space left after the number."""
+    for pod in res.pods:
+        if pod.get("primary"):
+            for it in pod["items"]:
+                it["text"] = it["text"].rstrip()
+
+
+def handle_astronomy(q, res):
+    low = q.lower().replace("’", "'")
+    if not re.search(r"g[eé]o(?:stationnaire|synchrone)|geo(?:stationary|synchronous)|parallaxe?|magnitude|schwarzschild|horizon\s+des\s+[eé]v[eé]nements|"
+                     r"event\s+horizon|hubble|r[eé]cession|recession|d[eé]calage\s+(?:spectral\s+)?vers\s+le\s+rouge|redshift|luminosit|"
+                     r"synodi|lumi[eè]re|light|gravit|pesanteur", low):
+        return False
+    # ---- geostationary orbit
+    if re.search(r"g[eé]o(?:stationnaire|synchrone)|geo(?:stationary|synchronous)", low):
+        GM = _G_NEWTON * _BODIES["terre"][1]
+        r = sp.cbrt(GM * _SIDEREAL_DAY ** 2 / (4 * sp.pi ** 2))
+        h = r - _EARTH_EQ_RADIUS
+        res.interpretation(rf"\text{{{T('orbite géostationnaire')}}}", T("orbite géostationnaire"))
+        _phys_pods(res, T("Altitude"), r"h = \sqrt[3]{\frac{G\,M\,T^2}{4\pi^2}} - R_{eq}", "h = ∛(G M T² / (4π²)) − R_eq",
+                   r"h = \sqrt[3]{\frac{G\,M\,T^2}{4\pi^2}} - R_{eq}", sp.N(h / 1000, 15), r"\mathrm{km}", "km",
+                   [_q(sp.N(r / 1000, 15), r"\mathrm{km}", "km", caption=T("rayon de l'orbite, depuis le centre de la Terre")),
+                    _q(sp.N(2 * sp.pi * r / _SIDEREAL_DAY / 1000, 15), r"\mathrm{km/s}", "km/s", caption=T("vitesse orbitale")),
+                    item(latex=r"T = 86\,164\ \mathrm{s} \approx 23\ \mathrm{h}\ 56\ \mathrm{min}\ 4\ \mathrm{s}", text="T = 86 164 s ≈ 23 h 56 min 4 s",
+                         caption=T("période : un jour sidéral")),
+                    note(T("Orbite circulaire dans le plan de l'équateur : le satellite reste à la verticale du même point (R_eq = 6378 km)."))])
+        return True
+    # ---- parallax
+    if re.search(r"parallaxe?", low):
+        m = re.search(r"(\d+(?:\.\d+)?)\s*(mas|milli[- ]?(?:arc[- ]?)?sec(?:ondes?)?(?:\s+d'arc)?|millisecondes?\s+d'arc|"
+                      r"secondes?\s+d'arc|arc[- ]?sec(?:onds?)?|arcsec|″|\"|'')", low)
+        if not m:
+            m2 = re.search(r"parallaxe?\s*(?:de\s+|of\s+|=\s*|p\s*=\s*)?(\d+(?:\.\d+)?)", low)
+            if not m2:
+                if re.search(r"\d", low):
+                    raise ParseError(T("Donnez la parallaxe en secondes d'arc, par ex. « parallaxe 0.1 seconde d'arc »."))
+                return False
+            p, praw = sp.Rational(m2.group(1)), m2.group(1) + "″"
+        else:
+            p = sp.Rational(m.group(1)) / (1000 if m.group(2).startswith("m") else 1)
+            praw = m.group(0)
+        if p <= 0:
+            raise ParseError(T("La parallaxe doit être positive."))
+        d = 1 / p
+        res.interpretation(rf"\text{{{T('distance par la parallaxe')}}}\colon\; p = {_sci(p)[0]}''", f"{T('distance par la parallaxe')}{colon()}p = {_sci(p)[1]}″")
+        _phys_pods(res, T("Distance"), r"d = \frac{1}{p}", "d = 1 / p", rf"d = \frac{{1}}{{{_sci(p)[0]}}}", d, r"\mathrm{pc}", "pc",
+                   [_q(sp.N(d * _PARSEC / _LIGHT_YEAR, 15), r"\text{" + pick("al", "ly") + "}", pick("al", "ly"), caption=T("années-lumière")),
+                    _q(sp.N(d * _PARSEC / 1000, 15), r"\mathrm{km}", "km"), _q(sp.N(d * _PARSEC / _AU, 15), r"\text{" + pick("ua", "au") + "}", pick("ua", "au")),
+                    note(T("Parallaxe annuelle en secondes d'arc, distance en parsecs ; 1 pc ≈ 3.2616 années-lumière."))])
+        return True
+    # ---- absolute magnitude and distance modulus
+    if re.search(r"magnitude|module\s+de\s+distance|distance\s+modulus", low):
+        num = r"(-?\d+(?:\.\d+)?)"
+        Ma = re.search(rf"magnitude\s+absolue\s*(?:de\s+|=\s*|:\s*)?{num}|absolute\s+magnitude\s*(?:of\s+|=\s*|:\s*)?{num}|\bM\s*=\s*{num}", q if re.search(r"\bM\s*=", q) else low)
+        ma = re.search(rf"magnitude\s+apparente\s*(?:de\s+|=\s*|:\s*)?{num}|apparent\s+magnitude\s*(?:of\s+|=\s*|:\s*)?{num}|(?<!absolue\s)(?<!absolute\s)"
+                       rf"magnitude\s*(?:de\s+|of\s+|=\s*|:\s*)?{num}|\bm\s*=\s*{num}", low if not re.search(r"\bM\s*=", q) else re.sub(r"\bM\s*=\s*-?[\d.]+", " ", q))
+        dist, draw = _astro_distance(q)
+        Mv = sp.Rational(next(g for g in Ma.groups() if g)) if Ma else None
+        mv = sp.Rational(next(g for g in ma.groups() if g)) if ma else None
+        if Ma and ma and Ma.start() == ma.start():
+            mv = None
+        dpc = dist / _PARSEC if dist is not None else None
+        if mv is not None and dpc is not None and Mv is None:
+            M_ = mv - 5 * sp.log(dpc / 10, 10)
+            res.interpretation(rf"\text{{{T('magnitude absolue')}}}\colon\; m = {_sci(mv)[0]},\ d = \text{{{draw}}}", f"{T('magnitude absolue')}{colon()}m = {_sci(mv)[1]}, d = {draw}")
+            _phys_pods(res, T("Magnitude absolue"), r"M = m - 5 \log_{10}\frac{d}{10\ \mathrm{pc}}", "M = m − 5 log₁₀(d / 10 pc)",
+                       rf"M = {_sci(mv)[0]} - 5 \log_{{10}}\frac{{{_sci(dpc)[0]}}}{{10}}", M_ if M_.is_Rational else sp.N(M_, 15), "", "",
+                       [_q(mv - M_ if M_.is_Rational else sp.N(mv - M_, 15), "", "", caption=T("module de distance m − M")),
+                        _q(sp.N(10 ** (sp.Rational(2, 5) * (sp.Rational("4.83") - M_)), 15), r"L_\odot", "L☉", caption=T("luminosité visuelle (M☉ = 4.83)")),
+                        note(T("Magnitude qu'aurait l'astre vu à 10 parsecs ; plus elle est petite, plus il est lumineux."))])
+            _strip_primary(res)
+            return True
+        if Mv is not None and dpc is not None and mv is None:
+            m_ = Mv + 5 * sp.log(dpc / 10, 10)
+            res.interpretation(rf"\text{{{T('magnitude apparente')}}}\colon\; M = {_sci(Mv)[0]},\ d = \text{{{draw}}}", f"{T('magnitude apparente')}{colon()}M = {_sci(Mv)[1]}, d = {draw}")
+            _phys_pods(res, T("Magnitude apparente"), r"m = M + 5 \log_{10}\frac{d}{10\ \mathrm{pc}}", "m = M + 5 log₁₀(d / 10 pc)",
+                       rf"m = {_sci(Mv)[0]} + 5 \log_{{10}}\frac{{{_sci(dpc)[0]}}}{{10}}", m_ if m_.is_Rational else sp.N(m_, 15), "", "",
+                       [_q(sp.N(m_ - Mv, 15), "", "", caption=T("module de distance m − M"))])
+            _strip_primary(res)
+            return True
+        if Mv is not None and mv is not None:
+            d = 10 ** ((mv - Mv + 5) / 5)
+            res.interpretation(rf"\text{{{T('module de distance')}}}\colon\; m = {_sci(mv)[0]},\ M = {_sci(Mv)[0]}", f"{T('module de distance')}{colon()}m = {_sci(mv)[1]}, M = {_sci(Mv)[1]}")
+            _phys_pods(res, T("Distance"), r"d = 10^{(m - M + 5)/5}\ \mathrm{pc}", "d = 10^((m − M + 5)/5) pc", r"d = 10^{(m - M + 5)/5}", sp.N(d, 15),
+                       r"\mathrm{pc}", "pc", [_q(sp.N(d * _PARSEC / _LIGHT_YEAR, 15), r"\text{" + pick("al", "ly") + "}", pick("al", "ly"), caption=T("années-lumière"))])
+            return True
+        if re.search(r"absolue|absolute|apparente|apparent|module|modulus", low):
+            raise ParseError(T("Donnez deux grandeurs parmi la magnitude apparente, la magnitude absolue et la distance, par ex. « magnitude absolue d'une étoile de magnitude 5 à 10 parsecs »."))
+        return False
+    # ---- Schwarzschild radius
+    if re.search(r"schwarzschild|horizon\s+des\s+[eé]v[eé]nements|event\s+horizon", low):
+        ms = re.search(r"(\d+(?:\.\d+)?(?:\s*[eE]\s*-?\d+)?)\s*(?:masses?\s+solaires?|solar\s+masse?s?|m☉|m_?sun|msol)", low)
+        vals, raw = _pv(q)
+        if ms:
+            M, label = sp.Rational(ms.group(1).replace(" ", "")) * _BODIES["soleil"][1], re.sub(r"\s+", " ", ms.group(0))
+        elif re.search(r"(?:une|a|one)\s+masse\s+solaire|(?:a|one)\s+solar\s+mass", low):
+            M, label = _BODIES["soleil"][1], T("une masse solaire")
+        elif _bodies(low):
+            b = _bodies(low)[0]
+            M, label = b[1], _body_name(b)
+        elif "m" in vals:
+            M, label = vals["m"][0], raw["m"][0]
+        else:
+            if re.search(r"\d", low):
+                raise ParseError(T("Donnez la masse, par ex. « rayon de Schwarzschild d'une masse solaire » ou « de 10 masses solaires »."))
+            M, label = _BODIES["soleil"][1], T("une masse solaire")
+        Rs = 2 * _G_NEWTON * M / _C_LIGHT ** 2
+        res.interpretation(rf"\text{{{T('rayon de Schwarzschild')} ({label})}}", f"{T('rayon de Schwarzschild')} ({label})")
+        if Rs >= 1000:
+            val, ut, uu = Rs / 1000, r"\mathrm{km}", "km"
+        elif Rs >= 1:
+            val, ut, uu = Rs, r"\mathrm{m}", "m"
+        else:
+            val, ut, uu = Rs * 1000, r"\mathrm{mm}", "mm"
+        _phys_pods(res, T("Rayon de Schwarzschild"), r"R_s = \frac{2\,G\,M}{c^2}", "Rs = 2 G M / c²", r"R_s = \frac{2\,G\,M}{c^2}", sp.N(val, 15), ut, uu,
+                   [_q(M, r"\mathrm{kg}", "kg", caption=T("masse M")), _q(sp.N(Rs, 15), r"\mathrm{m}", "m"),
+                    _q(M / _BODIES["soleil"][1], r"M_\odot", "M☉"),
+                    note(T("Rayon de l'horizon d'un trou noir de cette masse : environ 2.95 km par masse solaire."))])
+        return True
+    # ---- Hubble's law
+    if re.search(r"hubble|vitesse\s+de\s+r[eé]cession|recession\s+(?:velocity|speed)", low) and not re.search(r"t[eé]lescope|telescope", low):
+        mh = re.search(r"h_?0\s*=\s*(\d+(?:\.\d+)?)", low)
+        H0 = sp.Rational(mh.group(1)) if mh else _H0_DEFAULT
+        dist, draw = _astro_distance(re.sub(r"h_?0\s*=\s*\d+(?:\.\d+)?\s*(?:km\s*/\s*s\s*/\s*mpc)?", " ", q, flags=re.I))
+        mv = re.search(r"(\d+(?:\.\d+)?)\s*km\s*/\s*s(?!\s*/)", re.sub(r"h_?0\s*=\s*\d+(?:\.\d+)?\s*(?:km\s*/\s*s\s*/\s*mpc)?", " ", low))
+        hnote = note(T("H₀ = %(h)s km/s/Mpc ; les mesures donnent de 67.4 (Planck 2018) à 73 km/s/Mpc (céphéides, SH0ES).", h=_sci(H0)[1]))
+        if dist is not None and mv is None:
+            dM = dist / (10**6 * _PARSEC)
+            v = H0 * dM
+            res.interpretation(rf"\text{{{T('loi de Hubble')}}}\colon\; d = \text{{{draw}}},\ H_0 = {_sci(H0)[0]}\ \mathrm{{km/s/Mpc}}",
+                               f"{T('loi de Hubble')}{colon()}d = {draw}, H₀ = {_sci(H0)[1]} km/s/Mpc")
+            _phys_pods(res, T("Vitesse de récession"), r"v = H_0\, d", "v = H₀ d", rf"v = {_sci(H0)[0]} \times {_sci(dM)[0]}", v, r"\mathrm{km/s}", "km/s",
+                       [_q(sp.N(v * 1000 / _C_LIGHT, 15), "", "", caption=T("décalage vers le rouge z ≈ v/c")), hnote,
+                        _q(sp.N(977.79222 / H0, 15), r"\mathrm{Ga}" if pick("fr", "en") == "fr" else r"\mathrm{Gyr}", pick("Ga", "Gyr"),
+                           caption=T("temps de Hubble 1/H₀"))])
+            return True
+        if mv is not None:
+            v = sp.Rational(mv.group(1))
+            dM = v / H0
+            res.interpretation(rf"\text{{{T('loi de Hubble')}}}\colon\; v = {_sci(v)[0]}\ \mathrm{{km/s}}", f"{T('loi de Hubble')}{colon()}v = {_sci(v)[1]} km/s")
+            _phys_pods(res, T("Distance"), r"d = \frac{v}{H_0}", "d = v / H₀", rf"d = \frac{{{_sci(v)[0]}}}{{{_sci(H0)[0]}}}", sp.N(dM, 15), r"\mathrm{Mpc}", "Mpc",
+                       [_q(sp.N(dM * 10**6 * _PARSEC / _LIGHT_YEAR / 10**6, 15), r"\text{" + pick("millions d'al", "million ly") + "}", pick("millions d'al", "million ly")), hnote])
+            return True
+        if re.search(r"\d", low):
+            return False
+        res.interpretation(rf"\text{{{T('loi de Hubble')}}}", T("loi de Hubble"))
+        res.add(T("Loi de Hubble-Lemaître"), [item(latex=r"v = H_0\, d", text="v = H₀ d"), hnote], primary=True)
+        return True
+    # ---- redshift
+    if re.search(r"d[eé]calage\s+(?:spectral\s+)?vers\s+le\s+rouge|redshift|d[eé]calage\s+spectral", low):
+        mz = re.search(r"\bz\s*=\s*(\d+(?:\.\d+)?)|(?:rouge|redshift|spectral)\s*(?:de\s+|of\s+)?(\d+(?:\.\d+)?)(?!\s*(?:nm|km))", low)
+        wl = re.findall(r"(\d+(?:\.\d+)?)\s*nm", low)
+        if mz:
+            z = sp.Rational(mz.group(1) or mz.group(2))
+        elif len(wl) >= 2:
+            l0, l1 = sp.Rational(wl[0]), sp.Rational(wl[1])
+            z = (l1 - l0) / l0
+        else:
+            if re.search(r"\d", low):
+                raise ParseError(T("Donnez z, par ex. « décalage vers le rouge z = 0.1 »."))
+            return False
+        c_km = _C_LIGHT / 1000
+        v1 = c_km * z
+        s = (1 + z) ** 2
+        v2 = c_km * (s - 1) / (s + 1)
+        res.interpretation(rf"\text{{{T('décalage vers le rouge')}}}\colon\; z = {_sci(z)[0]}", f"{T('décalage vers le rouge')}{colon()}z = {_sci(z)[1]}")
+        res.add(T("Formule"), [item(latex=r"v \approx c\,z", text="v ≈ c z", caption=T("faible vitesse")),
+                               item(latex=r"v = c\,\frac{(1 + z)^2 - 1}{(1 + z)^2 + 1}", text="v = c ((1 + z)² − 1) / ((1 + z)² + 1)", caption=T("effet Doppler relativiste"))])
+        res.add(T("Vitesse"), [_q(sp.N(v1, 15), r"\mathrm{km/s}", "km/s", caption=T("non relativiste : v = c z")),
+                               _q(sp.N(v2, 15), r"\mathrm{km/s}", "km/s", caption=T("relativiste"))], primary=True)
+        res.add(T("Autres valeurs"), [_q(sp.N(v2 / c_km, 15), "c", "c", caption=T("vitesse relativiste en fraction de c")),
+                                      _q(sp.N(v1 / _H0_DEFAULT, 15), r"\mathrm{Mpc}", "Mpc", caption=T("distance de Hubble c z / H₀ (H₀ = 70 km/s/Mpc, z petit)")),
+                                      note(T("Pour les galaxies lointaines, le décalage vient de l'expansion de l'Univers : il faut alors un modèle cosmologique."))])
+        return True
+    # ---- luminosity of a star (Stefan-Boltzmann)
+    if re.search(r"luminosit[eé]|luminosity", low) and re.search(r"\d\s*k\b|kelvin|temp[eé]rature", low):
+        mr = re.search(r"(\d+(?:\.\d+)?)\s*(?:rayons?\s+solaires?|solar\s+radi(?:i|us|uses)|r☉|r_?sun)", low)
+        mt = re.search(r"(\d+(?:\.\d+)?)\s*(?:k\b|kelvins?)", low)
+        if not mt:
+            raise ParseError(T("Donnez la température de surface en kelvins."))
+        Tk = sp.Rational(mt.group(1))
+        if mr:
+            R = sp.Rational(mr.group(1)) * _BODIES["soleil"][2]
+            rshown = pick(f"{mr.group(1)} R☉", f"{mr.group(1)} R☉")
+        else:
+            vals, raw = _pv(re.sub(r"\d+(?:\.\d+)?\s*(?:k\b|kelvins?)", " ", q, flags=re.I))
+            if "l" not in vals:
+                raise ParseError(T("Donnez le rayon de l'étoile, par ex. « rayon 2 rayons solaires »."))
+            R, rshown = vals["l"][0], raw["l"][0]
+        L = 4 * sp.pi * R ** 2 * _STEFAN * Tk ** 4
+        ratio = (R / _BODIES["soleil"][2]) ** 2 * (Tk / _SUN_T) ** 4
+        res.interpretation(rf"\text{{{T("luminosité d'une étoile")}}}\colon\; R = \text{{{rshown}}},\ T = {_sci(Tk)[0]}\ \mathrm{{K}}",
+                           f"{T("luminosité d'une étoile")}{colon()}R = {rshown}, T = {_sci(Tk)[1]} K")
+        res.add(T("Formule"), [item(latex=r"L = 4\pi R^2 \sigma T^4", text="L = 4π R² σ T⁴", caption=T("loi de Stefan-Boltzmann")),
+                               item(latex=r"\frac{L}{L_\odot} = \left(\frac{R}{R_\odot}\right)^2 \left(\frac{T}{T_\odot}\right)^4", text="L/L☉ = (R/R☉)² (T/T☉)⁴")])
+        rs = R / _BODIES["soleil"][2]
+        res.add(T("Luminosité"), [item(latex=rf"\frac{{L}}{{L_\odot}} = {_sci(rs)[0]}^2 \times \left(\frac{{{_sci(Tk)[0]}}}{{{_SUN_T}}}\right)^4 \approx {_sci(sp.N(ratio, 15))[0]}",
+                                       text=f"L/L☉ = {_sci(rs)[1]}² × ({_sci(Tk)[1]}/{_SUN_T})⁴ ≈ {_sci(sp.N(ratio, 15))[1]}"),
+                                  _q(sp.N(L, 15), r"\mathrm{W}", "W")], primary=True)
+        res.add(T("Autres valeurs"), [_q(sp.N(sp.Rational("2.897771955e-3") / Tk * 10**9, 15), r"\mathrm{nm}", "nm", caption=T("pic d'émission (loi de Wien)")),
+                                      _q(sp.N(sp.Rational("4.74") - sp.Rational(5, 2) * sp.log(ratio, 10), 15), "", "", caption=T("magnitude absolue bolométrique")),
+                                      note(T("Soleil : R☉ = 696 000 km, T☉ = 5772 K, L☉ = 3.828 × 10^26 W."))])
+        return True
+    # ---- synodic period
+    if re.search(r"p[eé]riode\s+synodique|synodic\s+period|r[eé]volution\s+synodique", low):
+        key = _planet(low)
+        if key is None:
+            if re.search(r"\d", low):
+                raise ParseError(T("Précisez la planète, par ex. « période synodique de Mars »."))
+            return False
+        Te, Tp = _ORBIT_DAYS["Terre"], _ORBIT_DAYS[key]
+        name = _planet_name(key)
+        if key == "Lune":
+            S = 1 / (1 / Tp - 1 / Te)
+            ftex, ftxt = r"\frac{1}{S} = \frac{1}{T_{\mathrm{sid}}} - \frac{1}{T_\oplus}", "1/S = 1/T_sid − 1/T⊕"
+        elif Tp < Te:
+            S = 1 / (1 / Tp - 1 / Te)
+            ftex, ftxt = r"\frac{1}{S} = \frac{1}{T} - \frac{1}{T_\oplus}", "1/S = 1/T − 1/T⊕"
+        else:
+            S = 1 / (1 / Te - 1 / Tp)
+            ftex, ftxt = r"\frac{1}{S} = \frac{1}{T_\oplus} - \frac{1}{T}", "1/S = 1/T⊕ − 1/T"
+        res.interpretation(rf"\text{{{T('période synodique')} ({name})}}", f"{T('période synodique')} ({name})")
+        _phys_pods(res, T("Période synodique"), ftex, ftxt, ftex.replace("T_\\oplus", _sci(Te)[0]).replace("T_{\\mathrm{sid}}", _sci(Tp)[0]).replace("{T}", "{" + _sci(Tp)[0] + "}"),
+                   sp.N(S, 15), r"\text{" + T("jours") + "}", T("jours"),
+                   [_q(sp.N(S / sp.Rational("365.25"), 15), r"\text{" + T("ans") + "}", T("ans")),
+                    _q(Tp, r"\text{" + T("jours") + "}", T("jours"), caption=T("période sidérale de %(n)s", n=name)),
+                    note(T("Intervalle entre deux configurations identiques vues de la Terre (deux oppositions, deux nouvelles lunes…)."))])
+        return True
+    # ---- light travel time
+    if re.search(r"(?:secondes?|minutes?|heures?)[- ]lumi[eè]re|light[- ](?:seconds?|minutes?|hours?)|temps[- ]lumi[eè]re|light[- ]travel\s+time|"
+                 r"temps\s+(?:mis\s+par\s+la|de\s+trajet\s+de\s+la|de\s+parcours\s+de\s+la)\s+lumi[eè]re|how\s+long\s+(?:does\s+)?light", low):
+        bodies = _bodies(low)
+        vals, raw = _pv(q)
+        if len(bodies) >= 2 and frozenset({bodies[0][0], bodies[1][0]}) in _BODY_DISTANCES:
+            d = _BODY_DISTANCES[frozenset({bodies[0][0], bodies[1][0]})]
+            label = f"{_body_name(bodies[0])} – {_body_name(bodies[1])}"
+        elif len(bodies) == 1 and bodies[0][0] in ("Lune", "Soleil"):
+            d = _BODY_DISTANCES[frozenset({"Terre", bodies[0][0]})]
+            label = f"{_body_name(_BODIES['terre'])} – {_body_name(bodies[0])}"
+        elif "l" in vals:
+            d, label = vals["l"][0], raw["l"][0]
+        else:
+            return False                 # « 1 seconde-lumière en km »: a unit conversion
+        t = d / _C_LIGHT
+        res.interpretation(rf"\text{{{T('temps de parcours de la lumière')} ({label})}}", f"{T('temps de parcours de la lumière')} ({label})")
+        extra = [_q(d / 1000, r"\mathrm{km}", "km", caption=T("distance moyenne"))]
+        if t >= 120:
+            extra.insert(0, _q(sp.N(t / 60, 15), r"\mathrm{min}", "min"))
+        _phys_pods(res, T("Temps de parcours"), r"t = \frac{d}{c}", "t = d / c", rf"t = \frac{{{_sci(d)[0]}}}{{299\,792\,458}}", sp.N(t, 15), r"\mathrm{s}", "s",
+                   extra + [note(T("c = 299 792 458 m/s : une seconde-lumière vaut environ 300 000 km."))])
+        return True
+    # ---- surface gravity
+    if re.search(r"gravit[eé]\s+(?:[àa]\s+la\s+surface|de\s+surface|superficielle|sur)|surface\s+gravity|gravity\s+(?:on|of|at)|pesanteur\s+(?:sur|[àa]\s+la\s+surface|de)|"
+                 r"gravitational\s+acceleration\s+(?:on|of|at)|acc[eé]l[eé]ration\s+de\s+la\s+pesanteur\s+(?:sur|de)", low):
+        bodies = _bodies(low)
+        if not bodies:
+            return False
+        b = bodies[0]
+        g = _G_NEWTON * b[1] / b[2] ** 2
+        g_earth = _G_NEWTON * _BODIES["terre"][1] / _BODIES["terre"][2] ** 2
+        res.interpretation(rf"\text{{{T('gravité de surface')} ({_body_name(b)})}}", f"{T('gravité de surface')} ({_body_name(b)})")
+        extra = [_q(sp.N(g / g_earth, 15), r"g_\oplus", "g⊕", caption=T("rapport à la Terre")),
+                 _q(b[1], r"\mathrm{kg}", "kg", caption=T("masse M")), _q(b[2] / 1000, r"\mathrm{km}", "km", caption=T("rayon moyen R"))]
+        ref = _GRAVITY.get(b[0].lower().replace("é", "e"))
+        if ref is not None:
+            extra.append(note(T("Valeur usuelle : %(g)s m/s² (rayon équatorial, rotation comprise).", g=_sci(ref)[1])))
+        _phys_pods(res, T("Gravité de surface"), r"g = \frac{G\,M}{R^2}", "g = G M / R²", r"g = \frac{G\,M}{R^2}", sp.N(g, 15), r"\mathrm{m/s^2}", "m/s²", extra)
+        return True
+    return False

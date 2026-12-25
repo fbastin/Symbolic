@@ -1254,6 +1254,29 @@ def _real_eval(f, x, v):
     return float(sp.N(f.subs(x, v), 17))
 
 
+def _discrete_convolution(f, g, m, res):
+    """Convolution of two finite sequences: (x * h)[n] = Σ x[k] h[n − k]."""
+    xs = list(f) if isinstance(f, (tuple, list)) else [f]
+    hs = list(g) if isinstance(g, (tuple, list)) else [g]
+    if not all(isinstance(v, sp.Basic) and v.is_number for v in xs + hs) or len(xs) + len(hs) > 40:
+        raise ParseError(T("Deux suites finies de nombres sont attendues, par ex. « convolution de 1, 2, 3 et 1, 1 »."))
+    xs, hs = [sp.nsimplify(v) for v in xs], [sp.nsimplify(v) for v in hs]
+    N = len(xs) + len(hs) - 1
+    ys = [sum((xs[k] * hs[n - k] for k in range(len(xs)) if 0 <= n - k < len(hs)), sp.Integer(0)) for n in range(N)]
+    res.interpretation(rf"x = ({', '.join(tex(v) for v in xs)}),\quad h = ({', '.join(tex(v) for v in hs)})",
+                       f"x = ({', '.join(txt(v) for v in xs)}), h = ({', '.join(txt(v) for v in hs)})")
+    res.add(T("Convolution discrète"), item(latex=r"x * h = (" + ", ".join(tex(v) for v in ys) + ")", text="x * h = (" + ", ".join(txt(v) for v in ys) + ")"),
+            primary=True)
+    rows = []
+    for n in range(N):
+        terms = [(k, n - k) for k in range(len(xs)) if 0 <= n - k < len(hs)]
+        rows.append(item(latex=rf"y_{{{n}}} = " + " + ".join(rf"{tex(xs[k])} \cdot {tex(hs[j])}" for k, j in terms) + rf" = {tex(ys[n])}",
+                         text=f"y{n} = " + " + ".join(f"{txt(xs[k])}·{txt(hs[j])}" for k, j in terms) + f" = {txt(ys[n])}"))
+    res.add(T("Calcul"), rows + [note(T("y[n] = Σ x[k] h[n − k] ; la longueur du résultat est %(a)s + %(b)s − 1 = %(n)s, comme pour le produit des polynômes "
+                                        "de coefficients x et h.", a=len(xs), b=len(hs), n=N))])
+    return True
+
+
 def handle_analysis_more(q, res):
     low = q.lower().replace("’", "'").strip()
     # curvature of y = f(x) at a point
@@ -1331,9 +1354,11 @@ def handle_analysis_more(q, res):
         f = parse_math(m.group(1))
         n = Symbol("n", integer=True, nonnegative=True)
         fs = f.free_symbols
-        if len(fs) > 1:
+        if Symbol("n") in fs:            # other letters are parameters: a^n, sin(w n)
+            f = f.subs(Symbol("n"), n)
+        elif len(fs) > 1:
             raise ParseError(T("Une suite de la variable n est attendue."))
-        if fs:
+        elif fs:
             f = f.subs(next(iter(fs)), n)
         z = Symbol("z")
         Fz = sp.summation(f * z**(-n), (n, 0, oo))
@@ -1353,6 +1378,8 @@ def handle_analysis_more(q, res):
          or re.match(r"^(?:the\s+)?convolution\s+(?:of\s+)?(.+?)\s+(?:and|with|\*)\s+(.+)$", q, re.I))
     if m:
         f, g = parse_math(m.group(1)), parse_math(m.group(2))
+        if isinstance(f, (tuple, list)) or isinstance(g, (tuple, list)):
+            return _discrete_convolution(f, g, m, res)
         t = pick_var(f + g, ("t", "x"))
         tau = Symbol("tau")
         integrand = f.subs(t, tau) * g.subs(t, t - tau)

@@ -878,3 +878,394 @@ def handle_inference_more(q, res):
             raise ParseError(T("Donnez au moins deux valeurs."))
         return _cv(res, xs)
     return False
+
+
+# ================================================================== time series and further statistics
+
+def _ts_list(text):
+    """Comma-separated numbers -> floats (None if fewer than 2)."""
+    m = re.match(r"\s*[:=]?\s*[\[({]?\s*(-?\d+(?:\.\d+)?(?:\s*[,;]\s*-?\d+(?:\.\d+)?)+)", text)
+    if not m:
+        return None
+    return [float(v) for v in re.split(r"\s*[,;]\s*", m.group(1))]
+
+
+def _g(v, d=6):
+    v = float(v)
+    if v == int(v) and abs(v) < 1e15:
+        return str(int(v))
+    return f"{v:.{d}g}"
+
+
+def _arr(header, rows, align=None):
+    align = align or "c" * len(header)
+    return r"\begin{array}{" + align + "}" + " & ".join(header) + r" \\ \hline " + r" \\ ".join(" & ".join(r) for r in rows) + r"\end{array}"
+
+
+def _hd(s):
+    return rf"\text{{{s}}}"
+
+
+def _moving_average(res, xs, k):
+    n = len(xs)
+    if not 2 <= k <= n:
+        raise ParseError(T("L'ordre doit être compris entre 2 et le nombre de valeurs (%(n)s).", n=n))
+    ma = [sum(xs[i - k + 1:i + 1]) / k for i in range(k - 1, n)]
+    res.interpretation(rf"\text{{{T('moyenne mobile')}}}\ ({T('ordre')}\ {k}) :\ ".replace(" :", pick(r"\ :", ":")) + ", ".join(_g(x) for x in xs),
+                       f"{T('moyenne mobile')} ({T('ordre')} {k}){colon()}" + ", ".join(_g(x) for x in xs))
+    res.add(T("Moyennes mobiles"), item(latex=", ".join(_g(v) for v in ma), text=", ".join(_g(v) for v in ma),
+                                        caption=T("%(m)s valeurs, de t = %(a)s à t = %(b)s", m=len(ma), a=k, b=n)), primary=True)
+    rows = [[str(i + 1), _g(xs[i]), (rf"\tfrac{{{' + '.join(_g(x) for x in xs[i - k + 1:i + 1])}}}{{{k}}} = {_g(ma[i - k + 1])}" if i >= k - 1 else "")] for i in range(n)]
+    it = item(latex=_arr(["t", "x_t", rf"M_t"], rows), text=pick(" ; ", "; ").join(f"t = {i + 1}{colon()}{_g(ma[i - k + 1])}" for i in range(k - 1, n)),
+              caption=T("M_t = moyenne des %(k)s dernières valeurs (x_(t−%(j)s) à x_t)", k=k, j=k - 1))
+    it["narrow"] = _arr(["t", "x_t", "M_t"], [[str(i + 1), _g(xs[i]), _g(ma[i - k + 1]) if i >= k - 1 else ""] for i in range(n)])
+    res.add(T("Calcul"), it)
+    res.add(T("Remarque"), note(T("La moyenne mobile lisse les fluctuations de courte durée. Centrée, chaque moyenne est placée au milieu de sa fenêtre"
+                                  "%(c)s ; pour un ordre pair, on centre en faisant la moyenne de deux moyennes consécutives.",
+                                  c=(T(" (ici t = %(a)s à %(b)s)", a=(k + 1) // 2, b=n - k // 2) if k % 2 else ""))))
+    return True
+
+
+def _exp_smoothing(res, xs, a):
+    if not 0 < a < 1:
+        raise ParseError(T("Le coefficient de lissage α doit être strictement entre 0 et 1."))
+    s = [xs[0]]
+    for x in xs[1:]:
+        s.append(a * x + (1 - a) * s[-1])
+    res.interpretation(rf"\text{{{T('lissage exponentiel')}}},\ \alpha = {_g(a)} :\ ".replace(" :", pick(r"\ :", ":")) + ", ".join(_g(x) for x in xs),
+                       f"{T('lissage exponentiel')}, α = {_g(a)}{colon()}" + ", ".join(_g(x) for x in xs))
+    res.add(T("Prévision"), item(latex=rf"\hat x_{{{len(xs) + 1}}} = s_{{{len(xs)}}} = {_g(s[-1])}", text=f"x̂{len(xs) + 1} = s{len(xs)} = {_g(s[-1])}",
+                                 caption=T("prévision de la période suivante")), primary=True)
+    rows = [[str(i + 1), _g(x), (_g(x) if i == 0 else rf"{_g(a)} \times {_g(x)} + {_g(1 - a)} \times {_g(s[i - 1])} = {_g(s[i])}")] for i, x in enumerate(xs)]
+    it = item(latex=_arr(["t", "x_t", "s_t"], rows), text=pick(" ; ", "; ").join(f"s{i + 1} = {_g(v)}" for i, v in enumerate(s)),
+              caption=T("s_1 = x_1, puis s_t = α x_t + (1 − α) s_(t−1)"))
+    it["narrow"] = _arr(["t", "x_t", "s_t"], [[str(i + 1), _g(x), _g(s[i])] for i, x in enumerate(xs)])
+    res.add(T("Série lissée"), it)
+    res.add(T("Remarque"), note(T("Plus α est grand, plus la série lissée suit les dernières observations. Le lissage simple convient à une série sans tendance "
+                                  "ni saisonnalité (sinon : Holt, Holt-Winters).")))
+    return True
+
+
+def _autocorr(res, xs, k):
+    n = len(xs)
+    if not 1 <= k < n:
+        raise ParseError(T("Le décalage doit être compris entre 1 et %(m)s.", m=n - 1))
+    m = sum(xs) / n
+    dev = [x - m for x in xs]
+    den = sum(d * d for d in dev)
+    if den == 0:
+        raise ParseError(T("Série constante : autocorrélation non définie."))
+
+    def r(j):
+        return sum(dev[t] * dev[t + j] for t in range(n - j)) / den
+    num = sum(dev[t] * dev[t + k] for t in range(n - k))
+    res.interpretation(rf"r_{{{k}}} :\ ".replace(" :", pick(r"\ :", ":")) + ", ".join(_g(x) for x in xs), f"r{k}{colon()}" + ", ".join(_g(x) for x in xs))
+    res.add(T("Autocorrélation"), item(latex=rf"r_{{{k}}} = {_g(num / den, 4)}", text=f"r{k} = {_g(num / den, 4)}"), primary=True)
+    terms = " + ".join(f"({_g(dev[t])})({_g(dev[t + k])})" for t in range(n - k))
+    res.add(T("Calcul"), [item(latex=rf"\bar x = {_g(m)}", text=f"x̄ = {_g(m)}"),
+                          item(latex=rf"r_{{{k}}} = \frac{{\sum_{{t=1}}^{{n-{k}}} (x_t - \bar x)(x_{{t+{k}}} - \bar x)}}{{\sum_{{t=1}}^{{n}} (x_t - \bar x)^2}} = \frac{{{_g(num)}}}{{{_g(den)}}} = {_g(num / den, 4)}",
+                               text=f"r{k} = Σ (x_t − x̄)(x_(t+{k}) − x̄) / Σ (x_t − x̄)² = {_g(num)}/{_g(den)} = {_g(num / den, 4)}"),
+                          item(latex=r"\text{" + T("numérateur") + "} = " + terms.replace("(-", "(-") + f" = {_g(num)}", text=f"{T('numérateur')} = {terms} = {_g(num)}")])
+    lags = list(range(1, min(n - 1, 6) + 1))
+    acf = item(latex=_arr(["k"] + [str(j) for j in lags], [["r_k"] + [_g(r(j), 3) for j in lags]], "c|" + "c" * len(lags)),
+               text=pick(" ; ", "; ").join(f"r{j} = {_g(r(j), 3)}" for j in lags),
+               caption=T("bande de non-significativité approximative ± 2/√n = ± %(b)s", b=_g(2 / math.sqrt(n), 3)))
+    acf["narrow"] = _arr(["k", "r_k"], [[str(j), _g(r(j), 3)] for j in lags])
+    res.add(T("Autocorrélogramme"), acf)
+    return True
+
+
+def _cohen_kappa(res, M):
+    k = len(M)
+    if k < 2 or any(len(r) != k for r in M) or any(v < 0 for r in M for v in r):
+        raise ParseError(T("Donnez une table d'accord carrée, par ex. « kappa de Cohen [[20, 5], [10, 15]] »."))
+    n = sum(sum(r) for r in M)
+    if n == 0:
+        raise ParseError(T("La table est vide."))
+    rows_s = [sum(r) for r in M]
+    cols_s = [sum(M[i][j] for i in range(k)) for j in range(k)]
+    po = sum(M[i][i] for i in range(k)) / n
+    pe = sum(rows_s[i] * cols_s[i] for i in range(k)) / n ** 2
+    if pe == 1:
+        raise ParseError(T("Accord aléatoire égal à 1 : kappa non défini."))
+    kappa = (po - pe) / (1 - pe)
+    res.interpretation(r"\kappa,\ " + r"\begin{pmatrix}" + r" \\ ".join(" & ".join(_g(v) for v in r) for r in M) + r"\end{pmatrix}",
+                       "κ, " + str([[int(v) if v == int(v) else v for v in r] for r in M]))
+    bands = [(0, T("accord nul (pire que le hasard)")), (0.2, T("accord faible")), (0.4, T("accord passable")), (0.6, T("accord modéré")),
+             (0.8, T("accord important")), (1.0001, T("accord presque parfait"))]
+    lab = bands[0][1] if kappa <= 0 else next(l for b, l in bands[1:] if kappa <= b)
+    res.add(T("Kappa de Cohen"), item(latex=rf"\kappa = {_g(kappa, 4)}", text=f"κ = {_g(kappa, 4)}", caption=lab + T(" (échelle de Landis et Koch)")), primary=True)
+    res.add(T("Calcul"), [item(latex=rf"p_o = \frac{{{' + '.join(_g(M[i][i]) for i in range(k))}}}{{{_g(n)}}} = {_g(po, 4)}",
+                               text=f"p_o = ({' + '.join(_g(M[i][i]) for i in range(k))})/{_g(n)} = {_g(po, 4)}", caption=T("accord observé (diagonale)")),
+                          item(latex=r"p_e = \frac{" + " + ".join(_g(rows_s[i]) + r" \times " + _g(cols_s[i]) for i in range(k)) + rf"}}{{{_g(n)}^2}} = {_g(pe, 4)}",
+                               text=f"p_e = ({' + '.join(f'{_g(rows_s[i])} × {_g(cols_s[i])}' for i in range(k))})/{_g(n)}² = {_g(pe, 4)}",
+                               caption=T("accord attendu par hasard (totaux des lignes × totaux des colonnes)")),
+                          item(latex=rf"\kappa = \frac{{p_o - p_e}}{{1 - p_e}} = \frac{{{_g(po, 4)} - {_g(pe, 4)}}}{{1 - {_g(pe, 4)}}} = {_g(kappa, 4)}",
+                               text=f"κ = (p_o − p_e)/(1 − p_e) = {_g(kappa, 4)}")])
+    res.add(T("Lecture"), note(T("Lignes : évaluateur 1, colonnes : évaluateur 2. κ = 1 : accord parfait ; κ = 0 : accord pas meilleur que le hasard.")))
+    return True
+
+
+def _kaplan_meier(res, obs):
+    if len(obs) > 60:
+        raise ParseError(T("60 durées au plus."))
+    obs = sorted(obs, key=lambda u: (u[0], u[1]))          # at equal times, events (0) before censorings (1)
+    times = sorted({t for t, c in obs if not c})
+    if not times:
+        raise ParseError(T("Aucun événement observé : toutes les durées sont censurées."))
+    S, gw, rows, curve = 1.0, 0.0, [], []
+    for t in times:
+        n_at = sum(1 for u, _ in obs if u >= t)
+        d = sum(1 for u, c in obs if u == t and not c)
+        c_ = sum(1 for u, c in obs if u == t and c)
+        S *= (n_at - d) / n_at
+        gw += d / (n_at * (n_at - d)) if n_at > d else float("inf")
+        se = S * math.sqrt(gw) if math.isfinite(gw) else float("nan")
+        rows.append((t, n_at, d, c_, S, se))
+        curve.append((t, S))
+    res.interpretation(rf"\text{{Kaplan-Meier}} :\ ".replace(" :", pick(r"\ :", ":")) + ", ".join(_g(t) + ("^+" if c else "") for t, c in obs),
+                       f"Kaplan-Meier{colon()}" + ", ".join(_g(t) + ("+" if c else "") for t, c in obs))
+    med = next((t for t, s_ in curve if s_ <= 0.5 + 1e-12), None)
+    res.add(T("Fonction de survie"), [item(latex=r"\hat S(t) = " + r"\begin{cases}" + r" \\ ".join(
+        [rf"1 & t < {_g(times[0])}"] + [rf"{_g(s_, 4)} & {_g(t)} \le t" + (rf" < {_g(times[i + 1])}" if i + 1 < len(times) else "") for i, (t, s_) in enumerate(curve)]) + r"\end{cases}",
+        text=pick(" ; ", "; ").join([f"S = 1 {pick('avant', 'before')} t = {_g(times[0])}"] + [f"S({_g(t)}) = {_g(s_, 4)}" for t, s_ in curve])),
+        note(T("Médiane de survie : %(m)s.", m=_g(med)) if med is not None else T("Médiane de survie non atteinte (S reste au-dessus de 0,5)."))], primary=True)
+    it = item(latex=_arr(["t_i", "n_i", "d_i", "c_i", r"1 - d_i/n_i", r"\hat S(t_i)", r"\text{" + T("e.-t.") + "}"],
+                         [[_g(t), str(n_at), str(d), str(c_), rf"\tfrac{{{n_at - d}}}{{{n_at}}}", _g(s_, 4), _g(se, 3) if math.isfinite(se) else "—"] for t, n_at, d, c_, s_, se in rows]),
+              text=pick(" ; ", "; ").join(f"t = {_g(t)}{colon()}n = {n_at}, d = {d}, S = {_g(s_, 4)}" for t, n_at, d, c_, s_, se in rows),
+              caption=T("n_i : sujets à risque, d_i : événements, c_i : censures au même instant ; écart-type de Greenwood"))
+    it["narrow"] = _arr(["t_i", "n_i", "d_i", r"\hat S(t_i)"], [[_g(t), str(n_at), str(d), _g(s_, 4)] for t, n_at, d, c_, s_, se in rows])
+    res.add(T("Table de survie"), it)
+    res.add(T("Méthode"), note(T("Ŝ(t) est le produit des (1 − d_i/n_i) pour les instants d'événement t_i ≤ t. Une durée notée 5+ est censurée : le sujet "
+                                 "est sorti de l'étude à 5 sans événement ; il compte parmi les sujets à risque jusqu'à 5, puis disparaît.")))
+    return True
+
+
+def _multiple_regression(res, y, xs, names):
+    import sympy as sp
+    n, p = len(y), len(xs)
+    if any(len(x) != n for x in xs):
+        raise ParseError(T("Toutes les variables doivent avoir le même nombre de valeurs."))
+    if n <= p + 1:
+        raise ParseError(T("Il faut plus d'observations (%(n)s) que de coefficients (%(p)s).", n=n, p=p + 1))
+    X = sp.Matrix([[1] + [sp.nsimplify(x[i]) for x in xs] for i in range(n)])
+    Y = sp.Matrix([sp.nsimplify(v) for v in y])
+    A = X.T * X
+    if A.det() == 0:
+        raise ParseError(T("Variables explicatives colinéaires : les coefficients ne sont pas déterminés."))
+    b = A.inv() * X.T * Y
+    yh = X * b
+    ybar = sum(Y) / n
+    sse = sum((Y[i] - yh[i]) ** 2 for i in range(n))
+    sst = sum((Y[i] - ybar) ** 2 for i in range(n))
+    r2 = 1 - sse / sst if sst else sp.Integer(1)
+    r2a = 1 - (1 - r2) * (n - 1) / (n - p - 1)
+
+    def nb(v):
+        v = sp.nsimplify(v)
+        f = float(v)
+        return _g(f, 6)
+    eq_t = f"ŷ = {nb(b[0])}" + "".join((" + " if float(b[j + 1]) >= 0 else " − ") + f"{nb(abs(b[j + 1]))} {names[j]}" for j in range(p))
+    tex_names = [nm.replace("x", "x_") if re.fullmatch(r"x\d", nm) else nm for nm in names]
+    eq_l = rf"\hat y = {nb(b[0])}" + "".join((" + " if float(b[j + 1]) >= 0 else " - ") + nb(abs(b[j + 1])) + r"\," + tex_names[j] for j in range(p))
+    res.interpretation(rf"\text{{{T('régression multiple')}}},\ n = {n},\ " + ", ".join(names), f"{T('régression multiple')}, n = {n}, " + ", ".join(names))
+    res.add(T("Équation de régression"), item(latex=eq_l, text=eq_t), primary=True)
+    res.add(T("Qualité de l'ajustement"), [item(latex=rf"R^2 = 1 - \frac{{SCR}}{{SCT}} = 1 - \frac{{{nb(sse)}}}{{{nb(sst)}}} = {_g(float(r2), 5)}".replace("SCR", pick("SCR", "SSE")).replace("SCT", pick("SCT", "SST")),
+                                                text=f"R² = 1 − {pick('SCR', 'SSE')}/{pick('SCT', 'SST')} = 1 − {nb(sse)}/{nb(sst)} = {_g(float(r2), 5)}"),
+                                           item(latex=rf"R^2_{{{pick('aj', 'adj')}}} = 1 - (1 - R^2)\frac{{n - 1}}{{n - p - 1}} = {_g(float(r2a), 5)}",
+                                                text=f"R²{pick('aj', 'adj')} = 1 − (1 − R²)(n − 1)/(n − p − 1) = {_g(float(r2a), 5)}")])
+    res.add(T("Méthode"), [item(latex=r"\hat\beta = (X^\top X)^{-1} X^\top y", text="β̂ = (XᵀX)⁻¹ Xᵀ y", caption=T("moindres carrés ; X a une colonne de 1 puis une colonne par variable")),
+                           item(latex=r"X^\top X = " + sp.latex(A) + r",\quad X^\top y = " + sp.latex(X.T * Y), text=f"XᵀX = {A.tolist()}, Xᵀy = {(X.T * Y).T.tolist()[0]}")])
+    resid = [Y[i] - yh[i] for i in range(n)]
+    tab = item(latex=_arr(["y"] + tex_names + [r"\hat y", r"y - \hat y"],
+                          [[nb(Y[i])] + [nb(X[i, j + 1]) for j in range(p)] + [nb(yh[i]), nb(resid[i])] for i in range(n)]),
+               text=pick(" ; ", "; ").join(f"y = {nb(Y[i])}, ŷ = {nb(yh[i])}" for i in range(n)))
+    tab["narrow"] = _arr(["y"] + tex_names + [r"\hat y"], [[nb(Y[i])] + [nb(X[i, j + 1]) for j in range(p)] + [nb(yh[i])] for i in range(n)])
+    res.add(T("Valeurs ajustées"), tab)
+    return True
+
+
+def _control_chart(res, mu, sigma, n, rbar=None):
+    if rbar is not None:
+        A2 = {2: 1.880, 3: 1.023, 4: 0.729, 5: 0.577, 6: 0.483, 7: 0.419, 8: 0.373, 9: 0.337, 10: 0.308}
+        D3 = {2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0.076, 8: 0.136, 9: 0.184, 10: 0.223}
+        D4 = {2: 3.267, 3: 2.574, 4: 2.282, 5: 2.114, 6: 2.004, 7: 1.924, 8: 1.864, 9: 1.816, 10: 1.777}
+        if n not in A2:
+            raise ParseError(T("Taille de sous-groupe entre 2 et 10 pour la méthode de l'étendue."))
+        h = A2[n] * rbar
+        res.interpretation(rf"\bar x = {_g(mu)},\ \bar R = {_g(rbar)},\ n = {n}", f"x̄ = {_g(mu)}, R̄ = {_g(rbar)}, n = {n}")
+        res.add(T("Limites de contrôle (carte x̄)"), [item(latex=rf"LSC = \bar{{\bar x}} + A_2 \bar R = {_g(mu)} + {A2[n]} \times {_g(rbar)} = {_g(mu + h, 5)}".replace("LSC", pick("LSC", "UCL")),
+                                                          text=f"{pick('LSC', 'UCL')} = {_g(mu + h, 5)}"),
+                                                     item(latex=rf"LC = {_g(mu)}".replace("LC", pick("LC", "CL")), text=f"{pick('LC', 'CL')} = {_g(mu)}"),
+                                                     item(latex=rf"LIC = \bar{{\bar x}} - A_2 \bar R = {_g(mu - h, 5)}".replace("LIC", pick("LIC", "LCL")),
+                                                          text=f"{pick('LIC', 'LCL')} = {_g(mu - h, 5)}")], primary=True)
+        res.add(T("Carte des étendues (R)"), item(latex=rf"{pick('LIC', 'LCL')} = D_3 \bar R = {_g(D3[n] * rbar, 4)},\quad {pick('LSC', 'UCL')} = D_4 \bar R = {_g(D4[n] * rbar, 4)}",
+                                                  text=f"{pick('LIC', 'LCL')} = {_g(D3[n] * rbar, 4)}, {pick('LSC', 'UCL')} = {_g(D4[n] * rbar, 4)}",
+                                                  caption=T("constantes pour n = %(n)s : A₂ = %(a)s, D₃ = %(d3)s, D₄ = %(d4)s", n=n, a=A2[n], d3=D3[n], d4=D4[n])))
+        return True
+    h = 3 * sigma / math.sqrt(n)
+    res.interpretation(rf"\mu = {_g(mu)},\ \sigma = {_g(sigma)},\ n = {n}", f"μ = {_g(mu)}, σ = {_g(sigma)}, n = {n}")
+    ucl, lcl, cl = pick("LSC", "UCL"), pick("LIC", "LCL"), pick("LC", "CL")
+    res.add(T("Limites de contrôle (carte x̄)"), [item(latex=rf"{ucl} = \mu + 3\frac{{\sigma}}{{\sqrt n}} = {_g(mu)} + 3 \times \frac{{{_g(sigma)}}}{{\sqrt{{{n}}}}} = {_g(mu + h, 5)}",
+                                                      text=f"{ucl} = μ + 3σ/√n = {_g(mu + h, 5)}"),
+                                                 item(latex=rf"{cl} = \mu = {_g(mu)}", text=f"{cl} = {_g(mu)}"),
+                                                 item(latex=rf"{lcl} = \mu - 3\frac{{\sigma}}{{\sqrt n}} = {_g(mu - h, 5)}", text=f"{lcl} = μ − 3σ/√n = {_g(mu - h, 5)}")],
+            primary=True)
+    res.add(T("Lecture"), [note(T("%(u)s : limite supérieure, %(c)s : ligne centrale, %(l)s : limite inférieure de contrôle. La moyenne de chaque échantillon de %(n)s pièces "
+                                  "a un écart-type σ/√n = %(s)s ; elle sort des limites à 3 écarts-types avec une probabilité de 0,27 %% si le procédé est sous contrôle.",
+                                  u=ucl, c=cl, l=lcl, n=n, s=_g(sigma / math.sqrt(n), 4))),
+                           note(T("Limites de surveillance à 2 écarts-types : %(a)s et %(b)s.", a=_g(mu - 2 * sigma / math.sqrt(n), 5), b=_g(mu + 2 * sigma / math.sqrt(n), 5)))])
+    return True
+
+
+def handle_time_series(q, res):
+    t = q.strip().rstrip(" ?.")
+    low = t.lower().replace("’", "'")
+    # moving average
+    m = (re.search(r"moyennes?\s+(?:mobiles?|glissantes?)(?:\s+(?:centr[ée]e|simple))?(?:\s+(?:d'ordre|sur|de\s+p[ée]riode|d'amplitude)\s*(\d+)(?:\s+(?:termes|valeurs|p[ée]riodes))?)?\s+(?:de\s+|des\s+(?:valeurs\s+)?|sur\s+)?(?=[-\d(\[{])", low)
+         or re.search(r"(?:(\d+)[- ](?:period|point|term|day|month|year)s?\s+)?(?:simple\s+|centered\s+|centred\s+)?moving\s+average(?:\s+of\s+order\s+(\d+))?\s+(?:of\s+|for\s+)?(?=[-\d(\[{])", low))
+    if m:
+        xs = _ts_list(t[m.end():])
+        if xs:
+            k = next((int(g) for g in m.groups() if g), None)
+            km = re.search(r"\b(?:ordre|order|k|n|p[ée]riode|period|window|fen[êe]tre)\s*=\s*(\d+)", low)
+            if km:
+                k = int(km.group(1))
+            if k is None:
+                k = 3
+            return _moving_average(res, xs, k)
+    # exponential smoothing
+    if re.search(r"lissage\s+exponentiel|exponential\s+smoothing", low):
+        am = re.search(r"(?:α|alpha|a)\s*=?\s*(0?\.\d+|1(?:\.0+)?|0)\b", low)
+        lm = re.search(r"\b(?:de|of|sur|on|pour|for|s[ée]rie|series|data|donn[ée]es)\s*:?\s*(?=[-\d(\[{])", low[am.end():] if am else low)
+        if not am or not lm:
+            raise ParseError(T("Donnez α et les valeurs, par ex. « lissage exponentiel α = 0.3 de 10, 12, 11, 13, 15 »."))
+        xs = _ts_list((low[am.end():])[lm.end():])
+        if not xs:
+            raise ParseError(T("Donnez α et les valeurs, par ex. « lissage exponentiel α = 0.3 de 10, 12, 11, 13, 15 »."))
+        return _exp_smoothing(res, xs, float(am.group(1)))
+    # autocorrelation
+    m = (re.search(r"autocorr[ée]lation(?:\s+(?:d'ordre|de\s+(?:d[ée]calage|retard)|au\s+(?:d[ée]calage|retard)|lag)\s*(\d+))?\s+(?:de\s+|des\s+valeurs\s+)?(?=[-\d(\[{])", low)
+         or re.search(r"(?:lag[- ](\d+)\s+)?autocorrelation(?:\s+at\s+lag\s+(\d+))?\s+(?:of\s+)?(?=[-\d(\[{])", low))
+    if m:
+        xs = _ts_list(t[m.end():])
+        if xs and len(xs) >= 3:
+            k = next((int(g) for g in m.groups() if g), None)
+            km = re.search(r"\b(?:lag|k|d[ée]calage|retard|ordre|order)\s*=\s*(\d+)", low)
+            if km:
+                k = int(km.group(1))
+            return _autocorr(res, xs, k or 1)
+    # Cohen's kappa
+    if re.search(r"kappa\s+de\s+cohen|cohen'?s?\s+kappa|kappa\s+(?:de\s+)?cohen", low):
+        mm = re.search(r"\[\s*\[.*\]\s*\]", t)
+        if not mm:
+            raise ParseError(T("Donnez une table d'accord carrée, par ex. « kappa de Cohen [[20, 5], [10, 15]] »."))
+        try:
+            M = [[float(v) for v in re.split(r"\s*,\s*", r.strip())] for r in re.findall(r"\[([^\[\]]+)\]", mm.group(0))]
+        except ValueError:
+            raise ParseError(T("Donnez une table d'accord carrée, par ex. « kappa de Cohen [[20, 5], [10, 15]] »."))
+        return _cohen_kappa(res, M)
+    # Kaplan-Meier
+    if re.search(r"kaplan[- ]meier", low):
+        body = re.sub(r"kaplan[- ]meier", " ", t)
+        obs = [(float(a), bool(c)) for a, c in re.findall(r"(?<![\w.])(\d+(?:\.\d+)?)(\+?)(?![\w.])", body)]
+        if len(obs) < 2:
+            raise ParseError(T("Donnez les durées, censurées suivies de +, par ex. « estimateur de Kaplan-Meier durées 3, 5, 5+, 8, 10+ »."))
+        return _kaplan_meier(res, obs)
+    # multiple regression
+    if re.search(r"r[ée]gression\s+(?:lin[ée]aire\s+)?multiple|multiple\s+(?:linear\s+)?regression", low):
+        ym = re.search(r"\by\s*=\s*", t)
+        xm = list(re.finditer(r"\b(x_?\d|[a-wz])\s*=\s*", t))
+        if not ym or len(xm) < 2:
+            raise ParseError(T("Donnez y et les variables, par ex. « régression multiple de y = 1, 2, 3, 5 sur x1 = 1, 2, 3, 4 et x2 = 0, 1, 0, 1 »."))
+        y = _ts_list(t[ym.end():])
+        xs, names = [], []
+        for mx in xm:
+            v = _ts_list(t[mx.end():])
+            if v:
+                xs.append(v)
+                names.append(mx.group(1).replace("_", ""))
+        if not y or len(xs) < 2:
+            raise ParseError(T("Donnez y et les variables, par ex. « régression multiple de y = 1, 2, 3, 5 sur x1 = 1, 2, 3, 4 et x2 = 0, 1, 0, 1 »."))
+        if len(xs) > 5 or len(y) > 100:
+            raise ParseError(T("5 variables et 100 observations au plus."))
+        return _multiple_regression(res, y, xs, names)
+    # CAGR
+    m = (re.search(r"(?:taux\s+de\s+croissance\s+annuel(?:le)?\s+moyen|tcam|taux\s+(?:de\s+croissance\s+)?annuel\s+moyen|cagr|compound\s+annual\s+growth\s+rate|"
+                   r"average\s+annual\s+growth\s+rate)\b", low))
+    if m:
+        mm = re.search(r"(?:de|from|between)\s+(\d+(?:\.\d+)?)\s*\S{0,3}\s+(?:à|a|to|and|et)\s+(\d+(?:\.\d+)?)\s*\S{0,3}\s+(?:en|in|sur|over)\s+(\d+(?:\.\d+)?)\s*(?:ans?|ann[ée]es?|years?|yrs?|p[ée]riodes?|periods?)?", low)
+        pm = re.search(r"(?:de|of)\s+(\d+(?:\.\d+)?)\s*%\s+(?:en|in|sur|over)\s+(\d+(?:\.\d+)?)\s*(?:ans?|ann[ée]es?|years?|p[ée]riodes?|periods?)\b", low)
+        if mm:
+            v0, v1, n = (float(g) for g in mm.groups())
+        elif pm and re.search(r"croissance|growth", low):
+            v0, v1, n = 100.0, 100.0 + float(pm.group(1)), float(pm.group(2))
+        elif re.search(r"\b(?:cagr|tcam)\b|compound\s+annual", low):
+            raise ParseError(T("Donnez les valeurs initiale et finale et la durée, par ex. « taux de croissance annuel moyen de 100 à 150 en 5 ans »."))
+        else:
+            return False
+        if v0 <= 0 or v1 <= 0 or n <= 0:
+            raise ParseError(T("Les valeurs et la durée doivent être positives."))
+        r = (v1 / v0) ** (1 / n) - 1
+        res.interpretation(rf"\text{{{T('TCAM')}}} :\ {_g(v0)} \to {_g(v1)},\ n = {_g(n)}".replace(" :", pick(r"\ :", ":")), f"{T('TCAM')}{colon()}{_g(v0)} → {_g(v1)}, n = {_g(n)}")
+        res.add(T("Taux de croissance annuel moyen"), item(latex=rf"{_g(r * 100, 4)}\ \%", text=f"{_g(r * 100, 4)} %",
+                                                         caption=T("par an")), primary=True)
+        res.add(T("Calcul"), [item(latex=rf"t = \left(\frac{{V_f}}{{V_i}}\right)^{{1/n}} - 1 = \left(\frac{{{_g(v1)}}}{{{_g(v0)}}}\right)^{{1/{_g(n)}}} - 1 \approx {_g(r, 5)}",
+                                   text=f"t = (Vf/Vi)^(1/n) − 1 = ({_g(v1)}/{_g(v0)})^(1/{_g(n)}) − 1 ≈ {_g(r, 5)}"),
+                              item(latex=rf"\text{{{T('croissance totale')}}} = \frac{{{_g(v1)}}}{{{_g(v0)}}} - 1 = {_g((v1 / v0 - 1) * 100, 4)}\ \%",
+                                   text=f"{T('croissance totale')} = {_g((v1 / v0 - 1) * 100, 4)} %")])
+        res.add(T("Remarque"), note(T("La moyenne arithmétique des taux (%(a)s %% par an ici) surestime la croissance : appliqué %(n)s fois, le taux moyen géométrique redonne exactement %(v)s.",
+                                      a=_g((v1 / v0 - 1) * 100 / n, 4), n=_g(n), v=_g(v1))))
+        return True
+    # index, base 100
+    m = re.search(r"(?:indices?\s+(?:en\s+)?base\s+100|index\s+(?:numbers?\s+)?(?:with\s+)?base\s+100|base[- ]100\s+index|base\s+100)\s+(?:de\s+|des\s+(?:valeurs\s+)?|of\s+|for\s+)?(?=[-\d(\[{])", low)
+    if m:
+        xs = _ts_list(t[m.end():])
+        if xs:
+            if xs[0] == 0:
+                raise ParseError(T("La valeur de base ne peut pas être nulle."))
+            idx = [100 * x / xs[0] for x in xs]
+            res.interpretation(rf"\text{{{T('indices base 100')}}} :\ ".replace(" :", pick(r"\ :", ":")) + ", ".join(_g(x) for x in xs),
+                               f"{T('indices base 100')}{colon()}" + ", ".join(_g(x) for x in xs))
+            res.add(T("Indices"), item(latex=", ".join(_g(v, 5) for v in idx), text=", ".join(_g(v, 5) for v in idx), caption=T("base 100 = première valeur")), primary=True)
+            rows = [[str(i + 1), _g(x), rf"100 \times \tfrac{{{_g(x)}}}{{{_g(xs[0])}}} = {_g(idx[i], 5)}", ("" if i == 0 else f"{(xs[i] / xs[i - 1] - 1) * 100:+.4g}\\ \\%")]
+                    for i, x in enumerate(xs)]
+            it = item(latex=_arr([_hd(T("période")), _hd(T("valeur")), _hd(T("indice")), _hd(T("variation"))], rows),
+                      text=pick(" ; ", "; ").join(f"{_g(x)} → {_g(idx[i], 5)}" for i, x in enumerate(xs)),
+                      caption=T("indice = 100 × valeur / valeur de base ; variation par rapport à la période précédente"))
+            it["narrow"] = _arr(["", _hd(T("valeur")), _hd(T("indice"))], [[str(i + 1), _g(x), _g(idx[i], 5)] for i, x in enumerate(xs)])
+            res.add(T("Calcul"), it)
+            res.add(T("Lecture"), note(T("Un indice de %(i)s signifie une hausse de %(p)s %% depuis la période de base.", i=_g(idx[-1], 5), p=_g(idx[-1] - 100, 4))))
+            return True
+    # adjusted R²
+    if re.search(r"(?:coefficient\s+de\s+d[ée]termination|r\s*(?:²|\^2|2|carr[ée]))\s+ajust[ée]|adjusted\s+r(?:\s*(?:²|\^2|-?squared|2))?\b|r(?:²|\^2)?[- ]?(?:squared\s+)?adjusted", low):
+        r2m = re.search(r"r\s*(?:²|\^2)\s*=\s*(0?\.\d+|1|0)\b", low)
+        nm = re.search(r"\bn\s*=\s*(\d+)", low)
+        km = re.search(r"\b[kp]\s*=\s*(\d+)", low)
+        if not (r2m and nm and km):
+            raise ParseError(T("Donnez R², n et le nombre de variables k, par ex. « coefficient de détermination ajusté R² = 0.8, n = 30, k = 3 »."))
+        r2, n, k = float(r2m.group(1)), int(nm.group(1)), int(km.group(1))
+        if n - k - 1 <= 0:
+            raise ParseError(T("Il faut n > k + 1."))
+        ra = 1 - (1 - r2) * (n - 1) / (n - k - 1)
+        aj = pick("aj", "adj")
+        res.interpretation(rf"R^2 = {_g(r2)},\ n = {n},\ k = {k}", f"R² = {_g(r2)}, n = {n}, k = {k}")
+        res.add(T("R² ajusté"), item(latex=rf"R^2_{{{aj}}} = {_g(ra, 5)}", text=f"R²{aj} = {_g(ra, 5)}"), primary=True)
+        res.add(T("Calcul"), item(latex=rf"R^2_{{{aj}}} = 1 - (1 - R^2)\,\frac{{n - 1}}{{n - k - 1}} = 1 - {_g(1 - r2)} \times \frac{{{n - 1}}}{{{n - k - 1}}} = {_g(ra, 5)}",
+                                  text=f"R²{aj} = 1 − (1 − R²)(n − 1)/(n − k − 1) = 1 − {_g(1 - r2)} × {n - 1}/{n - k - 1} = {_g(ra, 5)}"))
+        res.add(T("Remarque"), note(T("Le R² augmente toujours quand on ajoute une variable ; le R² ajusté pénalise le nombre k de variables explicatives "
+                                      "et peut baisser si la variable n'apporte rien.")))
+        return True
+    # control chart
+    if re.search(r"carte\s+de\s+contr[ôo]le|control\s+chart|limites?\s+de\s+contr[ôo]le|control\s+limits|carte\s+x̄|x-?bar\s+chart", low):
+        mu = re.search(r"(?:moyenne|mean|μ|mu|x̄|cible|target)\s*(?:=|:)?\s*(-?\d+(?:\.\d+)?)", low)
+        sd = re.search(r"(?:[ée]cart[- ]type|standard\s+deviation|sd|σ|sigma)\s*(?:=|:)?\s*(\d+(?:\.\d+)?)", low)
+        rb = re.search(r"(?:[ée]tendue\s+moyenne|mean\s+range|average\s+range|r̄|rbar|r\s*bar)\s*(?:=|:)?\s*(\d+(?:\.\d+)?)", low)
+        nm = re.search(r"\bn\s*=\s*(\d+)", low) or re.search(r"(?:taille|size|[ée]chantillons?\s+de|samples?\s+of)\s*(?:=|:)?\s*(\d+)", low)
+        if not mu or not nm or not (sd or rb):
+            raise ParseError(T("Donnez la moyenne, l'écart-type (ou l'étendue moyenne) et la taille n des échantillons, par ex. « carte de contrôle moyenne 50, écart type 2, n = 4 »."))
+        n = int(nm.group(1))
+        if n < 1:
+            raise ParseError(T("Il faut n ≥ 1."))
+        return _control_chart(res, float(mu.group(1)), float(sd.group(1)) if sd else None, n, float(rb.group(1)) if rb and not sd else None)
+    return False

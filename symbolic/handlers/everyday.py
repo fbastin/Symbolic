@@ -1602,6 +1602,8 @@ def handle_finance_more(q, res):
         F = amount(r"(?:co[uû]ts?|charges?|frais)\s+fix(?:es?)?|fixed\s+costs?")
         pv = amount(r"prix(?:\s+de\s+vente)?(?:\s+unitaire)?|(?:selling\s+)?price(?:\s+per\s+unit)?")
         cv = amount(r"co[uû]ts?\s+variables?(?:\s+unitaires?)?|charges?\s+variables?(?:\s+unitaires?)?|variable\s+costs?(?:\s+per\s+unit)?")
+        if not re.search(r"\d", low):
+            return False                # « point mort et seuil de rentabilité »: explained by handle_economics
         if F is None or pv is None or cv is None:
             raise ParseError(T("Donnez les coûts fixes, le prix de vente et le coût variable unitaires, par ex. « seuil de rentabilité coûts fixes 5000 €, prix 50 €, coût variable 30 € »."))
         if pv <= cv:
