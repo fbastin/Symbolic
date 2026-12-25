@@ -324,6 +324,20 @@ def handle_limit(q, res):
 _SUM = r"sum|somme|Σ|∑|product|produit|Π|∏"
 
 
+def _cond_txt(cond):
+    """Abs(x) < 1 & Ne(x, 1) -> « |x| < 1 et x ≠ 1 »."""
+    parts = sorted(sp.And.make_args(cond), key=lambda c: isinstance(c, sp.Ne))
+    out = []
+    for c in parts:
+        if isinstance(c, sp.Ne):
+            out.append(f"{txt(c.lhs)} ≠ {txt(c.rhs)}")
+            continue
+        s_ = txt(c)
+        s_ = re.sub(r"Abs\(([^()]+)\)", r"|\1|", s_).replace("<=", "≤").replace(">=", "≥")
+        out.append(s_)
+    return pick(" et ", " and ").join(out)
+
+
 def handle_sum(q, res):
     m = re.match(r"^(?P<k>sum|Σ|∑|product|Π|∏)_\{?(?P<v>[a-z])\s*=\s*(?P<a>[^}^]+)\}?\^\{?(?P<b>[^}\s]+)\}?\s*(?P<e>.+)$",
                  q, re.I)
@@ -354,6 +368,10 @@ def handle_sum(q, res):
                 r = sp.limit(partial, N, oo)
                 if r.has(sp.Limit) or r.has(sp.AccumBounds):
                     return None
+        if isinstance(r, sp.Piecewise) and not is_prod and not r.args[0][0].has(Sum, Product) and r.args[0][1] is not S.true:
+            val, cond = sp.simplify(r.args[0][0]), r.args[0][1]     # a power series: its sum where it converges
+            holder["r"] = val
+            return item(latex=rf"{tex(expr)} = {tex(val)}", text=f"{txt(expr)} = {txt(val)}", caption=T("pour %(c)s", c=_cond_txt(cond)))
         if r.has(Sum, Product):
             return None
         r = sp.simplify(r)
@@ -1671,3 +1689,445 @@ def _infinite_product(low, res):
         return False
     return handle_sum(f"{pick('produit de', 'product of')} {m.group(1)} {pick('pour', 'for')} {m.group(2)} {pick('de', 'from')} {m.group(3)} "
                       f"{pick('à', 'to')} oo", res)
+
+
+# ================================================================== calculus methods asked by name: integration by parts, (trigonometric)
+# substitution, L'Hôpital's rule, Taylor remainder bound, surface of revolution, centroid of a region, power series sums, Wallis integrals,
+# second implicit derivative, related rates (balloon, ladder), integrals with a parameter
+
+_X = Symbol("x")
+_TS = Symbol("t")
+
+
+def _liate_rank(f, x):
+    if f.has(sp.log):
+        return 0
+    if f.has(sp.asin, sp.acos, sp.atan):
+        return 1
+    if f.is_polynomial(x):
+        return 2
+    if f.has(sp.sin, sp.cos):
+        return 3
+    return 4
+
+
+def _by_parts(f, x, depth=0):
+    """Repeated integration by parts with the LIATE choice. Returns (steps, antiderivative) or None."""
+    factors = sp.Mul.make_args(sp.factor_terms(f))
+    if len(factors) < 2 and not f.has(sp.log, sp.atan, sp.asin, sp.acos):
+        return None
+    if len(factors) < 2:
+        factors = (f, sp.Integer(1))
+    consts = [c for c in factors if not c.has(x)]
+    var = [c for c in factors if c.has(x)]
+    if not var:
+        return None
+    u = min(var, key=lambda g: _liate_rank(g, x))
+    dv = sp.Mul(*[g for g in var if g is not u]) * sp.Mul(*consts)
+    if dv == 0:
+        return None
+    v = sp.integrate(dv, x)
+    if v.has(sp.Integral):
+        return None
+    du = sp.diff(u, x)
+    rest = sp.simplify(v * du)
+    step = (u, dv, du, v, rest)
+    if rest == 0:
+        return [step], sp.simplify(u * v)
+    if depth < 4 and rest.has(x) and any(_liate_rank(g, x) <= 2 for g in sp.Mul.make_args(rest) if g.has(x)) and len(sp.Mul.make_args(sp.factor_terms(rest))) > 1 \
+            and not rest.is_polynomial(x):
+        sub = _by_parts(rest, x, depth + 1)
+        if sub:
+            steps, F = sub
+            return [step] + steps, sp.expand(u * v - F)
+    F = sp.integrate(rest, x)
+    if F.has(sp.Integral):
+        return None
+    return [step], sp.expand(u * v - F)
+
+
+def _trig_sub_for(f, x):
+    """sqrt(a² − x²) -> x = a sin t, sqrt(a² + x²) -> x = a tan t, sqrt(x² − a²) -> x = a sec t."""
+    for r in f.atoms(sp.Pow):
+        if r.exp in (S.Half, -S.Half) and r.base.is_polynomial(x) and sp.degree(r.base, x) == 2:
+            p = sp.Poly(r.base, x)
+            a2, b, c = p.coeff_monomial(x ** 2), p.coeff_monomial(x), p.coeff_monomial(1)
+            if b != 0 or abs(a2) != 1:
+                continue
+            a = sp.sqrt(abs(c))
+            if a2 == -1 and c > 0:
+                return a * sp.sin(_TS), sp.asin(x / a)
+            if a2 == 1 and c > 0:
+                return a * sp.tan(_TS), sp.atan(x / a)
+            if a2 == 1 and c < 0:
+                return a / sp.cos(_TS), sp.acos(a / x)
+    return None
+
+
+def _substitution(f, x, g, back):
+    """∫ f(x) dx with x = g(t): integrand in t, antiderivative, back to x; checked by differentiation."""
+    dg = sp.diff(g, _TS)
+    ft = sp.trigsimp(sp.simplify(f.subs(x, g) * dg))
+    ft = ft.replace(lambda e: isinstance(e, sp.Abs) and e.args[0].has(sp.cos), lambda e: e.args[0])
+    ft = ft.replace(lambda e: e.is_Pow and e.exp == S.Half and isinstance(e.base, sp.Pow) and e.base.exp == 2, lambda e: e.base.base)
+    ft = sp.trigsimp(sp.simplify(ft))
+    Ft = sp.integrate(ft, _TS)
+    if Ft.has(sp.Integral):
+        raise ParseError(T("Intégrale non calculée exactement."))
+    Fx = sp.simplify(sp.expand_trig(Ft).subs(_TS, back))
+    check = sp.simplify(sp.diff(Fx, x) - f)
+    if check != 0 and not sp.simplify(check.rewrite(sp.sqrt)) == 0:
+        num = [complex(check.subs(x, v)).real for v in (0.1, 0.3, 0.7) if check.subs(x, v).is_finite]
+        if any(abs(z) > 1e-9 for z in num):
+            raise ParseError(T("Intégrale non calculée exactement."))
+    steps = [item(latex=rf"x = {tex(g)},\quad dx = {tex(dg)}\,dt", text=f"x = {txt(g)}, dx = {txt(dg)} dt"),
+             item(latex=rf"\int {tex(f)}\,dx = \int {tex(ft)}\,dt", text=f"∫ {txt(f)} dx = ∫ {txt(ft)} dt"),
+             item(latex=rf"= {tex(Ft)} + C", text=f"= {txt(Ft)} + C"),
+             item(latex=rf"t = {tex(back)} \;\Rightarrow\; {tex(Fx)} + C", text=f"t = {txt(back)} ⇒ {txt(Fx)} + C", caption=T("retour à la variable x")) ]
+    return steps, Fx
+
+
+def _lhopital(num, den, x, a):
+    rows, k = [], 0
+    n, d = num, den
+    while k < 6:
+        nv, dv = sp.limit(n, x, a), sp.limit(d, x, a)
+        form = "0/0" if nv == 0 and dv == 0 else ("∞/∞" if nv.is_infinite and dv.is_infinite else None)
+        rows.append((n, d, nv, dv, form))
+        if not form:
+            break
+        n, d = sp.simplify(sp.diff(n, x)), sp.simplify(sp.diff(d, x))
+        k += 1
+    return rows
+
+
+def _region_centroid(f, x, a, b):
+    A = sp.integrate(f, (x, a, b))
+    if A == 0 or A.has(sp.Integral):
+        return None
+    mx = sp.integrate(x * f, (x, a, b))
+    my = sp.integrate(f ** 2, (x, a, b)) / 2
+    return A, sp.simplify(mx / A), sp.simplify(my / A), mx, my
+
+
+def handle_calculus_methods(q, res):
+    t = q.strip().rstrip(" ?.")
+    low = t.lower().replace("’", "'")
+    # integration by parts
+    m = (re.match(r"^(?:int[eé]grer|int[eé]grale\s+de|primitive\s+de|calculer\s+l'int[eé]grale\s+de)\s+(.+?)\s+(?:par\s+parties|en\s+int[eé]grant\s+par\s+parties)$", low)
+         or re.match(r"^(?:int[eé]gration\s+par\s+parties|ipp)\s+(?:de\s+|pour\s+|:\s*)?(.+)$", low)
+         or re.match(r"^(?:integrate|integral\s+of|antiderivative\s+of)\s+(.+?)\s+(?:by|using)\s+(?:integration\s+by\s+)?parts$", low)
+         or re.match(r"^(?:integrate\s+by\s+parts|integration\s+by\s+parts|by\s+parts)\s*(?:of\s+|:\s*)?(.+)$", low))
+    if m:
+        body = re.sub(r"\s*d([a-z])\s*$", "", re.sub(r"^\s*(?:∫|\\int)\s*", "", m.group(1))).strip()
+        body, v, lo, hi = extract_range(body)
+        f = parse_math(body)
+        x = pick_var(f)
+        out = _by_parts(f, x)
+        if not out:
+            raise ParseError(T("L'intégration par parties ne s'applique pas simplement à cette fonction."))
+        steps, F = out
+        res.interpretation(rf"\int {tex(f)}\,d{x}", f"∫ {txt(f)} d{x}")
+        if lo is not None:
+            a, b = _bounds(lo, hi)
+            val = sp.simplify(F.subs(x, b) - F.subs(x, a))
+            res.add(T("Résultat"), item(latex=rf"\int_{{{tex(a)}}}^{{{tex(b)}}} {tex(f)}\,d{x} = {tex(val)}" + ("" if val.is_Rational else rf" \approx {sp.N(val, 10)}"),
+                                        text=f"{txt(val)}"), primary=True)
+        else:
+            res.add(T("Résultat"), item(latex=rf"\int {tex(f)}\,d{x} = {tex(F)} + C", text=f"∫ {txt(f)} d{x} = {txt(F)} + C"), primary=True)
+        items = [item(latex=r"\int u\,v'\,dx = u\,v - \int u'\,v\,dx", text="∫ u v' = u v − ∫ u' v", caption=T("formule d'intégration par parties"))]
+        for k, (u, dv, du, vv, rest) in enumerate(steps):
+            items += [item(latex=rf"u = {tex(u)},\ v' = {tex(dv)} \;\Rightarrow\; u' = {tex(du)},\ v = {tex(vv)}", text=f"u = {txt(u)}, v' = {txt(dv)} ⇒ u' = {txt(du)}, v = {txt(vv)}",
+                           caption=T("intégration par parties n° %(k)s", k=k + 1) if len(steps) > 1 else None),
+                      item(latex=rf"\int {tex(u * dv)}\,d{x} = {tex(u * vv)} - \int {tex(rest)}\,d{x}", text=f"∫ {txt(u * dv)} d{x} = {txt(u * vv)} − ∫ {txt(rest)} d{x}")]
+        res.add(T("Étapes"), items)
+        res.add(T("Choix de u"), note(T("On dérive le facteur qui se simplifie (logarithme, arc tangente, polynôme) et on intègre l'autre (règle LIATE).")))
+        return True
+    # (trigonometric) substitution
+    m = (re.match(r"^(?:l')?int[eé]grale\s+de\s+(.+?)\s+(?:par\s+(?:le\s+)?changement\s+de\s+variable|en\s+posant|avec)\s+x\s*=\s*(.+)$", low)
+         or re.match(r"^(?:integrate|integral\s+of)\s+(.+?)\s+(?:by\s+substitution|using\s+(?:the\s+substitution\s+)?|with)\s+x\s*=\s*(.+)$", low)
+         or re.match(r"^(?:trig(?:onometric)?\s+substitution|substitution\s+trigonom[eé]trique|changement\s+de\s+variable\s+trigonom[eé]trique)\s+(?:for\s+|pour\s+)?(?:the\s+)?(?:integral\s+of\s+|l'int[eé]grale\s+de\s+|int[eé]grale\s+de\s+)?(.+?)()$", low))
+    if m:
+        body = re.sub(r"\s*d([a-z])\s*$", "", m.group(1)).strip()
+        body, v, lo, hi = extract_range(body)
+        f = parse_math(body)
+        x = _X if _X in f.free_symbols else pick_var(f)
+        if m.group(2):
+            g = parse_math(m.group(2).strip()).subs(Symbol("t"), _TS)
+            if _TS not in g.free_symbols:
+                raise ParseError(T("Écrivez la substitution avec t, par ex. « x = sin t »."))
+            a_sin = sp.simplify(g / sp.sin(_TS))
+            if _TS not in a_sin.free_symbols:          # x = a sin t: t = asin(x/a), taken in [−π/2, π/2]
+                back = sp.asin(x / a_sin)
+            else:
+                inv = sp.solve(sp.Eq(Symbol("w"), g), _TS)
+                if not inv:
+                    raise ParseError(T("Substitution non inversible."))
+                back = inv[-1].subs(Symbol("w"), x)
+        else:
+            sub = _trig_sub_for(f, x)
+            if not sub:
+                raise ParseError(T("Pas de substitution trigonométrique évidente (racine de a² − x², a² + x² ou x² − a²)."))
+            g, back = sub
+        steps, F = _substitution(f, x, g, back)
+        res.interpretation(rf"\int {tex(f)}\,dx,\quad x = {tex(g)}", f"∫ {txt(f)} dx, x = {txt(g)}")
+        if lo is not None:
+            a, b = _bounds(lo, hi)
+            val = sp.simplify(F.subs(x, b) - F.subs(x, a))
+            res.add(T("Résultat"), item(latex=rf"\int_{{{tex(a)}}}^{{{tex(b)}}} {tex(f)}\,dx = {tex(val)}", text=txt(val)), primary=True)
+        else:
+            res.add(T("Résultat"), item(latex=rf"\int {tex(f)}\,dx = {tex(F)} + C", text=f"∫ {txt(f)} dx = {txt(F)} + C"), primary=True)
+        res.add(T("Changement de variable"), steps)
+        if g.has(sp.sin) or g.has(sp.cos):
+            res.add(T("Remarque"), note(T("On prend t dans [−π/2, π/2], où cos t ≥ 0 : √(1 − sin² t) = cos t.")))
+        return True
+    # L'Hôpital's rule
+    if re.search(r"l'?\s*h[oô]pital|hospital'?s?\s+rule", low):
+        body = re.sub(r"(?:avec\s+|en\s+utilisant\s+|par\s+|using\s+|with\s+|by\s+)?(?:la\s+)?(?:r[eè]gle\s+de\s+)?l'?\s*h[oô]pital(?:'s)?(?:\s+rule)?\s*(?:pour\s+|for\s+|:\s*|,\s*)?", " ", t, flags=re.I).strip(" ,:")
+        mm = (re.match(r"^(?:la\s+)?(?:limite\s+de\s+|lim\s+)?(.+?)\s+(?:en|quand\s+x\s+tend\s+vers|lorsque\s+x\s+tend\s+vers|as\s+x\s*(?:->|→|approaches)|at)\s+(.+)$", body, re.I)
+              or re.match(r"^(?:limit\s+of\s+|lim\s+)?x\s*(?:->|→)\s*(\S+)\s+(.+)$", body, re.I))
+        if mm:
+            if re.match(r"^(?:limit\s+of\s+|lim\s+)?x\s*(?:->|→)", body, re.I):
+                expr_s, pt = mm.group(2), mm.group(1)
+            else:
+                expr_s, pt = mm.group(1), mm.group(2)
+            expr_s = re.sub(r"^(?:lim\s+|limit\s+(?:of\s+)?|limite\s+(?:de\s+)?)", "", expr_s.strip(), flags=re.I)
+            a = parse_math(re.sub(r"\b(?:infinity|infini|inf)\b|∞|\+\s*oo", "oo", pt.strip()))
+            f = parse_math(expr_s)
+            x = pick_var(f)
+            num, den = sp.fraction(sp.together(f))
+            if den == 1:
+                raise ParseError(T("La règle de L'Hôpital s'applique à un quotient f/g de forme 0/0 ou ∞/∞."))
+            rows = _lhopital(num, den, x, a)
+            lim = sp.limit(f, x, a)
+            res.interpretation(rf"\lim_{{{x} \to {tex(a)}}} {tex(f)}", f"lim {x}→{txt(a)} {txt(f)}")
+            res.add(T("Limite"), item(latex=rf"\lim_{{{x} \to {tex(a)}}} {tex(f)} = {tex(lim)}", text=f"{txt(lim)}"), primary=True)
+            items = []
+            for k, (n, d, nv, dv, form) in enumerate(rows):
+                if form:
+                    items.append(item(latex=rf"\frac{{{tex(n)}}}{{{tex(d)}}} \to \frac{{{tex(nv)}}}{{{tex(dv)}}}", text=f"{txt(n)} / {txt(d)} → {txt(nv)}/{txt(dv)}",
+                                      caption=T("forme indéterminée %(f)s : on dérive numérateur et dénominateur", f=form)))
+                else:
+                    items.append(item(latex=rf"\frac{{{tex(n)}}}{{{tex(d)}}} \to \frac{{{tex(nv)}}}{{{tex(dv)}}} = {tex(lim)}", text=f"{txt(n)} / {txt(d)} → {txt(lim)}",
+                                      caption=T("la forme n'est plus indéterminée") if k else T("pas de forme indéterminée : la règle ne s'applique pas")))
+            res.add(T("Règle de L'Hôpital"), items)
+            res.add(T("Énoncé"), note(T("Si f/g est de forme 0/0 ou ∞/∞ en a et si f'/g' a une limite L, alors f/g tend aussi vers L.")))
+            return True
+    # Taylor remainder bound
+    m = (re.match(r"^(?:le\s+)?(?:reste|majoration\s+du\s+reste|erreur)\s+(?:de\s+taylor(?:[- ]lagrange)?\s+)?(?:de\s+|pour\s+)?(.+?)\s+(?:à|a)\s+l'ordre\s+(\d+)\s+(?:sur|en)\s+(.+)$", low)
+         or re.match(r"^(?:the\s+)?taylor\s+(?:remainder|error)(?:\s+bound)?\s+(?:for|of)\s+(.+?)\s+(?:of\s+)?(?:degree|order)\s+(\d+)\s+(?:at|on|for)\s+(.+)$", low))
+    if m:
+        f = parse_math(m.group(1))
+        x = pick_var(f)
+        n = int(m.group(2))
+        where = m.group(3).strip()
+        center = sp.Integer(0)
+        mc = re.search(r"(?:centr[eé]\s+en|autour\s+de|about|centered\s+at|around)\s+(\S+)", where)
+        if mc:
+            center = parse_math(mc.group(1))
+            where = where[:mc.start()].strip(" ,")
+        mi = re.match(r"^\[\s*(.+?)\s*,\s*(.+?)\s*\]$", where)
+        mx_ = re.match(r"^x\s*=\s*(.+)$", where)
+        if mi:
+            a, b = sp.nsimplify(parse_math(mi.group(1))), sp.nsimplify(parse_math(mi.group(2)))
+            lo, hi = sp.Min(a, center), sp.Max(b, center)
+            dist = sp.Max(abs(b - center), abs(a - center))
+        elif mx_:
+            xv = sp.nsimplify(parse_math(mx_.group(1)))
+            lo, hi = sp.Min(center, xv), sp.Max(center, xv)
+            dist = abs(xv - center)
+        else:
+            raise ParseError(T("Précisez l'intervalle ou le point, par ex. « sur [0, 1] » ou « en x = 0,5 »."))
+        d = sp.diff(f, x, n + 1)
+        if d.has(sp.sin, sp.cos) and not d.has(x ** 2):
+            M = sp.Integer(1) if sp.simplify(d ** 2 - sp.sin(x) ** 2) == 0 or sp.simplify(d ** 2 - sp.cos(x) ** 2) == 0 else None
+        else:
+            M = None
+        if M is None:
+            cands = [abs(d.subs(x, lo)), abs(d.subs(x, hi))] + [abs(d.subs(x, c)) for c in sp.solve(sp.diff(d, x), x) if c.is_real and lo <= c <= hi]
+            M = sp.Max(*[sp.simplify(c) for c in cands])
+        bound = sp.simplify(M * dist ** (n + 1) / sp.factorial(n + 1))
+        P = sp.series(f, x, center, n + 1).removeO()
+        res.interpretation(rf"{tex(f)},\ n = {n},\ a = {tex(center)}", f"{txt(f)}, n = {n}, a = {txt(center)}")
+        res.add(T("Majoration du reste"), item(latex=rf"|R_{{{n}}}(x)| \le \frac{{M}}{{{n + 1}!}}\,|x - {tex(center)}|^{{{n + 1}}} \le {tex(bound)}" + ("" if bound.is_Integer else rf" \approx {sp.N(bound, 6)}"),
+                                               text=f"|R{n}| ≤ {txt(bound)}" + ("" if bound.is_Integer else f" ≈ {sp.N(bound, 6)}")), primary=True)
+        res.add(T("Détail"), [item(latex=rf"f^{{({n + 1})}}(x) = {tex(d)},\quad M = \max |f^{{({n + 1})}}| = {tex(M)}", text=f"f^({n + 1})(x) = {txt(d)}, M = {txt(M)}"),
+                              item(latex=rf"P_{{{n}}}(x) = {tex(P)}", text=f"P{n}(x) = {txt(P)}", caption=T("polynôme de Taylor"))])
+        res.add(T("Inégalité de Taylor-Lagrange"), note(T("R_n(x) = f^(n+1)(c) (x − a)^(n+1) / (n+1)! pour un c entre a et x.")))
+        return True
+    # surface of revolution
+    m = (re.match(r"^(?:l')?aire\s+(?:de\s+la\s+surface\s+)?(?:de\s+r[eé]volution\s+)?(?:engendr[eé]e\s+par\s+|de\s+)?(?:la\s+courbe\s+)?y\s*=\s*(.+?)\s+(?:de|entre|pour\s+x\s+de)\s+(\S+)\s+(?:à|a|et)\s+(\S+)\s+(?:en\s+tournant\s+)?autour\s+de\s+l'axe\s+(?:des\s+)?(?:x|abscisses|\(ox\))$", low)
+         or re.match(r"^(?:the\s+)?surface\s+area\s+of\s+(?:the\s+)?(?:solid\s+of\s+)?revolution\s+(?:of\s+|for\s+)?y\s*=\s*(.+?)\s+(?:from|between)\s+(\S+)\s+(?:to|and)\s+(\S+)\s+(?:rotated\s+)?(?:about|around)\s+the\s+x[- ]axis$", low))
+    if m:
+        f = parse_math(m.group(1))
+        x = _X
+        a, b = _bounds(m.group(2), m.group(3))
+        integrand = f * sp.sqrt(1 + sp.diff(f, x) ** 2)
+        S_ = sp.simplify(2 * sp.pi * sp.integrate(sp.simplify(integrand), (x, a, b)))
+        res.interpretation(rf"y = {tex(f)},\ x \in [{tex(a)}, {tex(b)}]", f"y = {txt(f)}, x ∈ [{txt(a)}, {txt(b)}]")
+        if S_.has(sp.Integral):
+            val = 2 * sp.pi * sp.Integral(integrand, (x, a, b)).evalf(12)
+            res.add(T("Aire de la surface"), item(latex=rf"S \approx {sp.N(val, 10)}", text=f"S ≈ {sp.N(val, 10)}"), primary=True)
+        else:
+            res.add(T("Aire de la surface"), item(latex=rf"S = {tex(S_)} \approx {sp.N(S_, 10)}", text=f"S = {txt(S_)} ≈ {sp.N(S_, 10)}"), primary=True)
+        res.add(T("Formule"), item(latex=rf"S = 2\pi \int_{{{tex(a)}}}^{{{tex(b)}}} f(x)\sqrt{{1 + f'(x)^2}}\,dx = 2\pi \int_{{{tex(a)}}}^{{{tex(b)}}} {tex(sp.simplify(integrand))}\,dx",
+                                   text=f"S = 2π ∫ f √(1 + f'²) dx"))
+        return True
+    # centroid of the region under a curve
+    m = (re.match(r"^(?:le\s+)?(?:centre\s+de\s+(?:gravit[eé]|masse)|centro[iï]de|barycentre)\s+(?:de\s+la\s+r[eé]gion\s+|du\s+domaine\s+|de\s+la\s+surface\s+)?(?:situ[eé]e?\s+)?sous\s+(?:la\s+courbe\s+)?y\s*=\s*(.+?)\s+(?:entre|de|pour\s+x\s+de)\s+(\S+)\s+(?:et|à|a)\s+(\S+)$", low)
+         or re.match(r"^(?:the\s+)?(?:centroid|center\s+of\s+mass)\s+of\s+the\s+region\s+(?:under|below|bounded\s+by)\s+(?:the\s+curve\s+)?y\s*=\s*(.+?)\s+(?:from|between)\s+(?:x\s*=\s*)?(\S+)\s+(?:to|and)\s+(?:x\s*=\s*)?(\S+)$", low))
+    if m:
+        f = parse_math(m.group(1))
+        a, b = _bounds(m.group(2), m.group(3))
+        out = _region_centroid(f, _X, a, b)
+        if not out:
+            raise ParseError(T("Aire nulle ou non calculable."))
+        A, xg, yg, mx, my = out
+        res.interpretation(rf"0 \le y \le {tex(f)},\ x \in [{tex(a)}, {tex(b)}]", f"0 ≤ y ≤ {txt(f)}, x ∈ [{txt(a)}, {txt(b)}]")
+        res.add(T("Centre de gravité"), item(latex=rf"G = \left({tex(xg)},\ {tex(yg)}\right) \approx ({sp.N(xg, 6)},\ {sp.N(yg, 6)})", text=f"G = ({txt(xg)}, {txt(yg)})"), primary=True)
+        res.add(T("Calcul"), [item(latex=rf"A = \int_{{{tex(a)}}}^{{{tex(b)}}} f\,dx = {tex(A)}", text=f"A = {txt(A)}"),
+                              item(latex=rf"\bar x = \frac{{1}}{{A}}\int x f\,dx = \frac{{{tex(mx)}}}{{{tex(A)}}} = {tex(xg)}", text=f"x̄ = {txt(mx)} / {txt(A)} = {txt(xg)}"),
+                              item(latex=rf"\bar y = \frac{{1}}{{2A}}\int f^2\,dx = \frac{{{tex(my)}}}{{{tex(A)}}} = {tex(yg)}", text=f"ȳ = {txt(my)} / {txt(A)} = {txt(yg)}")])
+        res.add(T("Remarque"), note(T("Plaque homogène ; on suppose f ≥ 0 sur l'intervalle.")))
+        return True
+    # Wallis integrals
+    if re.match(r"^(?:les\s+)?int[eé]grales?\s+de\s+wallis$|^(?:the\s+)?wallis(?:'s)?\s+integrals?$", low) or re.match(r"^(?:int[eé]grale\s+de\s+wallis|wallis\s+integral)\s+(?:w_?)?(\d+)$", low):
+        mn = re.search(r"(\d+)$", low)
+        n_ = Symbol("n")
+        res.interpretation(r"W_n = \int_0^{\pi/2} \sin^n x\,dx", "Wn = ∫[0, π/2] sinⁿ x dx")
+        vals = [sp.integrate(sp.sin(_X) ** k, (_X, 0, sp.pi / 2)) for k in range(0, 9)]
+        if mn:
+            k = int(mn.group(1))
+            if k > 200:
+                raise ParseError(T("Un entier entre %(a)s et %(b)s est attendu.", a=0, b=200))
+            v = sp.integrate(sp.sin(_X) ** k, (_X, 0, sp.pi / 2))
+            res.add(T("Valeur"), item(latex=rf"W_{{{k}}} = {tex(v)} \approx {sp.N(v, 10)}", text=f"W{k} = {txt(v)}"), primary=True)
+        res.add(T("Relation de récurrence"), item(latex=r"W_{n+2} = \frac{n+1}{n+2}\,W_n,\quad W_0 = \frac{\pi}{2},\ W_1 = 1", text="W(n+2) = (n+1)/(n+2) Wn, W0 = π/2, W1 = 1",
+                                                caption=T("par intégration par parties")), primary=not mn)
+        res.add(T("Premières valeurs"), item(latex=r",\; ".join(rf"W_{{{k}}} = {tex(v)}" for k, v in enumerate(vals)), text=", ".join(f"W{k} = {txt(v)}" for k, v in enumerate(vals))))
+        res.add(T("Formules"), [item(latex=r"W_{2p} = \frac{(2p)!}{2^{2p}(p!)^2}\,\frac{\pi}{2},\quad W_{2p+1} = \frac{2^{2p}(p!)^2}{(2p+1)!}", text="W2p = (2p)! π / (2^(2p+1) (p!)²), W2p+1 = 2^(2p) (p!)² / (2p+1)!"),
+                                item(latex=r"W_n \sim \sqrt{\frac{\pi}{2n}},\qquad n\,W_n W_{n-1} = \frac{\pi}{2}", text="Wn ~ √(π/(2n)), n Wn W(n−1) = π/2")])
+        return True
+    # second derivative of an implicit function
+    m = (re.match(r"^(?:la\s+)?d[eé]riv[eé]e\s+seconde\s+(?:implicite\s+)?(?:de\s+y\s+)?(?:pour\s+|de\s+|d[eé]finie\s+par\s+)?(.+?=.+)$", low)
+         or re.match(r"^(?:the\s+)?(?:second\s+derivative|d2y/dx2)\s+(?:by\s+implicit\s+differentiation\s+)?(?:of\s+|for\s+)?(.+?=.+)$", low)
+         or re.match(r"^(?:the\s+)?implicit\s+second\s+derivative\s+(?:of\s+|for\s+)?(.+?=.+)$", low))
+    if m and re.search(r"\by\b", m.group(1)) and re.search(r"\bx\b", m.group(1)):
+        r_ = split_relation(m.group(1))
+        if not r_:
+            return False
+        F = parse_math(r_[0]) - parse_math(r_[2])
+        Y = Symbol("y")
+        if not F.has(Y):
+            return False
+        Fx, Fy = sp.diff(F, _X), sp.diff(F, Y)
+        y1 = sp.simplify(-Fx / Fy)
+        y2 = sp.simplify(sp.diff(y1, _X) + sp.diff(y1, Y) * y1)
+        sol_c = None
+        try:
+            red = sp.simplify(sp.factor(y2))
+            cst = sp.solve(F, _X ** 2) if F.has(_X ** 2) else []
+            if cst:
+                alt = sp.simplify(red.subs(_X ** 2, cst[0]))
+                if sp.count_ops(alt) < sp.count_ops(red):
+                    sol_c = alt
+        except Exception:
+            red = y2
+        res.interpretation(tex(sp.Eq(parse_math(r_[0]), parse_math(r_[2]), evaluate=False)), m.group(1))
+        res.add(T("Dérivée seconde"), [item(latex=rf"y'' = {tex(red)}", text=f"y'' = {txt(red)}")] + ([item(latex=rf"= {tex(sol_c)}", text=f"= {txt(sol_c)}", caption=T("en utilisant l'équation de la courbe"))] if sol_c is not None else []),
+                primary=True)
+        res.add(T("Dérivée première"), item(latex=rf"y' = -\frac{{F_x}}{{F_y}} = {tex(y1)}", text=f"y' = {txt(y1)}"))
+        res.add(T("Méthode"), note(T("On dérive y' par rapport à x en traitant y comme une fonction de x, puis on remplace y' par son expression.")))
+        return True
+    # related rates: inflating sphere (balloon), sliding ladder
+    if re.search(r"ballon|balloon|sph[eè]re|sphere|bulle|bubble", low) and re.search(r"cm³\s*/\s*s|cm3\s*/\s*s|m³\s*/\s*s|in³\s*/\s*s|ft³\s*/\s*s|cm\^3\s*/\s*s|cubic", low) and re.search(r"\br\s*=\s*\d|rayon\s+(?:est\s+)?(?:de\s+)?\d|radius\s+(?:is\s+)?\d", low):
+        mv = re.search(r"(\d+(?:\.\d+)?)\s*(cm³|cm3|cm\^3|m³|in³|ft³|cubic\s+(?:cm|centimeters|inches|feet))\s*(?:/|par|per)\s*(s|sec|min)", low)
+        mr = re.search(r"(?:\br\s*=\s*|rayon\s+(?:est\s+)?(?:de\s+|vaut\s+)?|radius\s+(?:is\s+)?)(\d+(?:\.\d+)?)\s*(cm|m|in|inches|ft)?", low)
+        if mv and mr:
+            dV, r = sp.nsimplify(mv.group(1)), sp.nsimplify(mr.group(1))
+            lu = (mr.group(2) or "cm").replace("inches", "in")
+            tu = mv.group(3).replace("sec", "s")
+            dr = dV / (4 * sp.pi * r ** 2)
+            res.interpretation(rf"\frac{{dV}}{{dt}} = {tex(dV)},\ r = {tex(r)}", f"dV/dt = {dV}, r = {r}")
+            res.add(T("Vitesse de variation du rayon"), item(latex=rf"\frac{{dr}}{{dt}} = \frac{{dV/dt}}{{4\pi r^2}} = \frac{{{tex(dV)}}}{{4\pi \times {tex(r ** 2)}}} = {tex(dr)} \approx {sp.N(dr, 6)}\ \text{{{lu}/{tu}}}",
+                                                             text=f"dr/dt = {txt(dr)} ≈ {sp.N(dr, 6)} {lu}/{tu}"), primary=True)
+            res.add(T("Méthode"), [item(latex=r"V = \tfrac43 \pi r^3 \;\Rightarrow\; \frac{dV}{dt} = 4\pi r^2\,\frac{dr}{dt}", text="V = 4/3 π r³ ⇒ dV/dt = 4π r² dr/dt", caption=T("dérivation par rapport au temps"))])
+            res.add(T("Aire"), note(T("dS/dt = 8π r dr/dt = %(s)s", s=f"{sp.N(8 * sp.pi * r * dr, 6)} {lu}²/{tu}")))
+            return True
+    if re.search(r"[eé]chelle|ladder", low) and re.search(r"(?:glisse|slides?|slipping|sliding)", low):
+        nums = re.findall(r"(\d+(?:\.\d+)?)\s*(ft|m|feet|meters|metres|mètres)?\s*(?:/\s*s|per\s+second|par\s+seconde)?", low)
+        mL = re.search(r"(\d+(?:\.\d+)?)\s*[- ]?(?:ft|m|feet|foot|meters?|m[eè]tres?)\s*(?:long\s+)?(?:ladder|[eé]chelle)|(?:ladder|[eé]chelle)\s+(?:de\s+|of\s+)?(\d+(?:\.\d+)?)\s*(?:ft|m|feet|m[eè]tres?)", low)
+        mrate = re.search(r"(\d+(?:\.\d+)?)\s*(?:ft|m|feet|m[eè]tres?)?\s*(?:/\s*s|per\s+second|par\s+seconde|/sec)", low)
+        mpos = re.search(r"(?:when|quand|lorsque)\s+(?:the\s+)?(?:bottom|top|base|pied|haut|sommet)?.*?(\d+(?:\.\d+)?)\s*(?:ft|m|feet|m[eè]tres?)\s*(?:from|du|de\s+la|above|au-dessus|of)", low)
+        if mL and mrate and mpos:
+            L_ = sp.nsimplify(mL.group(1) or mL.group(2))
+            rate, pos = sp.nsimplify(mrate.group(1)), sp.nsimplify(mpos.group(1))
+            _TOP, _BOTTOM = r"\b(?:top|haut|sommet)\b", r"\b(?:bottom|base|pied|foot)\b"
+            before = low[:mrate.start()]
+            last_top = max([mm_.end() for mm_ in re.finditer(_TOP, before)], default=-1)
+            last_bottom = max([mm_.end() for mm_ in re.finditer(_BOTTOM, before)], default=-1)
+            top_moves = last_top > last_bottom
+            when = low[mpos.start():mpos.end()]
+            bottom_pos = not re.search(_TOP, when) and not re.search(r"above|au-dessus|hauteur|high", when)
+            if pos >= L_:
+                raise ParseError(T("La position doit être inférieure à la longueur de l'échelle."))
+            other = sp.sqrt(L_ ** 2 - pos ** 2)
+            xw, yw = (pos, other) if bottom_pos else (other, pos)
+            if top_moves:
+                dy = -rate
+                dx = sp.simplify(-yw * dy / xw)
+                ans_l, ans_t, cap = rf"\frac{{dx}}{{dt}} = -\frac{{y}}{{x}}\,\frac{{dy}}{{dt}} = -\frac{{{tex(yw)}}}{{{tex(xw)}}} \times ({tex(dy)}) = {tex(dx)}", f"dx/dt = {txt(dx)}", T("le pied s'éloigne du mur")
+            else:
+                dxv = rate
+                dyv = sp.simplify(-xw * dxv / yw)
+                ans_l, ans_t, cap = rf"\frac{{dy}}{{dt}} = -\frac{{x}}{{y}}\,\frac{{dx}}{{dt}} = -\frac{{{tex(xw)}}}{{{tex(yw)}}} \times {tex(dxv)} = {tex(dyv)}", f"dy/dt = {txt(dyv)}", T("le haut descend")
+            res.interpretation(rf"x^2 + y^2 = {tex(L_)}^2,\ x = {tex(xw)},\ y = {tex(yw)}", f"x² + y² = {L_}², x = {xw}, y = {yw}")
+            res.add(T("Résultat"), item(latex=ans_l, text=ans_t, caption=cap), primary=True)
+            res.add(T("Méthode"), [item(latex=rf"x^2 + y^2 = {tex(L_ ** 2)} \;\Rightarrow\; 2x\,\frac{{dx}}{{dt}} + 2y\,\frac{{dy}}{{dt}} = 0", text="x² + y² = L² ⇒ x dx/dt + y dy/dt = 0",
+                                        caption=T("x : distance du pied au mur, y : hauteur du haut de l'échelle"))])
+            return True
+    # integrals with a parameter (1/x^p, x^n e^(-x)…)
+    m = (re.match(r"^(?:l')?int[eé]grale\s+(?:impropre\s+|g[eé]n[eé]ralis[eé]e\s+)?de\s+(.+?)\s+(?:de|entre)\s+(\S+)\s+(?:à|a|et)\s+(\S+?)(?:\s+(?:selon|en\s+fonction\s+de|suivant)\s+(?:les\s+valeurs\s+de\s+)?([a-z]))?$", low)
+         or re.match(r"^(?:the\s+)?(?:improper\s+)?integral\s+of\s+(.+?)\s+from\s+(\S+)\s+to\s+(\S+?)(?:\s+(?:depending\s+on|for\s+all|in\s+terms\s+of)\s+([a-z]))?$", low))
+    if m:
+        body = re.sub(r"\s*d([a-z])\s*$", "", m.group(1)).strip()
+        try:
+            f = parse_math(body)
+        except ParseError:
+            return False
+        x = _X if _X in f.free_symbols else pick_var(f)
+        params = sorted(f.free_symbols - {x}, key=lambda s: s.name)
+        if len(params) != 1:
+            return False
+        p = params[0]
+        try:
+            a, b = _bounds(m.group(2), m.group(3))
+        except ParseError:
+            return False
+        pr = Symbol(p.name, real=True)
+        fr = f.subs(p, pr)
+        val = sp.integrate(fr, (x, a, b), conds="piecewise")
+        if val.has(Integral) and not isinstance(val, sp.Piecewise):
+            return False
+        res.interpretation(rf"\int_{{{tex(a)}}}^{{{tex(b)}}} {tex(f)}\,d{x},\quad {p} \in \mathbb{{R}}", f"∫[{txt(a)}, {txt(b)}] {txt(f)} d{x}, {p} ∈ ℝ")
+        if isinstance(val, sp.Piecewise):
+            rows = []
+            for k, (expr, cond) in enumerate(val.args):
+                c = sp.simplify(cond)
+                if c is sp.true and k:
+                    cl, ct = rf"\quad \text{{{T('sinon')}}}", f" {T('sinon')}"
+                elif c is sp.true:
+                    cl, ct = "", ""
+                else:
+                    cl, ct = rf"\quad \text{{{T('si')}}}\ {tex(c)}", f" {T('si')} {_cond_txt(c)}"
+                head = (rf"\text{{{T('diverge')}}}", T("diverge")) if expr.has(Integral) else (tex(sp.simplify(expr)), txt(sp.simplify(expr)))
+                rows.append(item(latex=head[0] + cl, text=head[1] + ct))
+            res.add(T("Résultat"), rows, primary=True)
+            if val.has(sp.gamma):
+                res.add(T("Fonction gamma"), note(T("Γ(s) = ∫₀^∞ x^(s−1) e^(−x) dx ; pour n entier naturel, Γ(n + 1) = n!.")))
+        else:
+            res.add(T("Résultat"), item(latex=tex(sp.simplify(val)), text=txt(sp.simplify(val))), primary=True)
+        if sp.simplify(f - x ** -p) == 0 and a == 1 and b == oo:
+            res.add(T("Intégrale de Riemann"), note(T("∫₁^∞ dx/x^p converge si et seulement si p > 1, et vaut alors 1/(p − 1).")))
+        return True
+    return False

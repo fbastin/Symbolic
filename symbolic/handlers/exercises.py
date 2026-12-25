@@ -284,9 +284,9 @@ def _ex_integrals(q, low, res):
 
 
 def _ex_sums(q, low, res):
-    m = (re.match(r"^(?:la\s+)?somme\s+de\s+la\s+s[ée]rie\s+(?:de\s+terme\s+g[ée]n[ée]ral\s+)?(?:[a-z]_?\{?n\}?\s*=\s*)?(.+?)"
+    m = (re.match(r"^(?:la\s+)?somme\s+de\s+la\s+s[ée]rie\s+(?:enti[eè]re\s+)?(?:de\s+terme\s+g[ée]n[ée]ral\s+)?(?:[a-z]_?\{?n\}?\s*=\s*)?(.+?)"
                   r"(?:\s*,?\s+(?:pour\s+)?n\s*(?:≥|>=)\s*(\d+))?$", q, re.I)
-         or re.match(r"^(?:the\s+)?sum\s+of\s+the\s+series\s+(?:with\s+general\s+term\s+)?(.+?)(?:\s*,?\s+(?:for\s+)?n\s*(?:≥|>=)\s*(\d+))?$", q, re.I))
+         or re.match(r"^(?:the\s+)?sum\s+of\s+the\s+(?:power\s+)?series\s+(?:with\s+general\s+term\s+)?(.+?)(?:\s*,?\s+(?:for\s+)?n\s*(?:≥|>=)\s*(\d+))?$", q, re.I))
     if m:
         body = m.group(1)
         if m.group(2):

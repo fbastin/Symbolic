@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 
 import sympy as sp
@@ -796,9 +797,13 @@ def handle_chemistry_lycee(q, res):
         else:
             return False
         N = n * _AVOGADRO
+        per_atoms = sum(counts.values()) if mm and not mn and re.search(r"atomes|atoms", low) else None
         res.add(T("Nombre d'entités"), item(latex=rf"N = {_sci(n)[0]} \times 6{{,}}022 \times 10^{{23}} \approx {_sci(N)[0]}" if pick("fr", "en") == "fr"
                                               else rf"N = {_sci(n)[0]} \times 6.022 \times 10^{{23}} \approx {_sci(N)[0]}",
-                                              text=f"N ≈ {_sci(N)[1]}"), primary=True)
+                                              text=f"N ≈ {_sci(N)[1]}", caption=T("molécules") if per_atoms else None), primary=not per_atoms)
+        if per_atoms:
+            res.add(T("Nombre d'atomes"), item(latex=rf"{per_atoms} \times {_sci(N)[0]} \approx {_sci(N * per_atoms)[0]}", text=f"{per_atoms} × {_sci(N)[1]} ≈ {_sci(N * per_atoms)[1]}",
+                                               caption=T("%(k)s atomes par entité %(f)s", k=per_atoms, f=formula)), primary=True)
         res.add(T("Constante d'Avogadro"), note(T("N_A = 6,022 × 10²³ mol⁻¹ : le nombre d'entités dans une mole.")))
         return True
 
@@ -904,5 +909,290 @@ def handle_chemistry_lycee(q, res):
         res.add(T("pH"), item(latex=rf"\mathrm{{pH}} = {_sci(pka)[0]} + \log_{{10}}\frac{{{_sci(b)[0]}}}{{{_sci(a)[0]}}} \approx {_sci(sp.N(ph, 15))[0]}",
                               text=f"pH ≈ {_sci(sp.N(ph, 15))[1]}"), primary=True)
         res.add(T("Remarque"), note(T("Un tampon garde un pH proche du pKa : il varie peu par ajout modéré d'acide, de base ou d'eau.")))
+        return True
+    return False
+
+
+# ================================================================== stoichiometry and electrochemistry: empirical formula, entities,
+# oxidation states, gas laws, equilibrium constant, electrolysis, mass percent, Nernst equation
+
+_NA = 6.02214076e23
+_FARADAY = 96485.33212
+_R_GAS = 8.314462618
+_GROUP1, _GROUP2 = {"Li", "Na", "K", "Rb", "Cs"}, {"Be", "Mg", "Ca", "Sr", "Ba"}
+_ELECTRO = {"Cu": 2, "Ag": 1, "Zn": 2, "Ni": 2, "Al": 3, "Fe": 2, "Au": 3, "Pb": 2, "Cr": 3, "Sn": 2, "Na": 1, "Mg": 2}
+_P_UNITS = {"pa": 1, "hpa": 100, "kpa": 1000, "mpa": 10**6, "bar": 10**5, "bars": 10**5, "mbar": 100, "atm": 101325, "mmhg": 133.322, "torr": 133.322}
+_V_UNITS = {"l": 1, "ml": 0.001, "cl": 0.01, "dl": 0.1, "m3": 1000, "m³": 1000, "cm3": 0.001, "cm³": 0.001, "dm3": 1, "dm³": 1}
+
+
+def _element_of(name):
+    n = name.strip().lower()
+    n = re.sub(r"^(?:l['’]\s*|le\s+|la\s+|du\s+|de\s+l['’]\s*|de\s+la\s+|d['’]\s*|the\s+)", "", n)
+    if n in _ELEMENT_BY_NAME:
+        return _ELEMENT_BY_NAME[n]
+    sym = name.strip()
+    return sym if sym in chem.ATOMIC_WEIGHTS else None
+
+
+def _formula_charge(text):
+    """« SO4^2- », « NH4+ », « MnO4 - » -> ('SO4', -2)."""
+    m = re.match(r"^\s*([A-Za-z0-9()\[\]]+?)\s*(?:\^?\s*\{?\s*(\d*)\s*([+-])\s*\}?|\(\s*(\d*)\s*([+-])\s*\))?\s*$", text)
+    if not m:
+        return text.strip(), 0
+    num, sign = (m.group(2), m.group(3)) if m.group(3) else (m.group(4), m.group(5))
+    charge = 0 if not sign else (int(num) if num else 1) * (1 if sign == "+" else -1)
+    return m.group(1), charge
+
+
+def _oxidation_states(counts, charge):
+    """Usual rules, then one unknown element solved from the total charge. Returns {element: state} or raises ParseError."""
+    known = {}
+    metals = _GROUP1 | _GROUP2 | {"Al"}
+    only_h_o = set(counts) == {"H", "O"}
+    for e in counts:
+        if e == "F":
+            known[e] = -1
+        elif e in _GROUP1:
+            known[e] = 1
+        elif e in _GROUP2:
+            known[e] = 2
+        elif e == "Al":
+            known[e] = 3
+        elif e == "O" and len(counts) > 1:
+            known[e] = -1 if only_h_o and counts["H"] == counts["O"] else -2
+        elif e == "H" and len(counts) > 1:
+            known[e] = -1 if set(counts) - {"H"} <= metals else 1
+    unknown = [e for e in counts if e not in known]
+    if len(unknown) == 2 and any(e in ("Cl", "Br", "I") for e in unknown) and "O" not in counts:
+        hal = next(e for e in unknown if e in ("Cl", "Br", "I"))
+        known[hal] = -1
+        unknown.remove(hal)
+    if len(counts) == 1:
+        e = next(iter(counts))
+        return {e: sp.Rational(charge, counts[e])}, []
+    if len(unknown) > 1:
+        raise ParseError(T("Plusieurs degrés d'oxydation sont inconnus : les règles usuelles ne suffisent pas."))
+    out = {e: sp.Integer(v) for e, v in known.items()}
+    if unknown:
+        u = unknown[0]
+        out[u] = sp.Rational(charge - sum(known[e] * counts[e] for e in known), counts[u])
+    return out, unknown
+
+
+def _signed_txt(v):
+    return ("+" if v > 0 else "−" if v < 0 else "") + str(abs(v))
+
+
+def _signed(v):
+    s = tex(v) if not v.is_Integer else str(abs(int(v)))
+    return ("+" if v > 0 else ("-" if v < 0 else "")) + (s if v.is_Integer else tex(abs(v)))
+
+
+def _gas_law(res, q):
+    vals = {}
+    for m in re.finditer(r"\b([PVT])\s*_?\s*([12])\s*=\s*(-?\d+(?:\.\d+)?)\s*(°\s*C|K|kelvins?|[a-zA-Z³]+)?", q):
+        vals[m.group(1) + m.group(2)] = (float(m.group(3)), (m.group(4) or "").replace(" ", ""), m.group(0))
+    have = set(vals)
+    if not ({"P1", "V1"} <= have or {"V1", "T1"} <= have or {"P1", "T1"} <= have):
+        raise ParseError(T("Donnez l'état 1 et une partie de l'état 2, par ex. « P1 = 1 bar, V1 = 10 L, P2 = 2 bar »."))
+    def conv(key):
+        v, u, _ = vals[key]
+        ul = u.lower()
+        if key[0] == "T":
+            return v + 273.15 if ul.startswith("°") or ul == "°c" else v
+        if key[0] == "P":
+            return v * _P_UNITS.get(ul, 1)
+        return v * _V_UNITS.get(ul, 1)
+    missing = [k for k in ("P2", "V2", "T2", "P1", "V1", "T1") if k not in vals]
+    pairs = {"P": {"P1", "P2"} <= have, "V": {"V1", "V2"} <= have, "T": {"T1", "T2"} <= have}
+    target = next((k for k in ("V2", "P2", "T2") if k not in vals), None)
+    if target is None or len([k for k in ("P1", "V1", "T1", "P2", "V2", "T2") if k in vals]) < 3:
+        raise ParseError(T("Donnez l'état 1 et une partie de l'état 2, par ex. « P1 = 1 bar, V1 = 10 L, P2 = 2 bar »."))
+    sides = {k: (conv(k) if k in vals else 1.0) for k in ("P1", "V1", "T1", "P2", "V2", "T2")}
+    absent = {x for x in "PVT" if f"{x}1" not in vals and f"{x}2" not in vals}
+    law = {"T": (T("Loi de Boyle-Mariotte"), "P_1 V_1 = P_2 V_2"), "P": (T("Loi de Charles"), r"\frac{V_1}{T_1} = \frac{V_2}{T_2}"),
+           "V": (T("Loi de Gay-Lussac"), r"\frac{P_1}{T_1} = \frac{P_2}{T_2}")}.get(next(iter(absent)) if len(absent) == 1 else "",
+                                                                                (T("Loi des gaz parfaits combinée"), r"\frac{P_1 V_1}{T_1} = \frac{P_2 V_2}{T_2}"))
+    k_ = sides["P1"] * sides["V1"] / sides["T1"]
+    if target == "V2":
+        val = k_ * sides["T2"] / sides["P2"]
+    elif target == "P2":
+        val = k_ * sides["T2"] / sides["V2"]
+    else:
+        val = sides["P2"] * sides["V2"] / k_
+    var = target[0]
+    unit = vals.get(var + "1", (0, "", ""))[1]
+    if var == "T":
+        shown, unit_s = val, "K"
+        extra = [item(latex=rf"T_2 \approx {val - 273.15:.6g}\ ^\circ\mathrm{{C}}", text=f"T2 ≈ {val - 273.15:.6g} °C")]
+    else:
+        f = (_P_UNITS if var == "P" else _V_UNITS).get(unit.lower(), 1)
+        shown, unit_s, extra = val / f, unit or ("Pa" if var == "P" else "L"), []
+    res.interpretation(r",\ ".join(rf"{k[0]}_{k[1]} = \text{{{vals[k][0]:g} {vals[k][1]}}}" for k in ("P1", "V1", "T1", "P2", "V2", "T2") if k in vals),
+                       ", ".join(f"{k} = {vals[k][0]:g} {vals[k][1]}".strip() for k in ("P1", "V1", "T1", "P2", "V2", "T2") if k in vals))
+    res.add(T("Résultat"), [item(latex=rf"{var}_2 \approx {shown:.6g}\ \text{{{unit_s}}}", text=f"{var}2 ≈ {shown:.6g} {unit_s}")] + extra, primary=True)
+    res.add(law[0], [item(latex=law[1], text=law[1].replace(r"\frac{", "(").replace("}{", ")/(").replace("}", ")")),
+                     note(T("Quantité de gaz constante ; températures en kelvins."))])
+    return True
+
+
+def handle_chemistry_calc(q, res):
+    t = q.strip().rstrip(" ?.")
+    low = t.lower().replace("’", "'")
+    # empirical formula from mass percentages
+    if re.match(r"^(?:la\s+)?(?:formule\s+(?:brute|empirique|minimale)|empirical\s+formula|simplest\s+formula)\b", low) and "%" in t:
+        pairs = re.findall(r"\b([A-Z][a-z]?)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*%", t) or [(e, v) for v, e in re.findall(r"(\d+(?:\.\d+)?)\s*%\s*(?:de\s+|of\s+)?([A-Z][a-z]?)\b", t)]
+        pairs = [(e, float(v)) for e, v in pairs if e in chem.ATOMIC_WEIGHTS]
+        if len(pairs) < 2:
+            raise ParseError(T("Donnez les pourcentages massiques, par ex. « C 40 %, H 6,7 %, O 53,3 % »."))
+        moles = [(e, v / chem.ATOMIC_WEIGHTS[e]) for e, v in pairs]
+        mn = min(n for _, n in moles)
+        ratios = [(e, n / mn) for e, n in moles]
+        mult = next((k for k in range(1, 9) if all(abs(r * k - round(r * k)) < 0.12 for _, r in ratios)), None)
+        if mult is None:
+            raise ParseError(T("Pas de rapport entier simple : vérifiez les pourcentages."))
+        ints = [(e, round(r * mult)) for e, r in ratios]
+        formula = "".join(e + (str(k) if k > 1 else "") for e, k in ints)
+        total = sum(v for _, v in pairs)
+        res.interpretation(", ".join(rf"\mathrm{{{e}}}\ {v:g}\,\%" for e, v in pairs), ", ".join(f"{e} {v:g} %" for e, v in pairs))
+        res.add(T("Formule brute (empirique)"), item(latex=chem.formula_latex(formula), text=formula), primary=True)
+        def table(detail):
+            return (r"\begin{array}{c|c|c|c}" + r"\text{" + T("élément") + r"} & n \text{ " + T("pour 100 g") + r"} & n / n_{\min} & \times " + str(mult) + r" \\ \hline "
+                    + r" \\ ".join(rf"\mathrm{{{e}}} & " + (rf"{v:g}/{chem.ATOMIC_WEIGHTS[e]:g} = " if detail else "") + rf"{n:.4f} & {r:.3f} & {k}"
+                                    for (e, v), (_, n), (_, r), (_, k) in zip(pairs, moles, ratios, ints))
+                    + r"\end{array}")
+
+        calc = item(latex=table(True), text=pick(" ; ", "; ").join(f"{e}{colon()}{n:.4f} mol → {r:.3f} → {k}" for (e, n), (_, r), (_, k) in zip(moles, ratios, ints)))
+        calc["narrow"] = table(False)       # narrow screens: without the division by the atomic mass
+        res.add(T("Calcul"), calc)
+        notes = [note(T("La formule moléculaire est un multiple de la formule brute : il faut la masse molaire pour conclure (par ex. C6H12O6 pour le glucose)."))]
+        if abs(total - 100) > 1.5:
+            notes.insert(0, note(T("Les pourcentages totalisent %(t)s %% : un élément manque peut-être.", t=f"{total:g}")))
+        res.add(T("Remarque"), notes)
+        return True
+    # oxidation state
+    m = (re.match(r"^(?:le\s+)?(?:degr[eé]|nombre|[eé]tat)\s+d'oxydation\s+(?:de\s+l'|du\s+|de\s+la\s+|de\s+|d')?(.+?)\s+dans\s+(?:l'ion\s+|le\s+compos[eé]\s+)?(.+)$", t, re.I)
+         or re.match(r"^(?:the\s+)?oxidation\s+(?:state|number)\s+of\s+(.+?)\s+in\s+(?:the\s+ion\s+|the\s+compound\s+)?(.+)$", t, re.I)
+         or re.match(r"^(?:les\s+)?(?:degr[eé]s|nombres)\s+d'oxydation\s+(?:dans\s+|de\s+)?()(.+)$", t, re.I)
+         or re.match(r"^(?:the\s+)?oxidation\s+(?:states|numbers)\s+(?:in\s+|of\s+)?()(.+)$", t, re.I))
+    if m:
+        formula, charge = _formula_charge(m.group(2))
+        try:
+            counts = chem.parse_formula(formula)
+        except chem.FormulaError:
+            return False
+        target = _element_of(m.group(1)) if m.group(1) else None
+        if m.group(1) and not target:
+            return False
+        if target and target not in counts:
+            raise ParseError(T("%(e)s n'apparaît pas dans %(f)s.", e=target, f=formula))
+        states, unknown = _oxidation_states(counts, charge)
+        shown = formula + (f"^{abs(charge) if abs(charge) > 1 else ''}{'+' if charge > 0 else '-'}" if charge else "")
+        f_tex = chem.formula_latex(formula) + (rf"^{{{abs(charge) if abs(charge) > 1 else ''}{'+' if charge > 0 else '-'}}}" if charge else "")
+        res.interpretation(f_tex, shown)
+        if target:
+            v = states[target]
+            res.add(T("Degré d'oxydation"), item(latex=rf"\mathrm{{{target}}} : {_signed(v)}", text=f"{target}{colon()}{_signed_txt(v)}"), primary=True)
+        res.add(T("Tous les éléments") if target else T("Degrés d'oxydation"),
+                item(latex=r",\; ".join(rf"\mathrm{{{e}}} : {_signed(states[e])}" for e in chem.element_order(counts, formula)),
+                     text=", ".join(f"{e}{colon()}{_signed_txt(states[e])}" for e in chem.element_order(counts, formula))), primary=not target)
+        if unknown:
+            u = unknown[0]
+            terms = " + ".join(f"{counts[e]} × ({_signed_txt(states[e])})" for e in chem.element_order(counts, formula) if e != u)
+            res.add(T("Calcul"), item(latex=rf"{counts[u]}\,x + " + " + ".join(rf"{counts[e]} \times ({_signed(states[e])})" for e in chem.element_order(counts, formula) if e != u)
+                                      + rf" = {charge} \;\Rightarrow\; x = {_signed(states[u])}",
+                                      text=f"{counts[u]} x + {terms} = {charge} ⇒ x = {states[u]}"))
+        res.add(T("Règles utilisées"), note(T("O : −2 (−1 dans les peroxydes), H : +1 (−1 dans les hydrures métalliques), F : −1, alcalins : +1, alcalino-terreux : +2 ; la somme vaut la charge de l'espèce.")))
+        return True
+    # gas laws
+    if re.search(r"boyle|mariotte|charles|gay[- ]lussac|loi\s+des\s+gaz\s+(?:parfaits\s+)?combin|combined\s+gas\s+law|gas\s+law", low) and re.search(r"\b[PVT]\s*_?\s*[12]\s*=", t):
+        return _gas_law(res, t)
+    # equilibrium constant
+    if re.search(r"constante\s+d'[eé]quilibre|equilibrium\s+constant|\bK\s*_?c\b", t, re.I) and re.search(r"\[[^\]]+\]\s*=", t):
+        concs = {mm.group(1).strip(): float(mm.group(2)) for mm in re.finditer(r"\[\s*([^\]]+?)\s*\]\s*=\s*(\d+(?:\.\d+)?)", t)}
+        mr = re.search(r"(?:pour|for|de|of)\s+(?:la\s+r[eé]action\s+|the\s+reaction\s+)?([^\[\]]+?(?:=|⇌|<=>|->|→|⟶)[^\[\]]+?)\s*$", t) \
+            or re.search(r"([A-Za-z0-9 +]+(?:⇌|<=>|->|→|⟶|=)[A-Za-z0-9 +]+?)\s*[,:]", t)
+        if not mr:
+            raise ParseError(T("Donnez la réaction, par ex. « [A] = 0,1, [B] = 0,2, [C] = 0,5 pour A + B = C »."))
+        left, right = re.split(r"\s*(?:⇌|<=>|->|→|⟶|=)\s*", mr.group(1), maxsplit=1)
+        def side(s):
+            out = []
+            for term in re.split(r"\s+\+\s+", s.strip()):
+                mt = re.match(r"^(\d*)\s*([A-Za-z][A-Za-z0-9()]*)$", term.strip())
+                if not mt:
+                    raise ParseError(T("Donnez la réaction, par ex. « [A] = 0,1, [B] = 0,2, [C] = 0,5 pour A + B = C »."))
+                out.append((int(mt.group(1) or 1), mt.group(2)))
+            return out
+        R, P = side(left), side(right)
+        miss = [s for _, s in R + P if s not in concs]
+        if miss:
+            raise ParseError(T("Il manque la concentration de %(s)s.", s=miss[0]))
+        num = math.prod(concs[s] ** c for c, s in P)
+        den = math.prod(concs[s] ** c for c, s in R)
+        K = num / den
+        def prod_tex(side_, values=False):
+            return r" \, ".join((f"{concs[s]:g}" if values else rf"[\mathrm{{{s}}}]") + (f"^{{{c}}}" if c > 1 else "") for c, s in side_)
+        res.interpretation(" + ".join((f"{c}\\," if c > 1 else "") + rf"\mathrm{{{s}}}" for c, s in R) + r" \rightleftharpoons " + " + ".join((f"{c}\\," if c > 1 else "") + rf"\mathrm{{{s}}}" for c, s in P),
+                           " + ".join((f"{c} " if c > 1 else "") + s for c, s in R) + " ⇌ " + " + ".join((f"{c} " if c > 1 else "") + s for c, s in P))
+        res.add(T("Constante d'équilibre"), item(latex=rf"K = \frac{{{prod_tex(P)}}}{{{prod_tex(R)}}} = \frac{{{prod_tex(P, True)}}}{{{prod_tex(R, True)}}} \approx {K:.6g}",
+                                                 text=f"K ≈ {K:.6g}"), primary=True)
+        res.add(T("Remarque"), note(T("Concentrations à l'équilibre en mol/L ; les solides et le solvant n'apparaissent pas dans K.")))
+        return True
+    # electrolysis: mass deposited
+    if re.search(r"[eé]lectrolyse|electrolysis|d[eé]pos[eé]e?|deposited|plated", low):
+        vals = {}
+        mi = re.search(r"(\d+(?:\.\d+)?)\s*(?:A|amp[eè]res?|amps?)\b", t)
+        mt = re.search(r"(\d+(?:\.\d+)?)\s*(h|heures?|hours?|min|minutes?|s|secondes?|seconds?)\b", t)
+        metal = next((sym for name, sym in sorted(_ELEMENT_BY_NAME.items(), key=lambda kv: -len(kv[0])) if sym in _ELECTRO and re.search(r"\b" + name + r"\b", low)), None)
+        if metal and mi and mt:
+            I = float(mi.group(1))
+            secs = float(mt.group(1)) * (3600 if mt.group(2).startswith("h") else 60 if mt.group(2).startswith("min") else 1)
+            n_e = _ELECTRO[metal]
+            M = chem.ATOMIC_WEIGHTS[metal]
+            Qc = I * secs
+            mass = Qc * M / (n_e * _FARADAY)
+            res.interpretation(rf"\mathrm{{{metal}}}^{{{n_e if n_e > 1 else ''}+}} + {n_e if n_e > 1 else ''}\,e^- \to \mathrm{{{metal}}},\quad I = {I:g}\ \mathrm{{A}},\ t = {secs:g}\ \mathrm{{s}}",
+                               f"{metal}{'' if n_e == 1 else n_e}+ + {n_e if n_e > 1 else ''}e⁻ → {metal}, I = {I:g} A, t = {secs:g} s")
+            res.add(T("Masse déposée"), item(latex=rf"m = \frac{{I\,t\,M}}{{n\,F}} = \frac{{{I:g} \times {secs:g} \times {M:g}}}{{{n_e} \times 96485}} \approx {mass:.4g}\ \mathrm{{g}}",
+                                             text=f"m = I t M / (n F) ≈ {mass:.4g} g"), primary=True)
+            res.add(T("Détail"), [item(latex=rf"Q = I\,t = {Qc:g}\ \mathrm{{C}}", text=f"Q = I t = {Qc:g} C"),
+                                  item(latex=rf"n(e^-) = \frac{{Q}}{{F}} \approx {Qc / _FARADAY:.4g}\ \mathrm{{mol}},\quad n(\mathrm{{{metal}}}) = \frac{{n(e^-)}}{{{n_e}}} \approx {Qc / _FARADAY / n_e:.4g}\ \mathrm{{mol}}",
+                                       text=f"n(e⁻) ≈ {Qc / _FARADAY:.4g} mol, n({metal}) ≈ {Qc / _FARADAY / n_e:.4g} mol")])
+            res.add(T("Remarque"), note(T("Loi de Faraday, rendement de 100 % ; F ≈ 96 485 C/mol.")))
+            return True
+    # mass percent of an element in a compound
+    m = (re.match(r"^(?:le\s+|la\s+)?(?:pourcentage\s+massique|pourcentage\s+en\s+masse|fraction\s+massique|teneur(?:\s+massique)?|pourcentage)\s+(?:en\s+|de\s+l'|du\s+|de\s+la\s+|de\s+|d')?(.+?)\s+dans\s+(?:l'|le\s+|la\s+)?(.+)$", t, re.I)
+         or re.match(r"^(?:the\s+)?(?:mass\s+)?(?:percent(?:age)?|%|mass\s+fraction)\s+(?:by\s+mass\s+)?of\s+(.+?)\s+in\s+(?:the\s+)?(.+)$", t, re.I))
+    if m:
+        e = _element_of(m.group(1))
+        sp_ = _species(m.group(2))
+        if not e or not sp_:
+            return False
+        formula, counts = sp_
+        if e not in counts:
+            raise ParseError(T("%(e)s n'apparaît pas dans %(f)s.", e=e, f=formula))
+        M = chem.molar_mass(counts)
+        part = chem.ATOMIC_WEIGHTS[e] * counts[e]
+        res.interpretation(rf"\%\,\mathrm{{{e}}}\ \text{{{T('dans')}}}\ {chem.formula_latex(formula)}", f"% {e} {T('dans')} {formula}")
+        res.add(T("Pourcentage massique"), item(latex=rf"\frac{{{counts[e]} \times {chem.ATOMIC_WEIGHTS[e]:g}}}{{{M:.3f}}} \approx {100 * part / M:.2f}\,\%",
+                                                text=f"{counts[e]} × {chem.ATOMIC_WEIGHTS[e]:g} / {M:.3f} ≈ {100 * part / M:.2f} %"), primary=True)
+        res.add(T("Composition"), _mass_items(formula, counts))
+        return True
+    # Nernst equation
+    if re.search(r"nernst", low):
+        def num(pat):
+            mm = re.search(r"(?:" + pat + r")\s*=\s*(-?\d+(?:\.\d+)?(?:e-?\d+)?)", t, re.I)
+            return float(mm.group(1)) if mm else None
+        E0, n, Qr = num(r"E\s*[°0º]|E\s*_?\s*0|E\s*\^?\s*°"), num(r"\bn"), num(r"\bQ")
+        temps = re.search(r"T\s*=\s*(\d+(?:\.\d+)?)\s*(K|°\s*C)?", t)
+        Tk = (float(temps.group(1)) + (273.15 if temps.group(2) and "C" in temps.group(2) else 0)) if temps else 298.15
+        if E0 is None or n is None or Qr is None or Qr <= 0:
+            raise ParseError(T("Donnez E°, n et Q, par ex. « équation de Nernst E0 = 0,34 V, n = 2, Q = 0,01 »."))
+        E = E0 - _R_GAS * Tk / (n * _FARADAY) * math.log(Qr)
+        res.interpretation(rf"E^\circ = {E0:g}\ \mathrm{{V}},\ n = {n:g},\ Q = {Qr:g},\ T = {Tk:g}\ \mathrm{{K}}", f"E° = {E0:g} V, n = {n:g}, Q = {Qr:g}, T = {Tk:g} K")
+        res.add(T("Potentiel"), item(latex=rf"E = E^\circ - \frac{{R T}}{{n F}} \ln Q = {E0:g} - \frac{{{_R_GAS:.3f} \times {Tk:g}}}{{{n:g} \times 96485}} \ln({Qr:g}) \approx {E:.4g}\ \mathrm{{V}}",
+                                     text=f"E = E° − (RT/nF) ln Q ≈ {E:.4g} V"), primary=True)
+        res.add(T("À 25 °C"), item(latex=rf"E = E^\circ - \frac{{0{{,}}0592}}{{n}} \log_{{10}} Q" if pick("fr", "en") == "fr" else r"E = E^\circ - \frac{0.0592}{n} \log_{10} Q",
+                                   text=pick("E = E° − (0,0592/n) log Q", "E = E° − (0.0592/n) log Q")))
         return True
     return False

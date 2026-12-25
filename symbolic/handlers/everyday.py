@@ -1403,3 +1403,523 @@ def handle_everyday_conversions(q, res):
         res.add(T("Équivalences"), item(latex=rf"\approx {235.214583 / l100:.3g}\ \text{{mpg}}", text=f"≈ {235.214583 / l100:.3g} mpg"))
         return True
     return False
+
+
+# ================================================================== more finance: NPV, IRR, annuities, sinking funds, effective rate, rule of 72,
+# depreciation, break-even point, margins, inflation
+
+def _cur(q):
+    m = re.search(r"[€$£]|\beuros?\b|\bdollars?\b", q, re.I)
+    if not m:
+        return ""
+    return {"€": " €", "$": " $", "£": " £"}.get(m.group(0), " €" if m.group(0).lower().startswith("euro") else " $")
+
+
+def _money_t(v, cur, latex=False):
+    s = _fmt_money(v, latex)
+    if not cur:
+        return s
+    if cur.strip() == "$" and pick("fr", "en") == "en":
+        return ("-" if v < 0 else "") + (r"\$" if latex else "$") + s.lstrip("-")
+    return s + (r"\ \text{" + cur.strip().replace("$", r"\$") + "}" if latex else cur)
+
+
+def _cash_flows(text):
+    m = re.search(r"(-?\s*\d+(?:\.\d+)?(?:\s*,\s*-?\s*\d+(?:\.\d+)?){1,40})", text)
+    if not m:
+        return None
+    return [float(v.replace(" ", "")) for v in m.group(1).split(",")]
+
+
+def _irr(flows):
+    def npv(r):
+        return sum(c / (1 + r) ** k for k, c in enumerate(flows))
+    lo, hi = -0.99, 10.0
+    if npv(lo) * npv(hi) > 0:
+        return None
+    for _ in range(200):
+        mid = (lo + hi) / 2
+        if npv(lo) * npv(mid) <= 0:
+            hi = mid
+        else:
+            lo = mid
+    return (lo + hi) / 2
+
+
+def handle_finance_more(q, res):
+    t = q.strip().rstrip(" ?.")
+    low = t.lower().replace("’", "'")
+    cur = _cur(t)
+    rate = re.search(_RATE, t, re.I)
+    years = re.search(_YEARS, t, re.I)
+    # net present value
+    m = (re.match(r"^(?:la\s+)?(?:valeur\s+actuelle\s+nette|van)\s+(?:des\s+flux\s+|de\s+|du\s+projet\s+)?(.+)$", low)
+         or re.match(r"^(?:the\s+)?(?:net\s+present\s+value|npv)\s+(?:of\s+(?:the\s+)?(?:cash\s+flows\s+)?)?(.+)$", low))
+    if m and rate and _cash_flows(re.sub(_RATE, "", m.group(1), flags=re.I)):
+        flows = _cash_flows(re.sub(_RATE, "", m.group(1), flags=re.I))
+        r = float(rate.group("rate").replace(",", ".")) / 100
+        terms = [c / (1 + r) ** k for k, c in enumerate(flows)]
+        v = sum(terms)
+        res.interpretation(rf"\text{{{T('VAN')}}},\ r = {r * 100:g}\,\%,\ \text{{{T('flux')}}} : " + ", ".join(f"{c:g}" for c in flows),
+                           f"{T('VAN')}, r = {r * 100:g} %, {T('flux')}{colon()}" + ", ".join(f"{c:g}" for c in flows))
+        res.add(T("Valeur actuelle nette"), item(latex=rf"\text{{{T('VAN')}}} \approx {_money_t(v, cur, True)}", text=f"{T('VAN')} ≈ {_money_t(v, cur)}"), primary=True)
+        res.add(T("Calcul"), [item(latex=r"\text{" + T("VAN") + r"} = \sum_{k=0}^{" + str(len(flows) - 1) + r"} \frac{F_k}{(1 + r)^k} = "
+                                   + " + ".join((rf"\frac{{{c:g}}}{{{1 + r:g}^{{{k}}}}}" if k else f"{c:g}") for k, c in enumerate(flows)).replace("+ -", "- "),
+                                   text=f"{T('VAN')} = Σ F_k / (1 + r)^k"),
+                              item(latex=" + ".join(f"{x:.2f}" for x in terms).replace("+ -", "- ") + rf" \approx {v:.2f}",
+                                   text=" + ".join(f"{x:.2f}" for x in terms).replace("+ -", "− ") + f" ≈ {v:.2f}")])
+        res.add(T("Conclusion"), note(T("VAN > 0 : le projet rapporte plus que le taux d'actualisation.") if v > 0
+                                                         else T("VAN < 0 : le projet rapporte moins que le taux d'actualisation.")))
+        irr = _irr(flows)
+        if irr is not None:
+            res.add(T("Taux de rendement interne"), item(latex=rf"\text{{TRI}} \approx {irr * 100:.4g}\,\%", text=f"{T('TRI')} ≈ {irr * 100:.4g} %"))
+        return True
+    # internal rate of return
+    m = (re.match(r"^(?:le\s+)?(?:taux\s+de\s+rendement\s+interne|tri)\s+(?:des\s+flux\s+|de\s+|du\s+projet\s+)?(.+)$", low)
+         or re.match(r"^(?:the\s+)?(?:internal\s+rate\s+of\s+return|irr)\s+(?:of\s+(?:the\s+)?(?:cash\s+flows\s+)?)?(.+)$", low))
+    if m and _cash_flows(m.group(1)):
+        flows = _cash_flows(m.group(1))
+        irr = _irr(flows)
+        res.interpretation(rf"\text{{{T('TRI')}}},\ \text{{{T('flux')}}} : " + ", ".join(f"{c:g}" for c in flows), f"{T('TRI')}, {T('flux')}{colon()}" + ", ".join(f"{c:g}" for c in flows))
+        if irr is None:
+            res.add(T("Résultat"), note(T("Pas de taux de rendement interne : la VAN ne change pas de signe.")), primary=True)
+            return True
+        res.add(T("Taux de rendement interne"), item(latex=rf"\text{{{T('TRI')}}} \approx {irr * 100:.4f}\,\%", text=f"{T('TRI')} ≈ {irr * 100:.4f} %"), primary=True)
+        res.add(T("Définition"), item(latex=r"\sum_k \frac{F_k}{(1 + \text{" + T("TRI") + r"})^k} = 0", text=f"Σ F_k / (1 + {T('TRI')})^k = 0",
+                                      caption=T("taux qui annule la valeur actuelle nette, trouvé par dichotomie")))
+        return True
+    per_month = re.search(r"par\s+mois|mensuel|chaque\s+mois|per\s+month|a\s+month|monthly|each\s+month|every\s+month", low) is not None
+    per_k = 12 if per_month else (4 if re.search(r"trimestr|quarter", low) else 1)
+    # future value of regular payments (annuity)
+    m = (re.search(r"(?:valeur\s+(?:future|acquise)|capital\s+(?:final|acquis))\s+(?:de\s+|des\s+|d')?(?:versements?|d[eé]p[oô]ts?|placements?\s+r[eé]guliers?|mensualit[eé]s|annuit[eé]s)\s+(?:r[eé]guliers?\s+)?(?:de\s+)?([\d\s.,]+?)\s*(?:€|\$|£|euros?)?\s+(?:par|chaque)", low)
+         or re.search(r"(?:future\s+value|fv)\s+of\s+(?:an?\s+)?(?:annuity|regular\s+(?:payments|deposits)|payments|deposits)\s+(?:of\s+)?[$€£]?\s*([\d,.]+)\s*(?:€|\$|£|dollars?)?\s+(?:per|a|each|every)", low)
+         or re.search(r"(?:versements?|d[eé]p[oô]ts?)\s+(?:r[eé]guliers?\s+)?de\s+([\d\s.,]+?)\s*(?:€|\$|£|euros?)?\s+par\s+mois.*(?:valeur\s+(?:future|acquise)|capital\s+final|combien)", low))
+    if m and rate and years:
+        P = _money_amount(m.group(1))
+        r = float(rate.group("rate").replace(",", ".")) / 100 / per_k
+        n = int(round(float(_years(years)) * per_k))
+        fv = P * n if r == 0 else float(P) * ((1 + r) ** n - 1) / r
+        paid = float(P) * n
+        res.interpretation(rf"{_money_t(P, cur, True)}\ \times {n},\ r = {float(rate.group('rate').replace(',', '.')):g}\,\%\ / \text{{{T('an')}}}",
+                           f"{_money_t(P, cur)} × {n}, r = {float(rate.group('rate').replace(',', '.')):g} % / {T('an')}")
+        res.add(T("Valeur acquise"), item(latex=rf"V_n \approx {_money_t(fv, cur, True)}", text=f"Vn ≈ {_money_t(fv, cur)}"), primary=True)
+        res.add(T("Formule"), item(latex=rf"V_n = a\,\frac{{(1 + i)^n - 1}}{{i}},\quad i = \frac{{{float(rate.group('rate').replace(',', '.')):g}\,\%}}{{{per_k}}},\ n = {n}",
+                                   text=f"Vn = a ((1 + i)^n − 1)/i, i = {r:.6g}, n = {n}", caption=T("versements en fin de période")))
+        res.add(T("Détail"), [item(latex=rf"\text{{{T('total versé')}}} = {_money_t(paid, cur, True)}", text=f"{T('total versé')} = {_money_t(paid, cur)}"),
+                              item(latex=rf"\text{{{T('intérêts')}}} \approx {_money_t(fv - paid, cur, True)}", text=f"{T('intérêts')} ≈ {_money_t(fv - paid, cur)}")])
+        return True
+    # payment needed to reach a target (sinking fund)
+    m = (re.search(r"(?:[eé]pargne|versement|d[eé]p[oô]t|somme)\s+(?:mensuel(?:le)?|annuel(?:le)?|trimestriel(?:le)?|par\s+mois|par\s+an)\s+(?:n[eé]cessaire\s+)?pour\s+(?:atteindre|obtenir|avoir|r[eé]unir)\s+([\d\s.,]+?)\s*(?:€|\$|£|euros?)?(?=\s+(?:en|dans|sur|au\s+bout))", low)
+         or re.search(r"(?:monthly|annual|yearly|quarterly)\s+(?:savings|deposit|payment|contribution)\s+(?:needed\s+|required\s+)?to\s+(?:reach|get|have|save)\s+[$€£]?\s*([\d,.]+)", low)
+         or re.search(r"combien\s+(?:faut-il\s+)?(?:[eé]pargner|mettre\s+de\s+c[oô]t[eé]|verser)\s+(?:par\s+mois|chaque\s+mois)\s+pour\s+(?:atteindre|avoir)\s+([\d\s.,]+?)\s*(?:€|\$|£|euros?)?(?=\s)", low))
+    if m and rate and years:
+        F = float(_money_amount(m.group(1)))
+        if not per_month and re.search(r"mensuel|monthly", low):
+            per_k = 12
+        r = float(rate.group("rate").replace(",", ".")) / 100 / per_k
+        n = int(round(float(_years(years)) * per_k))
+        pmt = F / n if r == 0 else F * r / ((1 + r) ** n - 1)
+        res.interpretation(rf"V_n = {_money_t(F, cur, True)},\ n = {n},\ r = {float(rate.group('rate').replace(',', '.')):g}\,\%\ / \text{{{T('an')}}}",
+                           f"Vn = {_money_t(F, cur)}, n = {n}, r = {float(rate.group('rate').replace(',', '.')):g} % / {T('an')}")
+        res.add(T("Versement périodique"), item(latex=rf"a \approx {_money_t(pmt, cur, True)}", text=f"a ≈ {_money_t(pmt, cur)}",
+                                               caption=T("par mois") if per_k == 12 else (T("par trimestre") if per_k == 4 else T("par an"))), primary=True)
+        res.add(T("Formule"), item(latex=rf"a = V_n\,\frac{{i}}{{(1 + i)^n - 1}},\quad i = {r:.6g},\ n = {n}", text=f"a = Vn i / ((1 + i)^n − 1), i = {r:.6g}, n = {n}"))
+        res.add(T("Détail"), [item(latex=rf"\text{{{T('total versé')}}} \approx {_money_t(pmt * n, cur, True)}", text=f"{T('total versé')} ≈ {_money_t(pmt * n, cur)}"),
+                              item(latex=rf"\text{{{T('intérêts')}}} \approx {_money_t(F - pmt * n, cur, True)}", text=f"{T('intérêts')} ≈ {_money_t(F - pmt * n, cur)}")])
+        return True
+    # effective annual rate
+    if re.search(r"taux\s+(?:annuel\s+)?(?:effectif|actuariel)|taux\s+[eé]quivalent\s+annuel|effective\s+annual\s+(?:rate|yield)|\bear\b|\bapy\b", low) and rate:
+        r = float(rate.group("rate").replace(",", ".")) / 100
+        k = _freq(t)
+        cont = re.search(r"contin", low)
+        ear = math.exp(r) - 1 if cont else (1 + r / k) ** k - 1
+        res.interpretation(rf"r = {r * 100:g}\,\%," + (r"\ \text{" + T("capitalisation continue") + "}" if cont else rf"\ m = {k}"),
+                           f"r = {r * 100:g} %, " + (T("capitalisation continue") if cont else f"m = {k}"))
+        res.add(T("Taux annuel effectif"), item(latex=rf"\left(1 + \frac{{{r * 100:g}\,\%}}{{{k}}}\right)^{{{k}}} - 1 \approx {ear * 100:.4f}\,\%" if not cont
+                                                else rf"e^{{{r:g}}} - 1 \approx {ear * 100:.4f}\,\%", text=f"≈ {ear * 100:.4f} %"), primary=True)
+        res.add(T("Formule"), item(latex=r"\text{" + T("TAE") + r"} = \left(1 + \frac{r}{m}\right)^m - 1", text=f"{T('TAE')} = (1 + r/m)^m − 1",
+                                   caption=T("m capitalisations par an")))
+        return True
+    # rule of 72
+    if re.search(r"r[eè]gle\s+(?:de|des)\s+72|rule\s+of\s+72", low) and rate:
+        r = float(rate.group("rate").replace(",", "."))
+        approx, exact = 72 / r, math.log(2) / math.log(1 + r / 100)
+        res.interpretation(rf"r = {r:g}\,\%", f"r = {r:g} %")
+        res.add(T("Temps de doublement"), [item(latex=rf"\frac{{72}}{{{r:g}}} = {approx:.4g}\ \text{{{T('ans')}}}", text=f"72 / {r:g} = {approx:.4g} {T('ans')}",
+                                                caption=T("règle de 72"))], primary=True)
+        res.add(T("Valeur exacte"), item(latex=rf"\frac{{\ln 2}}{{\ln(1 + {r / 100:g})}} \approx {exact:.4g}\ \text{{{T('ans')}}}", text=f"ln 2 / ln(1 + {r / 100:g}) ≈ {exact:.4g} {T('ans')}"))
+        res.add(T("Remarque"), note(T("La règle de 72 est précise pour des taux de 6 à 10 % environ.")))
+        return True
+    # straight-line depreciation
+    m = (re.search(r"amortissement\s+lin[eé]aire\s+(?:d'un\s+bien\s+de\s+|de\s+)?([\d\s.,]+?)\s*(?:€|\$|£|euros?)?\s+(?:sur|en|pendant)\s+(\d+)\s+ans?(?:.*?valeur\s+r[eé]siduelle\s+(?:de\s+)?([\d\s.,]+))?", low)
+         or re.search(r"straight[- ]line\s+depreciation\s+(?:of\s+)?[$€£]?\s*([\d,.]+)\s*(?:€|\$|£|dollars?)?\s*(?:over|for|/)\s*(\d+)\s+years?(?:.*?salvage(?:\s+value)?\s+(?:of\s+)?[$€£]?\s*([\d,.]+))?", low))
+    if m:
+        C, N = float(_money_amount(m.group(1))), int(m.group(2))
+        S_ = float(_money_amount(m.group(3))) if m.group(3) else 0.0
+        if N < 1 or N > 50 or S_ >= C:
+            raise ParseError(T("Durée de 1 à 50 ans et valeur résiduelle inférieure au coût."))
+        a = (C - S_) / N
+        rows = [(k, a, a * k, C - a * k) for k in range(1, N + 1)]
+        res.interpretation(rf"C = {_money_t(C, cur, True)},\ n = {N}" + (rf",\ V_r = {_money_t(S_, cur, True)}" if S_ else ""),
+                           f"C = {_money_t(C, cur)}, n = {N}" + (f", Vr = {_money_t(S_, cur)}" if S_ else ""))
+        num_l = f"{_money_t(C, '', True)} - {_money_t(S_, '', True)}" if S_ else _money_t(C, '', True)
+        num_t = f"({_money_t(C, '')} − {_money_t(S_, '')})" if S_ else _money_t(C, '')
+        res.add(T("Annuité d'amortissement"), item(latex=rf"\frac{{{num_l}}}{{{N}}} = {_money_t(a, cur, True)}",
+                                                  text=f"{num_t} / {N} = {_money_t(a, cur)}", caption=T("par an")), primary=True)
+        plan = item(latex=r"\begin{array}{c|r|r|r}\text{" + T("année") + r"} & \text{" + T("annuité") + r"} & \text{" + T("cumul") + r"} & \text{"
+                    + T("valeur nette") + r"} \\ \hline " + r" \\ ".join(rf"{k} & {_money_t(x, '', True)} & {_money_t(c, '', True)} & {_money_t(v, '', True)}" for k, x, c, v in rows) + r"\end{array}",
+                    text=pick(" ; ", "; ").join(f"{k}{colon()}{_money_t(v, '')}" for k, _, _, v in rows))
+        # narrow screens: the constant annuity column dropped, whole units
+        plan["narrow"] = (r"\begin{array}{c|r|r}\text{" + T("année") + r"} & \text{" + T("cumul") + r"} & \text{" + T("valeur nette") + r"} \\ \hline "
+                          + r" \\ ".join(rf"{k} & {_fmt_money(c, True, False)} & {_fmt_money(v, True, False)}" for k, _, c, v in rows) + r"\end{array}")
+        res.add(T("Plan d'amortissement"), plan)
+        return True
+    # break-even point
+    if re.search(r"seuil\s+de\s+rentabilit[eé]|point\s+mort|break[- ]even", low):
+        def amount(pat):
+            mm = re.search(r"(?:" + pat + r")\s*(?:de\s+|of\s+|:|=)?\s*[$€£]?\s*(\d+(?:[.,]\d+)?)", low)
+            return float(_money_amount(mm.group(1))) if mm else None
+        F = amount(r"(?:co[uû]ts?|charges?|frais)\s+fix(?:es?)?|fixed\s+costs?")
+        pv = amount(r"prix(?:\s+de\s+vente)?(?:\s+unitaire)?|(?:selling\s+)?price(?:\s+per\s+unit)?")
+        cv = amount(r"co[uû]ts?\s+variables?(?:\s+unitaires?)?|charges?\s+variables?(?:\s+unitaires?)?|variable\s+costs?(?:\s+per\s+unit)?")
+        if F is None or pv is None or cv is None:
+            raise ParseError(T("Donnez les coûts fixes, le prix de vente et le coût variable unitaires, par ex. « seuil de rentabilité coûts fixes 5000 €, prix 50 €, coût variable 30 € »."))
+        if pv <= cv:
+            raise ParseError(T("Le prix doit dépasser le coût variable unitaire."))
+        mcv = pv - cv
+        q_ = F / mcv
+        res.interpretation(rf"CF = {_money_t(F, cur, True)},\ p = {_money_t(pv, cur, True)},\ c_v = {_money_t(cv, cur, True)}", f"CF = {_money_t(F, cur)}, p = {_money_t(pv, cur)}, cv = {_money_t(cv, cur)}")
+        res.add(T("Seuil de rentabilité"), [item(latex=rf"q^* = \frac{{CF}}{{p - c_v}} = \frac{{{F:g}}}{{{pv:g} - {cv:g}}} = {q_:.6g}\ \text{{{T('unités')}}}", text=f"q* = {F:g} / ({pv:g} − {cv:g}) = {q_:.6g} {T('unités')}"),
+                                            item(latex=rf"\text{{{T("chiffre d'affaires")}}} = {_money_t(q_ * pv, cur, True)}", text=f"{T("chiffre d'affaires")} = {_money_t(q_ * pv, cur)}")], primary=True)
+        res.add(T("Marge sur coût variable"), item(latex=rf"p - c_v = {_money_t(mcv, cur, True)}\ \text{{{T('par unité')}}}\quad ({mcv / pv * 100:.4g}\,\%)", text=f"{_money_t(mcv, cur)} {T('par unité')} ({mcv / pv * 100:.4g} %)"))
+        return True
+    # margin and markup
+    if re.search(r"taux\s+de\s+marque|taux\s+de\s+marge|\bmarge\b|markup|mark-up|profit\s+margin|gross\s+margin", low):
+        mc = re.search(r"(?:achat|co[uû]t(?:\s+d'achat)?|prix\s+d'achat|cost)\s*(?:de\s+|of\s+|:|=)?\s*[$€£]?\s*([\d.,]+)", low)
+        mp = re.search(r"(?:vente|prix\s+de\s+vente|selling\s+price|price|sale)\s*(?:de\s+|of\s+|:|=)?\s*[$€£]?\s*([\d.,]+)", low)
+        if mc and mp:
+            c, p = float(_money_amount(mc.group(1))), float(_money_amount(mp.group(1)))
+            if c <= 0 or p <= 0:
+                raise ParseError(T("Les prix doivent être positifs."))
+            mg = p - c
+            cost_label = T("coût d'achat")
+            res.interpretation(rf"\text{{{T('achat')}}} = {_money_t(c, cur, True)},\ \text{{{T('vente')}}} = {_money_t(p, cur, True)}", f"{T('achat')} = {_money_t(c, cur)}, {T('vente')} = {_money_t(p, cur)}")
+            res.add(T("Marge"), item(latex=rf"{_money_t(p, '', True)} - {_money_t(c, '', True)} = {_money_t(mg, cur, True)}", text=f"{_money_t(mg, cur)}"), primary=True)
+            res.add(T("Taux"), [item(latex=rf"\frac{{\text{{{T('marge')}}}}}{{\text{{{cost_label}}}}} = \frac{{{mg:g}}}{{{c:g}}} \approx {mg / c * 100:.4g}\,\%", text=f"{mg:g}/{c:g} ≈ {mg / c * 100:.4g} %",
+                                      caption=T("taux de marge (markup, sur le coût)")),
+                                 item(latex=rf"\frac{{\text{{{T('marge')}}}}}{{\text{{{T('prix de vente')}}}}} = \frac{{{mg:g}}}{{{p:g}}} \approx {mg / p * 100:.4g}\,\%", text=f"{mg:g}/{p:g} ≈ {mg / p * 100:.4g} %",
+                                      caption=T("taux de marque (marge sur le prix de vente)"))])
+            return True
+    # purchasing power under inflation
+    m = re.search(r"pouvoir\s+d'achat|valeur\s+r[eé]elle|purchasing\s+power|real\s+value|in\s+today'?s\s+money|en\s+euros\s+constants", low)
+    if m and rate and years and re.search(r"inflation", low):
+        amt = re.search(r"[$€£]?\s*(\d[\d\s.,]*?)\s*(?:€|\$|£|euros?|dollars?)", t) or re.search(r"(?:de|of)\s+[$€£]?\s*(\d[\d,.]*)", low)
+        if amt:
+            A = float(_money_amount(amt.group(1)))
+            r = float(rate.group("rate").replace(",", ".")) / 100
+            n = float(_years(years))
+            real = A / (1 + r) ** n
+            res.interpretation(rf"{_money_t(A, cur, True)},\ \text{{inflation}}\ {r * 100:g}\,\%,\ {n:g}\ \text{{{T('ans')}}}", f"{_money_t(A, cur)}, inflation {r * 100:g} %, {n:g} {T('ans')}")
+            res.add(T("Pouvoir d'achat"), item(latex=rf"\frac{{{_money_t(A, '', True)}}}{{(1 + {r:g})^{{{n:g}}}}} \approx {_money_t(real, cur, True)}", text=f"≈ {_money_t(real, cur)}",
+                                               caption=T("en monnaie d'aujourd'hui")), primary=True)
+            res.add(T("Hausse des prix"), item(latex=rf"(1 + {r:g})^{{{n:g}}} - 1 \approx {((1 + r) ** n - 1) * 100:.4g}\,\%", text=f"≈ {((1 + r) ** n - 1) * 100:.4g} %",
+                                               caption=T("sur toute la période")))
+            return True
+    return False
+
+
+# ================================================================== everyday word problems: pace, salary, trip cost, bill splitting, unit prices,
+# paint, tiles, concrete, average speed there and back, work rates, two numbers from their sum and difference, mixtures, time zones
+
+_CITY_TZ = {
+    "paris": "Europe/Paris", "londres": "Europe/London", "london": "Europe/London", "new york": "America/New_York", "new-york": "America/New_York",
+    "los angeles": "America/Los_Angeles", "san francisco": "America/Los_Angeles", "chicago": "America/Chicago", "montreal": "America/Toronto",
+    "montréal": "America/Toronto", "toronto": "America/Toronto", "ottawa": "America/Toronto", "quebec": "America/Toronto", "québec": "America/Toronto",
+    "vancouver": "America/Vancouver", "halifax": "America/Halifax", "washington": "America/New_York", "boston": "America/New_York",
+    "miami": "America/New_York", "denver": "America/Denver", "houston": "America/Chicago", "mexico": "America/Mexico_City",
+    "sao paulo": "America/Sao_Paulo", "são paulo": "America/Sao_Paulo", "rio de janeiro": "America/Sao_Paulo", "rio": "America/Sao_Paulo",
+    "buenos aires": "America/Argentina/Buenos_Aires", "lima": "America/Lima", "bogota": "America/Bogota", "bogotá": "America/Bogota",
+    "santiago": "America/Santiago", "honolulu": "Pacific/Honolulu", "anchorage": "America/Anchorage", "reykjavik": "Atlantic/Reykjavik",
+    "dublin": "Europe/Dublin", "lisbonne": "Europe/Lisbon", "lisbon": "Europe/Lisbon", "madrid": "Europe/Madrid", "barcelone": "Europe/Madrid",
+    "barcelona": "Europe/Madrid", "bruxelles": "Europe/Brussels", "brussels": "Europe/Brussels", "amsterdam": "Europe/Amsterdam",
+    "berlin": "Europe/Berlin", "rome": "Europe/Rome", "genève": "Europe/Zurich", "geneve": "Europe/Zurich", "geneva": "Europe/Zurich",
+    "zurich": "Europe/Zurich", "vienne": "Europe/Vienna", "vienna": "Europe/Vienna", "prague": "Europe/Prague", "varsovie": "Europe/Warsaw",
+    "warsaw": "Europe/Warsaw", "stockholm": "Europe/Stockholm", "oslo": "Europe/Oslo", "copenhague": "Europe/Copenhagen",
+    "copenhagen": "Europe/Copenhagen", "helsinki": "Europe/Helsinki", "athènes": "Europe/Athens", "athenes": "Europe/Athens",
+    "athens": "Europe/Athens", "istanbul": "Europe/Istanbul", "moscou": "Europe/Moscow", "moscow": "Europe/Moscow", "kiev": "Europe/Kyiv",
+    "kyiv": "Europe/Kyiv", "le caire": "Africa/Cairo", "cairo": "Africa/Cairo", "casablanca": "Africa/Casablanca", "alger": "Africa/Algiers",
+    "algiers": "Africa/Algiers", "tunis": "Africa/Tunis", "dakar": "Africa/Dakar", "abidjan": "Africa/Abidjan", "lagos": "Africa/Lagos",
+    "kinshasa": "Africa/Kinshasa", "nairobi": "Africa/Nairobi", "johannesburg": "Africa/Johannesburg", "le cap": "Africa/Johannesburg",
+    "cape town": "Africa/Johannesburg", "tel aviv": "Asia/Jerusalem", "jérusalem": "Asia/Jerusalem", "jerusalem": "Asia/Jerusalem",
+    "riyad": "Asia/Riyadh", "riyadh": "Asia/Riyadh", "dubaï": "Asia/Dubai", "dubai": "Asia/Dubai", "téhéran": "Asia/Tehran", "tehran": "Asia/Tehran",
+    "karachi": "Asia/Karachi", "mumbai": "Asia/Kolkata", "bombay": "Asia/Kolkata", "new delhi": "Asia/Kolkata", "delhi": "Asia/Kolkata",
+    "calcutta": "Asia/Kolkata", "kolkata": "Asia/Kolkata", "dacca": "Asia/Dhaka", "dhaka": "Asia/Dhaka", "bangkok": "Asia/Bangkok",
+    "hanoï": "Asia/Bangkok", "hanoi": "Asia/Bangkok", "singapour": "Asia/Singapore", "singapore": "Asia/Singapore", "jakarta": "Asia/Jakarta",
+    "manille": "Asia/Manila", "manila": "Asia/Manila", "hong kong": "Asia/Hong_Kong", "pékin": "Asia/Shanghai", "pekin": "Asia/Shanghai",
+    "beijing": "Asia/Shanghai", "shanghai": "Asia/Shanghai", "taipei": "Asia/Taipei", "séoul": "Asia/Seoul", "seoul": "Asia/Seoul",
+    "tokyo": "Asia/Tokyo", "sydney": "Australia/Sydney", "melbourne": "Australia/Melbourne", "perth": "Australia/Perth",
+    "auckland": "Pacific/Auckland", "nouméa": "Pacific/Noumea", "noumea": "Pacific/Noumea", "papeete": "Pacific/Tahiti",
+    "la réunion": "Indian/Reunion", "saint-denis de la réunion": "Indian/Reunion", "fort-de-france": "America/Martinique",
+    "pointe-à-pitre": "America/Guadeloupe", "cayenne": "America/Cayenne",
+}
+
+
+def _h_min(hours):
+    """2.5 -> « 2 h 30 »."""
+    total = round(hours * 60)
+    h, mnt = divmod(total, 60)
+    return (f"{h} h {mnt:02d}" if mnt else f"{h} h") if h else f"{mnt} min"
+
+
+def _mmss(minutes):
+    total = round(minutes * 60)
+    m_, s_ = divmod(total, 60)
+    return f"{m_}:{s_:02d}"
+
+
+def handle_word_problems(q, res):
+    t = q.strip().rstrip(" ?.")
+    low = t.lower().replace("’", "'")
+    cur = _cur(t)
+    # running pace
+    m = (re.match(r"^(?:l')?allure\s+(?:pour|d'un|de)\s+(?:un\s+|une\s+course\s+de\s+)?(\d+(?:\.\d+)?)\s*(km|m|miles?)\s+(?:en|courus?\s+en)\s+(.+)$", low)
+         or re.match(r"^(?:the\s+)?pace\s+(?:for|of)\s+(?:an?\s+)?(\d+(?:\.\d+)?)\s*(km|k|m|miles?|mi)\b(?:\s+run|\s+race)?\s+in\s+(.+)$", low))
+    if m:
+        d = float(m.group(1)) * {"m": 0.001, "mile": 1.609344, "miles": 1.609344, "mi": 1.609344}.get(m.group(2), 1)
+        tm = m.group(3)
+        hh = re.search(r"(\d+)\s*h(?:eures?|ours?|rs?)?", tm)
+        mm_ = re.search(r"(\d+(?:\.\d+)?)\s*(?:min(?:utes?)?|mn|')", tm)
+        ss = re.search(r"(\d+)\s*(?:s(?:ec(?:onds?|ondes?)?)?|\")(?!\w)", tm)
+        hms = re.match(r"^(\d+):(\d{2})(?::(\d{2}))?$", tm.strip())
+        if hms:
+            minutes = (int(hms.group(1)) * 60 + int(hms.group(2)) + int(hms.group(3) or 0) / 60) if hms.group(3) else int(hms.group(1)) + int(hms.group(2)) / 60
+        else:
+            minutes = (int(hh.group(1)) * 60 if hh else 0) + (float(mm_.group(1)) if mm_ else 0) + (int(ss.group(1)) / 60 if ss and not mm_ or ss and mm_ and ss.start() > mm_.end() else 0)
+        if minutes <= 0 or d <= 0:
+            raise ParseError(T("Donnez la distance et la durée, par ex. « allure pour un 10 km en 50 minutes »."))
+        per_km = minutes / d
+        res.interpretation(rf"d = {d:g}\ \mathrm{{km}},\ t = {minutes:g}\ \mathrm{{min}}", f"d = {d:g} km, t = {minutes:g} min")
+        res.add(T("Allure"), [item(latex=rf"{_mmss(per_km)}\ \text{{min/km}}", text=f"{_mmss(per_km)} min/km"),
+                              item(latex=rf"{_mmss(per_km * 1.609344)}\ \text{{min/mile}}", text=f"{_mmss(per_km * 1.609344)} min/mile")], primary=True)
+        res.add(T("Vitesse moyenne"), [item(latex=rf"\frac{{{d:g}}}{{{minutes:g}/60}} = {d / minutes * 60:.4g}\ \mathrm{{km/h}}", text=f"{d / minutes * 60:.4g} km/h"),
+                                       item(latex=rf"{d / minutes * 60 / 1.609344:.4g}\ \mathrm{{mph}}", text=f"{d / minutes * 60 / 1.609344:.4g} mph")])
+        return True
+    # hourly wage -> annual salary
+    m = (re.search(r"salaire\s+(?:annuel|mensuel|par\s+an|par\s+mois)\s+(?:pour|avec|à|de)\s+([\d.,]+)\s*(?:€|\$|£|euros?)?\s*(?:de\s+l'heure|par\s+heure|/\s*h(?:eure)?|brut\s+de\s+l'heure)\s*(?:à|a|pour|et|,)?\s*([\d.,]+)\s*h(?:eures?)?\s*(?:par|/)\s*semaine", low)
+         or re.search(r"(?:annual|yearly|monthly)\s+(?:salary|income|pay)\s+(?:for|at|of|with)\s+[$€£]?\s*([\d.,]+)\s*(?:€|\$|£|dollars?)?\s*(?:an|per|/|a)\s*hour\s*,?\s*(?:at|for|and|with|,)?\s*([\d.,]+)\s*hours?\s*(?:a|per|/)\s*week", low))
+    if m:
+        wage, hours = float(m.group(1)), float(m.group(2))
+        year = wage * hours * 52
+        res.interpretation(rf"{_money_t(wage, cur, True)}/\mathrm{{h}},\ {hours:g}\ \mathrm{{h}}/\text{{{T('semaine')}}}", f"{_money_t(wage, cur)}/h, {hours:g} h/{T('semaine')}")
+        res.add(T("Salaire annuel"), item(latex=rf"{wage:g} \times {hours:g} \times 52 = {_money_t(year, cur, True)}", text=f"{wage:g} × {hours:g} × 52 = {_money_t(year, cur)}"), primary=True)
+        res.add(T("Autres périodes"), [item(latex=rf"{_money_t(year / 12, cur, True)}\ /\ \text{{{T('mois')}}}", text=f"{_money_t(year / 12, cur)} / {T('mois')}"),
+                                       item(latex=rf"{_money_t(wage * hours, cur, True)}\ /\ \text{{{T('semaine')}}}", text=f"{_money_t(wage * hours, cur)} / {T('semaine')}")])
+        res.add(T("Hypothèse"), note(T("52 semaines payées par an, sans heures supplémentaires ni retenues (montant brut).")))
+        return True
+    # fuel cost of a trip
+    m = (re.search(r"co[uû]t\s+(?:du\s+carburant|de\s+l'essence|du\s+trajet|d'un\s+trajet|en\s+carburant)\s+(?:pour\s+)?([\d.,]+)\s*km\s+(?:à|a|avec)\s+([\d.,]+)\s*l\s*(?:/|aux|pour)\s*100\s*(?:km)?\s*(?:et|à|a|,)\s*([\d.,]+)\s*(?:€|\$)?\s*(?:/|le|par)\s*(?:l\b|litre)", low)
+         or re.search(r"(?:fuel|gas|petrol)\s+cost\s+(?:for|of)\s+(?:a\s+)?([\d.,]+)\s*(miles?|km)\s+(?:trip\s+)?(?:at|with)\s+([\d.,]+)\s*(mpg|l\s*/\s*100\s*km)\s*(?:and|at|,)\s*[$€£]?\s*([\d.,]+)\s*(?:€|\$)?\s*(?:per|a|/)\s*(gallon|gal|l\b|liter|litre)", low))
+    if m:
+        if len(m.groups()) == 3:
+            d, cons, price = float(m.group(1)), float(m.group(2)), float(m.group(3))
+            litres = d * cons / 100
+            cost = litres * price
+            res.interpretation(rf"{d:g}\ \mathrm{{km}},\ {cons:g}\ \mathrm{{L/100\,km}},\ {_money_t(price, cur or ' €', True)}/\mathrm{{L}}", f"{d:g} km, {cons:g} L/100 km, {_money_t(price, cur or ' €')}/L")
+            res.add(T("Coût du carburant"), item(latex=rf"{litres:g}\ \mathrm{{L}} \times {price:g} = {_money_t(cost, cur or ' €', True)}", text=f"{litres:g} L × {price:g} = {_money_t(cost, cur or ' €')}"), primary=True)
+            res.add(T("Carburant consommé"), item(latex=rf"\frac{{{d:g} \times {cons:g}}}{{100}} = {litres:g}\ \mathrm{{L}}", text=f"{litres:g} L"))
+        else:
+            d, du, cons, cu, price, pu = float(m.group(1)), m.group(2), float(m.group(3)), m.group(4), float(m.group(5)), m.group(6)
+            miles = d if du.startswith("mile") else d / 1.609344
+            if cu == "mpg":
+                gallons = miles / cons
+                qty, unit = gallons, "gal"
+                if pu.startswith(("l", "lit")):
+                    qty, unit = gallons * 3.785411784, "L"
+            else:
+                litres = miles * 1.609344 * cons / 100
+                qty, unit = (litres, "L") if pu.startswith(("l", "lit")) else (litres / 3.785411784, "gal")
+            cost = qty * price
+            res.interpretation(rf"{d:g}\ \text{{{du}}},\ {cons:g}\ \text{{{cu}}},\ {_money_t(price, cur or ' $', True)}/\text{{{pu}}}", f"{d:g} {du}, {cons:g} {cu}, {_money_t(price, cur or ' $')}/{pu}")
+            res.add(T("Coût du carburant"), item(latex=rf"{qty:.4g}\ \text{{{unit}}} \times {price:g} = {_money_t(cost, cur or ' $', True)}", text=f"{qty:.4g} {unit} × {price:g} = {_money_t(cost, cur or ' $')}"), primary=True)
+            res.add(T("Carburant consommé"), item(latex=rf"{qty:.4g}\ \text{{{unit}}}", text=f"{qty:.4g} {unit}"))
+        return True
+    # splitting a bill with a tip
+    m = (re.search(r"(?:partager|diviser|r[eé]partir)\s+(?:une\s+|l')?(?:addition|note|facture|d[eé]pense)\s+de\s+([\d.,]+)\s*(?:€|\$|£|euros?)?\s+(?:entre|en|pour)\s+(\d+)\s*(?:personnes|convives|amis)?(?:\s*,?\s*(?:avec|plus|et)\s+([\d.,]+)\s*%\s*(?:de\s+)?(?:pourboire|service))?", low)
+         or re.search(r"split\s+(?:a|the)\s+[$€£]?\s*([\d.,]+)\s*(?:€|\$|£|dollars?)?\s*(?:bill|check|tab)\s+(?:among|between|for|by)\s+(\d+)\s*(?:people|persons|ways|friends)?(?:\s*,?\s*(?:with|plus|and|including)\s+(?:a\s+)?([\d.,]+)\s*%\s*tip)?", low))
+    if m:
+        total, n = float(m.group(1)), int(m.group(2))
+        tip = float(m.group(3)) if m.group(3) else 0.0
+        if n < 1:
+            raise ParseError(T("Le nombre de personnes doit être au moins 1."))
+        with_tip = total * (1 + tip / 100)
+        res.interpretation(rf"{_money_t(total, cur, True)},\ {n}\ \text{{{T('personnes')}}}" + (rf",\ {T('pourboire')}\ {tip:g}\,\%" if tip else ""),
+                           f"{_money_t(total, cur)}, {n} {T('personnes')}" + (f", {T('pourboire')} {tip:g} %" if tip else ""))
+        res.add(T("Part de chacun"), item(latex=rf"\frac{{{_money_t(with_tip, '', True)}}}{{{n}}} = {_money_t(with_tip / n, cur, True)}", text=f"{_money_t(with_tip, '')} / {n} = {_money_t(with_tip / n, cur)}"), primary=True)
+        if tip:
+            res.add(T("Total avec pourboire"), item(latex=rf"{_money_t(total, '', True)} \times {1 + tip / 100:g} = {_money_t(with_tip, cur, True)}", text=f"{_money_t(with_tip, cur)}",
+                                                    caption=T("pourboire : %(t)s", t=_money_t(with_tip - total, cur))))
+        return True
+    # which is cheaper (unit prices)
+    if re.search(r"moins\s+cher|plus\s+avantageux|meilleur\s+prix|cheaper|better\s+(?:deal|buy|value)|best\s+(?:deal|buy|value)|prix\s+au\s+kilo|unit\s+price", low):
+        offers = [(float(a), u, float(p)) for a, u, p in re.findall(r"(\d+(?:\.\d+)?)\s*(kg|g|l|ml|cl|lb|oz)\b\s*(?:à|a|pour|for|at|:|=)\s*[$€£]?\s*(\d+(?:\.\d+)?)", low)]
+        if len(offers) >= 2:
+            base = {"kg": ("kg", 1), "g": ("kg", 0.001), "l": ("L", 1), "ml": ("L", 0.001), "cl": ("L", 0.01), "lb": ("lb", 1), "oz": ("lb", 1 / 16)}
+            units = {base[u][0] for _, u, _ in offers}
+            if len(units) == 1:
+                bu = units.pop()
+                rows = [(a, u, p, p / (a * base[u][1])) for a, u, p in offers]
+                best = min(range(len(rows)), key=lambda k: rows[k][3])
+                res.interpretation(" ; ".join(rf"{a:g}\ \text{{{u}}} \to {_money_t(p, cur, True)}" for a, u, p, _ in rows), pick(" ; ", "; ").join(f"{a:g} {u} → {_money_t(p, cur)}" for a, u, p, _ in rows))
+                res.add(T("Le moins cher"), note(T("L'offre %(k)s : %(a)s pour %(p)s, soit %(u)s le %(b)s.", k=best + 1, a=f"{rows[best][0]:g} {rows[best][1]}",
+                                                   p=_money_t(rows[best][2], cur), u=_money_t(rows[best][3], cur), b=bu)), primary=True)
+                res.add(T("Prix unitaires"), [item(latex=rf"\frac{{{_money_t(p, '', True)}}}{{{a * base[u][1]:g}\ \mathrm{{{bu}}}}} = {_money_t(v, cur, True)}/\mathrm{{{bu}}}",
+                                                   text=f"{_money_t(p, '')} / {a * base[u][1]:g} {bu} = {_money_t(v, cur)}/{bu}") for a, u, p, v in rows])
+                return True
+    # paint
+    m = (re.search(r"(?:litres?|quantit[eé])\s+de\s+peinture\s+pour\s+(?:un\s+mur|une\s+surface|une\s+pi[eè]ce)\s+de\s+([\d.]+)\s*m\s*(?:sur|x|×|par)\s*([\d.]+)\s*m\b.*?(\d+(?:\.\d+)?)\s*m²?\s*(?:par|/|au)\s*(?:litre|l\b)(?:.*?(\d+)\s*couches?)?", low)
+         or re.search(r"(?:gallons?|liters?|litres?)\s+of\s+paint\s+(?:for|to\s+cover)\s+([\d.,]+)\s*(square\s+feet|sq\.?\s*ft|ft²|square\s+meters|m²)\s+(?:at|with|if)\s+(?:one\s+gallon\s+covers\s+)?([\d.,]+)\s*(?:square\s+feet|sq\.?\s*ft|ft²|m²|square\s+meters)?\s*(?:per|/|a)\s*(gallon|liter|litre)(?:.*?(\d+)\s*coats?)?", low))
+    if m:
+        if len(m.groups()) == 4:
+            area, cover, coats = float(m.group(1)) * float(m.group(2)), float(m.group(3)), int(m.group(4) or 1)
+            unit_a, unit_p = "m²", "L"
+        else:
+            area, cover, coats = float(m.group(1).replace(",", "")), float(m.group(3).replace(",", "")), int(m.group(5) or 1)
+            unit_a, unit_p = ("ft²" if "f" in m.group(2) else "m²"), ("gal" if m.group(4).startswith("gal") else "L")
+        need = area * coats / cover
+        res.interpretation(rf"{area:g}\ \mathrm{{{unit_a}}},\ {cover:g}\ \mathrm{{{unit_a}}}/\mathrm{{{unit_p}}}" + (rf",\ {coats}\ \text{{{T('couches')}}}" if coats > 1 else ""),
+                           f"{area:g} {unit_a}, {cover:g} {unit_a}/{unit_p}" + (f", {coats} {T('couches')}" if coats > 1 else ""))
+        res.add(T("Peinture nécessaire"), [item(latex=rf"\frac{{{area:g}" + (rf" \times {coats}" if coats > 1 else "") + rf"}}{{{cover:g}}} \approx {need:.3g}\ \mathrm{{{unit_p}}}", text=f"≈ {need:.3g} {unit_p}"),
+                                           note(T("arrondi au contenant entier : %(n)s %(u)s", n=math.ceil(need - 1e-9), u=unit_p))], primary=True)
+        if coats == 1:
+            res.add(T("Remarque"), note(T("Pour une seule couche ; deux couches sont souvent recommandées (%(n)s %(u)s).", n=f"{2 * need:.3g}", u=unit_p)))
+        return True
+    # tiles
+    m = (re.search(r"(?:nombre\s+de\s+)?carreaux\s+(?:de\s+)?([\d.]+)\s*(cm|m)(?:\s*(?:x|×|sur)\s*([\d.]+)\s*(cm|m))?\s+pour\s+(?:une\s+pi[eè]ce|un\s+sol|une\s+surface|un\s+mur)\s+de\s+([\d.]+)\s*m\s*(?:sur|x|×|par)\s*([\d.]+)\s*m\b", low)
+         or re.search(r"(?:how\s+many|number\s+of)\s+([\d.]+)\s*(cm|in(?:ch(?:es)?)?|ft)(?:\s*(?:x|×|by)\s*([\d.]+)\s*(cm|in(?:ch(?:es)?)?|ft))?\s+tiles\s+(?:for|to\s+cover)\s+(?:a\s+)?([\d.]+)\s*(?:ft|m)\s*(?:by|x|×)\s*([\d.]+)\s*(ft|m)\b", low))
+    if m:
+        f = {"cm": 0.01, "m": 1, "in": 0.0254, "inch": 0.0254, "inches": 0.0254, "ft": 0.3048}
+        a = float(m.group(1)) * f[m.group(2)]
+        b = float(m.group(3)) * f[m.group(4)] if m.group(3) else a
+        room_unit = m.group(7) if len(m.groups()) >= 7 and m.group(7) else "m"
+        L_, W_ = float(m.group(5)) * f[room_unit], float(m.group(6)) * f[room_unit]
+        n_ = L_ * W_ / (a * b)
+        grid = math.ceil(L_ / a - 1e-9) * math.ceil(W_ / b - 1e-9)
+        res.interpretation(rf"\text{{{T('carreaux')}}}\ {m.group(1)}" + (rf" \times {m.group(3)}" if m.group(3) else rf" \times {m.group(1)}") + rf"\ \text{{{m.group(2)}}},\ \text{{{T('surface')}}}\ {m.group(5)} \times {m.group(6)}\ \text{{{room_unit}}}",
+                           f"{T('carreaux')} {m.group(1)} × {m.group(3) or m.group(1)} {m.group(2)}, {T('surface')} {m.group(5)} × {m.group(6)} {room_unit}")
+        res.add(T("Nombre de carreaux"), [item(latex=rf"\frac{{{L_ * W_:.4g}\ \mathrm{{m^2}}}}{{{a * b:.4g}\ \mathrm{{m^2}}}} \approx {n_:.4g} \;\to\; {math.ceil(n_ - 1e-9)}", text=f"{L_ * W_:.4g} / {a * b:.4g} ≈ {n_:.4g} → {math.ceil(n_ - 1e-9)}"),
+                                          item(latex=rf"{grid}", text=str(grid), caption=T("en posant des carreaux entiers ou coupés, rangée par rangée"))], primary=True)
+        res.add(T("Conseil"), note(T("Prévoir environ 10 %% de plus pour les coupes et la casse : %(n)s carreaux.", n=math.ceil(grid * 1.1 - 1e-9))))
+        return True
+    # concrete
+    m = (re.search(r"(?:volume\s+de\s+b[eé]ton|b[eé]ton)\s+(?:pour|n[eé]cessaire\s+pour)\s+une\s+dalle\s+de\s+([\d.]+)\s*m\s*(?:sur|x|×|par)\s*([\d.]+)\s*m\s*(?:et|,|sur)?\s*(?:de\s+)?([\d.]+)\s*(cm|m)\s*(?:d'[eé]paisseur|d'[eé]pais|[eé]paisseur)?", low)
+         or re.search(r"(?:cubic\s+(?:yards|meters|metres)|yards|volume)\s+of\s+concrete\s+for\s+(?:a\s+)?([\d.]+)\s*(ft|m)\s*(?:by|x|×)\s*([\d.]+)\s*(?:ft|m)\s+slab\s*,?\s*([\d.]+)\s*(inches|inch|in|cm|ft|m)\s*(?:thick|deep)?", low))
+    if m:
+        if m.lastindex == 4 and m.group(4) in ("cm", "m") and "concrete" not in low:
+            Lm, Wm, th = float(m.group(1)), float(m.group(2)), float(m.group(3)) * (0.01 if m.group(4) == "cm" else 1)
+            vol = Lm * Wm * th
+            res.interpretation(rf"{Lm:g} \times {Wm:g}\ \mathrm{{m}},\ e = {m.group(3)}\ \text{{{m.group(4)}}}", f"{Lm:g} × {Wm:g} m, e = {m.group(3)} {m.group(4)}")
+            res.add(T("Volume de béton"), item(latex=rf"{Lm:g} \times {Wm:g} \times {th:g} = {vol:.4g}\ \mathrm{{m^3}}", text=f"{vol:.4g} m³"), primary=True)
+            res.add(T("Conseil"), note(T("Commander 5 à 10 %% de plus : environ %(v)s m³.", v=f"{vol * 1.1:.3g}")))
+        else:
+            f = {"ft": 1, "m": 3.28084, "inches": 1 / 12, "inch": 1 / 12, "in": 1 / 12, "cm": 0.0328084}
+            Lf, Wf = float(m.group(1)) * f[m.group(2)], float(m.group(3)) * f[m.group(2)]
+            th = float(m.group(4)) * f[m.group(5)]
+            ft3 = Lf * Wf * th
+            res.interpretation(rf"{m.group(1)} \times {m.group(3)}\ \text{{{m.group(2)}}},\ {m.group(4)}\ \text{{{m.group(5)}}}", f"{m.group(1)} × {m.group(3)} {m.group(2)}, {m.group(4)} {m.group(5)}")
+            res.add(T("Volume de béton"), [item(latex=rf"{ft3:.4g}\ \mathrm{{ft^3}} = \frac{{{ft3:.4g}}}{{27}} \approx {ft3 / 27:.3g}\ \mathrm{{yd^3}}", text=f"≈ {ft3 / 27:.3g} yd³"),
+                                           item(latex=rf"\approx {ft3 * 0.0283168:.3g}\ \mathrm{{m^3}}", text=f"≈ {ft3 * 0.0283168:.3g} m³")], primary=True)
+            res.add(T("Conseil"), note(T("Commander 5 à 10 %% de plus : environ %(v)s m³.", v=f"{ft3 / 27 * 1.1:.3g} yd³ / {ft3 * 0.0283168 * 1.1:.3g}")))
+        return True
+    # average speed there and back
+    m = (re.search(r"vitesse\s+moyenne\s+(?:d'un\s+)?aller\s+(?:à|a)\s+([\d.]+)\s*km\s*/\s*h\s*(?:et\s+|,\s*)?(?:d'un\s+)?retour\s+(?:à|a)\s+([\d.]+)\s*km\s*/\s*h", low)
+         or re.search(r"average\s+speed\s+(?:of\s+a\s+round\s+trip\s+)?([\d.]+)\s*(mph|km\s*/\s*h|kph)\s+(?:there|going|out)\s+and\s+([\d.]+)\s*(?:mph|km\s*/\s*h|kph)\s+(?:back|returning)", low))
+    if m:
+        if len(m.groups()) == 2:
+            v1, v2, u = float(m.group(1)), float(m.group(2)), "km/h"
+        else:
+            v1, v2, u = float(m.group(1)), float(m.group(3)), m.group(2).replace(" ", "")
+        vm = 2 * v1 * v2 / (v1 + v2)
+        res.interpretation(rf"v_1 = {v1:g}\ \text{{{u}}},\ v_2 = {v2:g}\ \text{{{u}}}", f"v1 = {v1:g} {u}, v2 = {v2:g} {u}")
+        res.add(T("Vitesse moyenne"), item(latex=rf"\frac{{2 v_1 v_2}}{{v_1 + v_2}} = \frac{{2 \times {v1:g} \times {v2:g}}}{{{v1 + v2:g}}} = {vm:.4g}\ \text{{{u}}}", text=f"2 v1 v2 / (v1 + v2) = {vm:.4g} {u}"), primary=True)
+        res.add(T("Explication"), note(T("Sur une même distance d, la durée totale est d/v₁ + d/v₂ : la vitesse moyenne est la moyenne harmonique, pas %(a)s.", a=f"{(v1 + v2) / 2:g} {u}")))
+        return True
+    # work rates
+    m = (re.search(r"(?:un|le\s+premier)\s+(?:robinet|ouvrier|peintre|tuyau|pompe)\s+(?:remplit|fait|peint|vide|termine)\s+.*?en\s+([\d.]+)\s*(h|heures?|min|minutes?|jours?)\s*,?\s*(?:un\s+autre|le\s+second|l'autre|le\s+deuxi[eè]me)\s+(?:en\s+)?([\d.]+)\s*(h|heures?|min|minutes?|jours?)", low)
+         or re.search(r"(?:pipe|tap|worker|painter|pump)\s+a\s+(?:fills|does|paints|empties|finishes|can\s+\w+)\s+.*?in\s+([\d.]+)\s*(hours?|h|minutes?|min|days?)\s*,?\s*(?:and\s+)?(?:pipe|tap|worker|painter|pump)\s+b\s+(?:\w+\s+)*?in\s+([\d.]+)\s*(hours?|h|minutes?|min|days?)", low))
+    if m:
+        a, b = float(m.group(1)), float(m.group(3))
+        unit = m.group(2)
+        together = a * b / (a + b)
+        uname = {"h": T("h"), "heure": "h", "heures": "h", "hour": "h", "hours": "h", "min": "min", "minute": "min", "minutes": "min",
+                 "jour": T("jours"), "jours": T("jours"), "day": T("jours"), "days": T("jours")}.get(unit, unit)
+        res.interpretation(rf"t_1 = {a:g},\ t_2 = {b:g}\ \text{{({uname})}}", f"t1 = {a:g}, t2 = {b:g} ({uname})")
+        res.add(T("Ensemble"), [item(latex=rf"\frac{{1}}{{t}} = \frac{{1}}{{{a:g}}} + \frac{{1}}{{{b:g}}} \;\Rightarrow\; t = \frac{{{a:g} \times {b:g}}}{{{a:g} + {b:g}}} = {together:.4g}\ \text{{{uname}}}",
+                                     text=f"1/t = 1/{a:g} + 1/{b:g} ⇒ t = {together:.4g} {uname}")] + ([note(_h_min(together))] if uname == "h" and together != int(together) else []), primary=True)
+        res.add(T("Méthode"), note(T("On additionne les débits (fractions du travail faites par unité de temps), pas les durées.")))
+        return True
+    # two numbers from their sum and difference (or product)
+    m = (re.search(r"(?:la\s+)?somme\s+de\s+deux\s+nombres\s+(?:est|vaut|fait)\s+(-?[\d.]+)\s*(?:,|et)\s*(?:leur\s+)?(diff[eé]rence|produit)\s+(?:est|vaut|fait|de)\s+(-?[\d.]+)", low)
+         or re.search(r"(?:the\s+)?sum\s+of\s+two\s+numbers\s+is\s+(-?[\d.]+)\s*(?:,|and)\s*(?:their\s+)?(difference|product)\s+is\s+(-?[\d.]+)", low))
+    if m:
+        s_, kind, v = sp.nsimplify(m.group(1)), m.group(2), sp.nsimplify(m.group(3))
+        x, y = sp.symbols("x y")
+        if kind.startswith(("diff", "dif")):
+            sol = [((s_ + v) / 2, (s_ - v) / 2)]
+            eqs_l, eqs_t = rf"x + y = {tex(s_)},\quad x - y = {tex(v)}", f"x + y = {s_}, x − y = {v}"
+            how = item(latex=rf"2x = {tex(s_)} + {tex(v)} \Rightarrow x = {tex(sol[0][0])},\quad y = {tex(s_)} - {tex(sol[0][0])} = {tex(sol[0][1])}",
+                       text=f"2x = {s_} + {v} ⇒ x = {sol[0][0]}, y = {sol[0][1]}", caption=T("en additionnant les deux équations"))
+        else:
+            roots = sp.solve(sp.Symbol("t") ** 2 - s_ * sp.Symbol("t") + v, sp.Symbol("t"))
+            if not all(r.is_real for r in roots):
+                res.interpretation(rf"x + y = {tex(s_)},\quad x y = {tex(v)}", f"x + y = {s_}, x y = {v}")
+                res.add(T("Résultat"), note(T("Aucune solution réelle : le discriminant de t² − S t + P est négatif.")), primary=True)
+                return True
+            sol = [(max(roots), min(roots))]
+            eqs_l, eqs_t = rf"x + y = {tex(s_)},\quad x y = {tex(v)}", f"x + y = {s_}, x y = {v}"
+            how = item(latex=rf"t^2 - {tex(s_)}\,t + {tex(v)} = 0", text=f"t² − {s_} t + {v} = 0", caption=T("x et y sont les racines de t² − S t + P"))
+        res.interpretation(eqs_l, eqs_t)
+        res.add(T("Les deux nombres"), item(latex=rf"{tex(sol[0][0])}\ \text{{{T('et')}}}\ {tex(sol[0][1])}", text=f"{sol[0][0]} {T('et')} {sol[0][1]}"), primary=True)
+        res.add(T("Méthode"), how)
+        return True
+    # mixtures
+    m = (re.search(r"m[eé]lang(?:e|er)\s+(?:de\s+)?([\d.]+)\s*(l|ml|kg|g)\s+(?:d'une\s+solution\s+)?(?:à|a)\s+([\d.]+)\s*%\s+(?:et|avec)\s+([\d.]+)\s*(?:l|ml|kg|g)\s+(?:d'une\s+solution\s+)?(?:à|a)\s+([\d.]+)\s*%", low)
+         or re.search(r"mix(?:ing|ture\s+of)?\s+([\d.]+)\s*(l|ml|kg|g|gallons?|oz)\s+of\s+(?:an?\s+)?([\d.]+)\s*%\s*(?:solution\s+)?(?:with|and)\s+([\d.]+)\s*(?:l|ml|kg|g|gallons?|oz)\s+of\s+(?:an?\s+)?([\d.]+)\s*%", low))
+    if m:
+        v1, u, c1, v2, c2 = float(m.group(1)), {"l": "L", "ml": "mL"}.get(m.group(2), m.group(2)), float(m.group(3)), float(m.group(4)), float(m.group(5))
+        c = (v1 * c1 + v2 * c2) / (v1 + v2)
+        res.interpretation(rf"{v1:g}\ \text{{{u}}}\ \text{{{T('à')}}}\ {c1:g}\,\% + {v2:g}\ \text{{{u}}}\ \text{{{T('à')}}}\ {c2:g}\,\%", f"{v1:g} {u} {T('à')} {c1:g} % + {v2:g} {u} {T('à')} {c2:g} %")
+        res.add(T("Concentration du mélange"), item(latex=rf"\frac{{{v1:g} \times {c1:g}\,\% + {v2:g} \times {c2:g}\,\%}}{{{v1:g} + {v2:g}}} = \frac{{{v1 * c1 / 100:g} + {v2 * c2 / 100:g}}}{{{v1 + v2:g}}} = {c:.4g}\,\%",
+                                                    text=f"({v1 * c1 / 100:g} + {v2 * c2 / 100:g}) / {v1 + v2:g} = {c:.4g} %"), primary=True)
+        res.add(T("Quantités"), item(latex=rf"\text{{{T('soluté')}}} : {(v1 * c1 + v2 * c2) / 100:g}\ \text{{{u}}},\quad \text{{{T('total')}}} : {v1 + v2:g}\ \text{{{u}}}",
+                                     text=f"{T('soluté')}{colon()}{(v1 * c1 + v2 * c2) / 100:g} {u}, {T('total')}{colon()}{v1 + v2:g} {u}"))
+        return True
+    # time difference between two cities
+    m = (re.search(r"d[eé]calage\s+horaire\s+(?:entre\s+)?(.+?)\s+(?:et|avec)\s+(.+)$", low)
+         or re.search(r"(?:time\s+difference|time\s+zone\s+difference)\s+(?:between\s+)?(.+?)\s+(?:and|vs\.?)\s+(.+)$", low))
+    if m:
+        a_, b_ = m.group(1).strip(" ?"), m.group(2).strip(" ?")
+        a_ = re.sub(r"^(?:la\s+ville\s+de\s+)", "", a_)
+        za, zb = _CITY_TZ.get(a_), _CITY_TZ.get(b_)
+        if not za or not zb:
+            raise ParseError(T("Ville inconnue : %(v)s.", v=a_ if not za else b_))
+        import datetime as dt
+        from zoneinfo import ZoneInfo
+        now = dt.datetime.now(dt.timezone.utc)
+        oa, ob = now.astimezone(ZoneInfo(za)).utcoffset(), now.astimezone(ZoneInfo(zb)).utcoffset()
+        diff = (oa - ob).total_seconds() / 3600
+        res.volatile = True
+        name_a, name_b = m.group(1).strip().title(), m.group(2).strip(" ?").title()
+        res.interpretation(rf"\text{{{name_a}}} - \text{{{name_b}}}", f"{name_a} − {name_b}")
+        h = abs(diff)
+        hs = (f"{int(h)} h" if h == int(h) else _h_min(h))
+        verdict = (T("%(a)s a %(h)s d'avance sur %(b)s.", a=name_a, h=hs, b=name_b) if diff > 0 else
+                   T("%(a)s a %(h)s de retard sur %(b)s.", a=name_a, h=hs, b=name_b) if diff < 0 else T("Même heure à %(a)s et à %(b)s.", a=name_a, b=name_b))
+        res.add(T("Décalage horaire"), note(verdict), primary=True)
+        def fmt(o):
+            hh = o.total_seconds() / 3600
+            return "UTC" + ("+" if hh >= 0 else "−") + (f"{abs(hh):g}" if hh == int(hh) else _h_min(abs(hh)).replace(" ", ""))
+        res.add(T("Heure locale"), [item(latex=rf"\text{{{name_a}}} : {now.astimezone(ZoneInfo(za)):%H:%M}\ (\text{{{fmt(oa)}}})", text=f"{name_a}{colon()}{now.astimezone(ZoneInfo(za)):%H:%M} ({fmt(oa)})"),
+                                    item(latex=rf"\text{{{name_b}}} : {now.astimezone(ZoneInfo(zb)):%H:%M}\ (\text{{{fmt(ob)}}})", text=f"{name_b}{colon()}{now.astimezone(ZoneInfo(zb)):%H:%M} ({fmt(ob)})")])
+        res.add(T("Remarque"), note(T("Décalage à la date d'aujourd'hui : il peut changer d'une heure avec l'heure d'été, qui ne commence pas partout le même jour.")))
+        return True
+    return False

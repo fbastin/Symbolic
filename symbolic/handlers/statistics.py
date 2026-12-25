@@ -314,6 +314,9 @@ def handle_confidence_interval(q, res):
     mean = _num_after(r"moyenne|mean|x̄|x\s*barre|\bm\b", q)
     sd = _num_after(r"[eé]cart[- ]type|standard\s+deviation|\bsd\b|\bs\b|σ|sigma", q)
     known = re.search(r"σ|sigma|connu|known|population", q, re.I) is not None
+    mk = re.search(r"(\d+)\s+(?:sur|out\s+of|/)\s*(\d+)\b", q)
+    if n is None and mk and mean is None and int(mk.group(1)) <= int(mk.group(2)):
+        n, p_hat = sp.Integer(mk.group(2)), sp.Rational(int(mk.group(1)), int(mk.group(2)))
     if n is None or not n.is_Integer or n < 2:
         raise ParseError(T("Précisez la taille de l'échantillon, par ex. « n = 25 »."))
     alpha = 1 - level

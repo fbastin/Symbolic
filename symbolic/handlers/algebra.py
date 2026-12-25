@@ -11,10 +11,10 @@ from sympy import S, Symbol
 
 from .. import plotting
 from .. import steps as st
-from ..i18n import T
+from ..i18n import T, pick
 from ..parsing import ParseError, make_relation, parse_math, pick_var, split_relation, split_top
 from .common import (_cmd, colon, eq_item, _function_text, _implicit_window, item, _lead_cmd, note, paren_tex,
-                     parse_display, tex, time_limit, Timeout, txt)
+                     num_str, parse_display, tex, time_limit, Timeout, txt)
 from .generic import alternate_forms, _atan_sum_exact, equation_pods, number_pods
 from .everyday import handle_angle_conversion
 from .geometry import _points, _points_plot, _pt_texts
@@ -395,7 +395,7 @@ def handle_polynomial_tools(q, res):
                                             text=", ".join(txt(c) for c in poly.all_coeffs()), caption=T("du degré le plus haut au plus bas")))
         return True
     # coefficient of x^k in an expansion
-    m = (re.match(r"^(?:le\s+)?coefficient\s+(?:de|du\s+terme\s+en|en)\s+(.+?)\s+(?:dans|de)\s+(?:le\s+d[eé]veloppement\s+de\s+)?(.+)$", q, re.I)
+    m = (re.match(r"^(?:le\s+)?(?:coefficient\s+(?:de|du\s+terme\s+en|en)|terme\s+en)\s+(.+?)\s+(?:dans|de)\s+(?:le\s+d[eé]veloppement\s+de\s+)?(.+)$", q, re.I)
          or re.match(r"^(?:the\s+)?coefficient\s+of\s+(.+?)\s+in\s+(?:the\s+expansion\s+of\s+)?(.+)$", q, re.I))
     if m:
         mono, E = parse_math(m.group(1)), sp.expand(parse_math(m.group(2)))
@@ -888,3 +888,240 @@ def _trig_sides(e):
     """Write e with sin and cos only."""
     e = e.replace(sp.tan, lambda a: sp.sin(a) / sp.cos(a)).replace(sp.cot, lambda a: sp.cos(a) / sp.sin(a))
     return e.replace(sp.sec, lambda a: 1 / sp.cos(a)).replace(sp.csc, lambda a: 1 / sp.sin(a))
+
+
+# ================================================================== linear systems with a parameter, Vandermonde determinants, exponential
+# model through two points, roots of unity, measurement: uncertainty propagation, relative and percent error
+
+def _dec(v, digits=6):
+    """Short decimal text of a number (French comma handled by the front end)."""
+    v = sp.nsimplify(v) if isinstance(v, float) else sp.sympify(v)
+    s, exact = num_str(v, digits)
+    return s if exact else f"{float(v):.{digits}g}"
+
+
+def _param_system(res, eqs_txt, param_name):
+    rels = []
+    for e in eqs_txt:
+        r = split_relation(e)
+        if not r or r[1] not in ("=", "=="):
+            return False
+        rels.append(parse_math(r[0]) - parse_math(r[2]))
+    p = Symbol(param_name)
+    unknowns = [Symbol(v) for v in "xyzt" if any(Symbol(v) in f.free_symbols for f in rels) and v != param_name][:len(rels)]
+    if len(unknowns) != len(rels) or any(not f.is_polynomial(*unknowns) or sp.Poly(f, *unknowns).total_degree() > 1 for f in rels):
+        return False
+    if any(f.free_symbols - set(unknowns) - {p} for f in rels):
+        return False
+    A, B = sp.linear_eq_to_matrix(rels, unknowns)
+    det = sp.factor(A.det())
+    res.interpretation(r"\begin{cases} " + r" \\ ".join(tex(sp.Eq(sp.expand(sum(A[k, j] * unknowns[j] for j in range(len(unknowns)))), B[k], evaluate=False))
+                                                       for k in range(len(rels))) + r" \end{cases}",
+                       pick(" ; ", "; ").join(eqs_txt) + f" ({T('paramètre')} {param_name})")
+    items = [item(latex=rf"\det A = {tex(det)}", text=f"det A = {txt(det)}")]
+    special = [r for r in sp.solve(det, p) if r.is_real] if det.has(p) else []
+    if det == 0:
+        special = []
+    if det != 0:
+        sol = A.LUsolve(B).applyfunc(sp.factor)
+        cond = (pick(" et ", " and ").join(f"{param_name} ≠ {txt(r)}" for r in special)) if special else T("pour tout %(p)s", p=param_name)
+        cond_l = (r",\ ".join(rf"{param_name} \ne {tex(r)}" for r in special)) if special else rf"\forall {param_name}"
+        items.append(item(latex=rf"{cond_l} :\quad " + r",\ ".join(rf"{u} = {tex(sp.simplify(v))}" for u, v in zip(unknowns, sol)),
+                          text=f"{cond}{colon()}" + ", ".join(f"{u} = {txt(sp.simplify(v))}" for u, v in zip(unknowns, sol)),
+                          caption=T("solution unique (formules de Cramer)")))
+    for r in special:
+        sub = [f.subs(p, r) for f in rels]
+        sol = sp.linsolve(sub, unknowns)
+        if sol == sp.EmptySet:
+            items.append(item(latex=rf"{param_name} = {tex(r)} :\quad \text{{{T('aucune solution')}}}", text=f"{param_name} = {txt(r)}{colon()}{T('aucune solution')}",
+                              caption=T("système incompatible")))
+        else:
+            tup = list(sol)[0]
+            free = sorted(set().union(*[c.free_symbols for c in tup]) & set(unknowns), key=lambda s_: s_.name)
+            items.append(item(latex=rf"{param_name} = {tex(r)} :\quad " + r",\ ".join(rf"{u} = {tex(v)}" for u, v in zip(unknowns, tup)) +
+                              (rf",\ {', '.join(str(f_) for f_ in free)} \in \mathbb{{R}}" if free else ""),
+                              text=f"{param_name} = {txt(r)}{colon()}" + ", ".join(f"{u} = {txt(v)}" for u, v in zip(unknowns, tup)),
+                              caption=T("infinité de solutions") if free else None))
+    res.add(T("Discussion selon %(p)s", p=param_name), items, primary=True)
+    res.add(T("Matrice du système"), item(latex=rf"A = {tex(A)},\quad B = {tex(B)}", text=f"A = {txt(A.tolist())}, B = {txt(B.T.tolist())}"))
+    return True
+
+
+def _uncertainty(res, f, values, unit="", unit_tex=None):
+    """Propagate x = v ± u (independent): quadratic sum (GUM) and the worst-case linear bound."""
+    syms = sorted(values, key=lambda s_: s_.name)
+    val = f.subs({s_: values[s_][0] for s_ in syms})
+    parts = [(s_, sp.diff(f, s_), sp.diff(f, s_).subs({t_: values[t_][0] for t_ in syms})) for s_ in syms]
+    quad = sp.sqrt(sum((d_v * values[s_][1]) ** 2 for s_, _, d_v in parts))
+    lin = sum(abs(d_v) * values[s_][1] for s_, _, d_v in parts)
+    rel = quad / abs(val) if val != 0 else None
+    u_txt = f" {unit}" if unit else ""
+    unit_tex = unit_tex or unit
+    res.add(T("Résultat"), [item(latex=rf"{_dec(val)} \pm {_dec(quad, 2)}" + (rf"\ \mathrm{{{unit_tex}}}" if unit else ""), text=f"{_dec(val)} ± {_dec(quad, 2)}{u_txt}",
+                                 caption=T("incertitude relative : %(r)s %%", r=_dec(100 * rel, 3)) if rel is not None else None)], primary=True)
+    if len(syms) == 1:
+        s_, d_, d_v = parts[0]
+        how = [item(latex=rf"\Delta f = |f'({s_})|\,\Delta {s_} = |{tex(d_)}| \times {_dec(values[s_][1])} = {_dec(quad, 4)}", text=f"Δf = |f'({s_})| Δ{s_} = {_dec(quad, 4)}")]
+        if f.is_Pow or (f.is_Mul and len([a for a in f.args if a.has(s_)]) == 1):
+            k = sp.degree(f, s_) if f.is_polynomial(s_) else None
+            if k:
+                how.append(item(latex=rf"\frac{{\Delta f}}{{f}} = {k}\,\frac{{\Delta {s_}}}{{{s_}}} = {k} \times {_dec(sp.nsimplify(values[s_][1]) / sp.nsimplify(values[s_][0]), 4)} = {_dec(100 * rel, 3)}\,\%",
+                                text=f"Δf/f = {k} Δ{s_}/{s_} = {_dec(100 * rel, 3)} %", caption=T("pour une puissance, les incertitudes relatives sont multipliées par l'exposant")))
+    else:
+        how = [item(latex=r"u(f) = \sqrt{" + " + ".join(rf"\left(\frac{{\partial f}}{{\partial {s_}}}\,u({s_})\right)^2" for s_, _, _ in parts) + "}",
+                    text="u(f) = √(Σ (∂f/∂xi · u(xi))²)", caption=T("grandeurs indépendantes (somme quadratique)")),
+               item(latex=r",\ ".join(rf"\frac{{\partial f}}{{\partial {s_}}} = {tex(d_)} = {_dec(d_v)}" for s_, d_, d_v in parts), text=", ".join(f"∂f/∂{s_} = {txt(d_)} = {_dec(d_v)}" for s_, d_, d_v in parts)),
+               item(latex=rf"u(f) = {_dec(quad, 4)}", text=f"u(f) = {_dec(quad, 4)}")]
+        if f.is_Mul and all(sp.Poly(f, s_).degree() == 1 for s_ in syms if f.is_polynomial(s_)):
+            how.append(item(latex=r"\frac{u(f)}{|f|} = \sqrt{" + " + ".join(rf"\left(\frac{{u({s_})}}{{{s_}}}\right)^2" for s_ in syms) + rf"}} = {_dec(rel, 4)}",
+                            text=f"u(f)/|f| = √(Σ (u(xi)/xi)²) = {_dec(rel, 4)}", caption=T("produit : les incertitudes relatives s'ajoutent en quadrature")))
+    res.add(T("Propagation"), how)
+    if len(syms) > 1:
+        res.add(T("Majoration"), item(latex=rf"\Delta f \le \sum \left|\frac{{\partial f}}{{\partial x_i}}\right| \Delta x_i = {_dec(lin, 4)}", text=f"Δf ≤ Σ |∂f/∂xi| Δxi = {_dec(lin, 4)}",
+                                      caption=T("pire cas, plus prudent que la somme quadratique")))
+
+
+_SHAPES_U = [  # (regex, formula in s, French name, English name)
+    (r"aire\s+d'un\s+carr[eé]\s+de\s+c[oô]t[eé]|area\s+of\s+a\s+square\s+(?:of\s+|with\s+)?side", lambda s_: s_ ** 2, "aire du carré", "area of the square", 2),
+    (r"p[eé]rim[eè]tre\s+d'un\s+carr[eé]\s+de\s+c[oô]t[eé]|perimeter\s+of\s+a\s+square\s+(?:of\s+|with\s+)?side", lambda s_: 4 * s_, "périmètre du carré", "perimeter of the square", 1),
+    (r"volume\s+d'un\s+cube\s+d'ar[eê]te|volume\s+d'un\s+cube\s+de\s+c[oô]t[eé]|volume\s+of\s+a\s+cube\s+(?:of\s+|with\s+)?(?:side|edge)", lambda s_: s_ ** 3, "volume du cube", "volume of the cube", 3),
+    (r"aire\s+d'un\s+disque\s+de\s+rayon|area\s+of\s+a\s+(?:disk|disc|circle)\s+(?:of\s+|with\s+)?radius", lambda s_: sp.pi * s_ ** 2, "aire du disque", "area of the disc", 2),
+    (r"volume\s+d'une\s+sph[eè]re\s+de\s+rayon|volume\s+of\s+a\s+sphere\s+(?:of\s+|with\s+)?radius", lambda s_: sp.Rational(4, 3) * sp.pi * s_ ** 3, "volume de la sphère", "volume of the sphere", 3),
+]
+_PM = r"(-?\d+(?:\.\d+)?)\s*(?:±|\+/-|\+-)\s*(\d+(?:\.\d+)?)\s*([a-zA-Zµ°]{1,3}\b)?"
+
+
+def handle_algebra_measurement(q, res):
+    t = q.strip().rstrip(" ?.")
+    low = t.lower().replace("’", "'")
+    # linear system with a parameter
+    m = (re.match(r"^(?:r[eé]soudre|discuter)\s+(?:le\s+syst[eè]me\s+)?(.+?)\s+(?:selon|en\s+fonction\s+de|suivant)\s+(?:les\s+valeurs\s+(?:du\s+param[eè]tre\s+|de\s+)?)?([a-z])$", t, re.I)
+         or re.match(r"^(?:solve|discuss)\s+(?:the\s+system\s+)?(.+?)\s+(?:for\s+all|depending\s+on|in\s+terms\s+of|according\s+to)\s+(?:the\s+(?:values\s+of\s+(?:the\s+parameter\s+)?|parameter\s+))?([a-z])$", t, re.I))
+    if m:
+        eqs = [e.strip() for e in split_top(re.sub(r"\s+(?:et|and)\s+", ", ", m.group(1)), (",", ";")) if e.strip()]
+        if len(eqs) >= 2 and all("=" in e for e in eqs) and _param_system(res, eqs, m.group(2)):
+            return True
+    # Vandermonde determinant
+    if re.search(r"vandermonde", low):
+        rest = re.sub(r"^.*?vandermonde\s*(?:determinant\s+|matrix\s+)?(?:de\s+|of\s+|pour\s+|for\s+|:\s*)?", "", t, flags=re.I)
+        rows = re.findall(r"\(([^()]+)\)", rest)
+        if rows:
+            M = sp.Matrix([[parse_math(c) for c in split_top(r_, (",",))] for r_ in rows])
+            if M.shape[0] != M.shape[1]:
+                raise ParseError(T("La matrice doit être carrée."))
+            nodes = [M[i, 1] for i in range(M.shape[0])]
+        else:
+            nodes = [parse_math(c) for c in split_top(re.sub(r"\s+(?:et|and)\s+", ", ", rest), (",",)) if c.strip()]
+            if len(nodes) < 2:
+                raise ParseError(T("Donnez les nœuds, par ex. « déterminant de Vandermonde de a, b, c »."))
+            M = sp.Matrix([[x_ ** j for j in range(len(nodes))] for x_ in nodes])
+        n_ = len(nodes)
+        if n_ > 6:
+            raise ParseError(T("Au plus %(n)s lignes.", n=6))
+        pairs = [(i, j) for i in range(n_) for j in range(i + 1, n_)]
+        prod_l = "".join(rf"\left({tex(nodes[j])} - {paren_tex(nodes[i])}\right)" for i, j in pairs)
+        prod_t = "".join(f"({txt(nodes[j])} − {txt(nodes[i])})" for i, j in pairs)
+        det = M.det()
+        if sp.expand(det - sp.Mul(*[(nodes[j] - nodes[i]) for i in range(n_) for j in range(i + 1, n_)])) != 0:
+            raise ParseError(T("Ce n'est pas une matrice de Vandermonde (lignes 1, x, x², …)."))
+        res.interpretation(rf"\det {tex(M)}", f"det {txt(M.tolist())}")
+        res.add(T("Déterminant"), [item(latex=prod_l, text=prod_t), item(latex=rf"= {tex(sp.expand(det))}", text=f"= {txt(sp.expand(det))}")]
+                if any(not v.is_number for v in nodes) else item(latex=rf"{prod_l} = {tex(det)}", text=f"{prod_t} = {txt(det)}"), primary=True)
+        res.add(T("Formule"), [item(latex=r"V(x_1, \dots, x_n) = \prod_{1 \le i < j \le n} (x_j - x_i)", text="V = Π(i<j) (xj − xi)"),
+                               note(T("Non nul si et seulement si les nœuds sont distincts : c'est ce qui garantit l'existence et l'unicité du polynôme d'interpolation de Lagrange."))])
+        return True
+    # exponential model through two points
+    m = (re.match(r"^(?:le\s+)?(?:mod[eè]le|fonction|courbe)\s+exponentiel(?:le)?\s+(?:passant\s+par|par)\s+(.+)$", low)
+         or re.match(r"^(?:the\s+)?exponential\s+(?:model|function|curve)\s+(?:through|passing\s+through)\s+(?:the\s+points\s+)?(.+)$", low))
+    if m:
+        pts = re.findall(r"\(\s*(-?\d+(?:\.\d+)?)\s*[,;]\s*(-?\d+(?:\.\d+)?)\s*\)", m.group(1))
+        if len(pts) == 2:
+            (x1, y1), (x2, y2) = [(sp.nsimplify(a), sp.nsimplify(b)) for a, b in pts]
+            if y1 <= 0 or y2 <= 0 or x1 == x2:
+                raise ParseError(T("Il faut deux points d'abscisses distinctes et d'ordonnées strictement positives."))
+            b = (y2 / y1) ** (1 / (x2 - x1))
+            A = sp.simplify(y1 / b ** x1)
+            k = sp.simplify(sp.log(y2 / y1) / (x2 - x1))
+            res.interpretation(rf"y = A\,b^x,\ ({tex(x1)}, {tex(y1)}),\ ({tex(x2)}, {tex(y2)})", f"y = A b^x, ({x1}, {y1}), ({x2}, {y2})")
+            res.add(T("Modèle"), [item(latex=rf"y = {tex(A)} \times {tex(b)}^{{x}}" + ("" if b.is_Rational else rf" \approx {_dec(A)} \times {_dec(b)}^x"), text=f"y = {txt(A)} × ({txt(b)})^x ≈ {_dec(A)} × {_dec(b)}^x"),
+                                  item(latex=rf"y = {tex(A)}\,e^{{{tex(k)}\,x}} \approx {_dec(A)}\,e^{{{_dec(k)}\,x}}", text=f"y = {txt(A)} e^({txt(k)} x) ≈ {_dec(A)} e^({_dec(k)} x)")], primary=True)
+            res.add(T("Calcul"), [item(latex=rf"b^{{{tex(x2 - x1)}}} = \frac{{{tex(y2)}}}{{{tex(y1)}}} \;\Rightarrow\; b = {tex(b)}", text=f"b^{x2 - x1} = {y2}/{y1} ⇒ b = {txt(b)}"),
+                                  item(latex=rf"A = \frac{{{tex(y1)}}}{{b^{{{tex(x1)}}}}} = {tex(A)}", text=f"A = {txt(A)}")])
+            rate = b - 1
+            extra = [item(latex=rf"{T('taux de variation par unité')} : {_dec(100 * rate, 4)}\,\%", text=f"{T('taux de variation par unité')}{colon()}{_dec(100 * rate, 4)} %")]
+            if k > 0:
+                extra.append(item(latex=rf"T_2 = \frac{{\ln 2}}{{k}} = {tex(sp.simplify(sp.log(2) / k))} \approx {_dec(sp.log(2) / k)}", text=f"{T('temps de doublement')} = {_dec(sp.log(2) / k)}", caption=T("temps de doublement")))
+            elif k < 0:
+                extra.append(item(latex=rf"T_{{1/2}} = \frac{{\ln 2}}{{|k|}} \approx {_dec(sp.log(2) / -k)}", text=f"{T('demi-vie')} = {_dec(sp.log(2) / -k)}", caption=T("demi-vie")))
+            res.add(T("Croissance"), extra)
+            return True
+    # sum / product of the n-th roots of unity
+    m = (re.match(r"^(?:la\s+)?(somme|produit)\s+des\s+racines\s+(\d+|n)(?:-?i[eè]mes|-?es|e)\s+de\s+l'unit[eé]$", low)
+         or re.match(r"^(?:the\s+)?(sum|product)\s+of\s+(?:all\s+)?(?:the\s+)?(\d+|n)(?:-?th|st|nd|rd)?\s+roots\s+of\s+unity$", low))
+    if m:
+        kind = "sum" if m.group(1) in ("somme", "sum") else "prod"
+        nn = m.group(2)
+        last = "n - 1" if nn == "n" else str(int(nn) - 1)
+        res.interpretation(rf"\omega_k = e^{{2 i \pi k/{nn}}},\ k = 0, \dots, {last}", f"ωk = e^(2iπk/{nn}), k = 0…{last.replace('-', '−')}")
+        if kind == "sum":
+            if nn == "n":
+                res.add(T("Somme"), [item(latex=r"\sum_{k=0}^{n-1} \omega^k = 0 \quad (n \ge 2)", text="Σ ω^k = 0 (n ≥ 2)"), item(latex=r"= 1 \quad (n = 1)", text="= 1 (n = 1)")], primary=True)
+            else:
+                v = 0 if int(nn) >= 2 else 1
+                res.add(T("Somme"), item(latex=rf"\sum_{{k=0}}^{{{int(nn) - 1}}} e^{{2 i \pi k/{nn}}} = {v}", text=f"{v}"), primary=True)
+            res.add(T("Démonstration"), [item(latex=r"\omega = e^{2 i \pi / n} \ne 1:\quad \sum_{k=0}^{n-1} \omega^k = \frac{1 - \omega^n}{1 - \omega} = \frac{1 - 1}{1 - \omega} = 0",
+                                              text="Σ ω^k = (1 − ωⁿ)/(1 − ω) = 0", caption=T("somme géométrique de raison ω, avec ωⁿ = 1"))])
+        else:
+            if nn == "n":
+                res.add(T("Produit"), item(latex=r"\prod_{k=0}^{n-1} \omega^k = (-1)^{n+1}", text="(−1)^(n+1)"), primary=True)
+            else:
+                res.add(T("Produit"), item(latex=rf"\prod_{{k=0}}^{{{int(nn) - 1}}} e^{{2 i \pi k/{nn}}} = {(-1) ** (int(nn) + 1)}", text=str((-1) ** (int(nn) + 1))), primary=True)
+            res.add(T("Démonstration"), item(latex=r"z^n - 1 = \prod (z - \omega_k) \;\Rightarrow\; \prod \omega_k = (-1)^{n+1}", text="zⁿ − 1 = Π(z − ωk) ⇒ Π ωk = (−1)^(n+1)",
+                                             caption=T("terme constant du polynôme zⁿ − 1")))
+        res.add(T("Interprétation géométrique"), note(T("Les racines n-ièmes de l'unité sont les sommets d'un polygone régulier inscrit dans le cercle unité : leur centre de gravité est l'origine.")))
+        return True
+    # uncertainty of a shape measure: « aire d'un carré de côté 10 ± 0,1 cm »
+    for pat, fn, fr, en, _k in _SHAPES_U:
+        mm = re.search(r"(?:" + pat + r")\s*(?:de\s+|of\s+|=\s*)?" + _PM, t, re.I)
+        if mm and re.search(r"incertitude|erreur|pr[eé]cision|uncertainty|error|±|\+/-", low):
+            v, u, unit = sp.nsimplify(mm.group(1)), sp.nsimplify(mm.group(2)), mm.group(3) or ""
+            s_ = Symbol("c")
+            f = fn(s_)
+            res.interpretation(rf"\text{{{pick(fr, en)}}},\ c = {_dec(v)} \pm {_dec(u)}" + (rf"\ \mathrm{{{unit}}}" if unit else ""), f"{pick(fr, en)}, c = {_dec(v)} ± {_dec(u)} {unit}".strip())
+            power = sp.degree(f, s_)
+            _uncertainty(res, f, {s_: (v, u)}, unit + {1: "", 2: "²", 3: "³"}[power] if unit else "", f"{unit}^{power}" if unit and power > 1 else unit)
+            return True
+    # general propagation: « propagation de l'incertitude pour x y avec x = 2 ± 0,1 et y = 3 ± 0,2 »
+    m = (re.match(r"^(?:la\s+)?(?:propagation\s+(?:des\s+|de\s+l')?incertitudes?|incertitude)\s+(?:pour|sur|de)\s+(.+?)\s+(?:avec|où|pour)\s+(.+)$", t, re.I)
+         or re.match(r"^(?:the\s+)?(?:propagation\s+of\s+(?:uncertainty|uncertainties|errors?)|(?:uncertainty|error)\s+propagation|uncertainty)\s+(?:for|of|in)\s+(.+?)\s+(?:with|where|given)\s+(.+)$", t, re.I))
+    if m:
+        vals = {}
+        for name, v, u in re.findall(r"\b([a-zA-Z])\s*=\s*(-?\d+(?:\.\d+)?)\s*(?:±|\+/-|\+-)\s*(\d+(?:\.\d+)?)", m.group(2)):
+            vals[Symbol(name)] = (sp.nsimplify(v), sp.nsimplify(u))
+        f = parse_math(m.group(1))
+        if not vals or not f.free_symbols <= set(vals):
+            raise ParseError(T("Donnez chaque grandeur sous la forme x = valeur ± incertitude."))
+        res.interpretation(rf"f = {tex(f)},\ " + r",\ ".join(rf"{s_} = {_dec(v)} \pm {_dec(u)}" for s_, (v, u) in vals.items()),
+                           f"f = {txt(f)}, " + ", ".join(f"{s_} = {_dec(v)} ± {_dec(u)}" for s_, (v, u) in vals.items()))
+        _uncertainty(res, f, {s_: vals[s_] for s_ in f.free_symbols})
+        return True
+    # relative / percent error
+    m = (re.match(r"^(?:l')?(?:erreur|[eé]cart)\s+(relative?|relatif|en\s+pourcentage|absolue?)\s+(?:entre\s+)?(-?\d+(?:\.\d+)?)\s+(?:et|par\s+rapport\s+[aà])\s+(-?\d+(?:\.\d+)?)$", low)
+         or re.match(r"^(?:l')?(?:erreur|[eé]cart)\s+(relative?|relatif|en\s+pourcentage)\s+(?:pour\s+)?(?:une\s+)?(?:valeur\s+)?mesur[eé]e?\s+(-?\d+(?:\.\d+)?)\s*,?\s*(?:et\s+)?(?:valeur\s+)?(?:th[eé]orique|exacte|de\s+r[eé]f[eé]rence|vraie|attendue)\s+(-?\d+(?:\.\d+)?)$", low)
+         or re.match(r"^(?:the\s+)?(percent(?:age)?|relative|absolute)\s+error\s+(?:between\s+)?(-?\d+(?:\.\d+)?)\s+(?:and|vs\.?)\s+(-?\d+(?:\.\d+)?)$", low)
+         or re.match(r"^(?:the\s+)?(percent(?:age)?|relative|absolute)\s+error\s+(?:for\s+)?(?:a\s+)?(?:measured|experimental|observed)\s+(?:value\s+)?(?:of\s+)?(-?\d+(?:\.\d+)?)\s*,?\s*(?:and\s+)?(?:actual|true|accepted|theoretical|expected|exact)\s+(?:value\s+)?(?:of\s+)?(-?\d+(?:\.\d+)?)$", low))
+    if m:
+        meas, ref = sp.nsimplify(m.group(2)), sp.nsimplify(m.group(3))
+        if ref == 0:
+            raise ParseError(T("La valeur de référence ne doit pas être nulle."))
+        ab = abs(meas - ref)
+        rel = ab / abs(ref)
+        res.interpretation(rf"\text{{{T('valeur mesurée')}}} = {_dec(meas)},\ \text{{{T('valeur de référence')}}} = {_dec(ref)}", f"{T('valeur mesurée')} = {_dec(meas)}, {T('valeur de référence')} = {_dec(ref)}")
+        want_abs = m.group(1).startswith(("abs",))
+        res.add(T("Erreur relative"), [item(latex=rf"\frac{{|{_dec(meas)} - {_dec(ref)}|}}{{|{_dec(ref)}|}} = \frac{{{_dec(ab)}}}{{{_dec(abs(ref))}}} \approx {_dec(rel, 4)}", text=f"|{_dec(meas)} − {_dec(ref)}| / |{_dec(ref)}| ≈ {_dec(rel, 4)}"),
+                                       item(latex=rf"\approx {_dec(100 * rel, 4)}\,\%", text=f"≈ {_dec(100 * rel, 4)} %")], primary=not want_abs)
+        res.add(T("Erreur absolue"), item(latex=rf"|{_dec(meas)} - {_dec(ref)}| = {_dec(ab)}", text=f"{_dec(ab)}"), primary=want_abs)
+        if not re.search(r"mesur|measured|actual|true|accepted|th[eé]orique|exacte|r[eé]f[eé]rence|expected|experimental|observed|par\s+rapport", low):
+            res.add(T("Hypothèse"), note(T("La seconde valeur est prise comme référence.")))
+        return True
+    return False

@@ -1276,3 +1276,314 @@ def handle_physics_formulas(q, res):
                    + [note(T("Énergie élastique stockée : E = ½ k Δℓ² = %(e)s J.", e=_sci(F * x / 2)[1]))])
         return True
     return False
+
+
+# ================================================================== modern physics, fields, radiation, collisions, fluids
+
+_C_LIGHT = sp.Integer(299792458)
+_H_PLANCK = sp.Rational("6.62607015e-34")
+_MU0 = 4 * sp.pi * sp.Rational(1, 10**7)
+_PARTICLE_MASS = {"electron": sp.Rational("9.1093837015e-31"), "proton": sp.Rational("1.67262192369e-27"),
+                  "neutron": sp.Rational("1.67492749804e-27")}
+_INDUC = re.compile(r"(?:\bL\s*=\s*|inductance\s+(?:de\s+|of\s+)?|bobine\s+de\s+|inductor\s+(?:of\s+)?)(\d+(?:\.\d+)?)\s*(µH|μH|uH|mH|H)\b")
+_INDUC_UNIT = {"µh": sp.Rational(1, 10**6), "μh": sp.Rational(1, 10**6), "uh": sp.Rational(1, 10**6), "mh": sp.Rational(1, 1000), "h": 1}
+_EXPANSION = {"acier": ("12e-6", "acier"), "steel": ("12e-6", "steel"), "fer": ("12e-6", "fer"), "iron": ("12e-6", "iron"),
+              "aluminium": ("23e-6", "aluminium"), "aluminum": ("23e-6", "aluminum"), "cuivre": ("17e-6", "cuivre"), "copper": ("17e-6", "copper"),
+              "laiton": ("19e-6", "laiton"), "brass": ("19e-6", "brass"), "verre": ("9e-6", "verre"), "glass": ("9e-6", "glass"),
+              "béton": ("12e-6", "béton"), "beton": ("12e-6", "béton"), "concrete": ("12e-6", "concrete")}
+_LATENT = {"fusion": (sp.Integer(334000), "glace", "ice"), "vaporisation": (sp.Integer(2257000), "eau", "water")}
+# atomic masses (u, AME 2020) for binding energies: element name (accents stripped) -> (Z, symbol, French, English, usual A); (Z, A) -> mass
+_ELEMENTS_BE = {"deuterium": (1, "H", "deutérium", "deuterium", 2), "tritium": (1, "H", "tritium", "tritium", 3),
+                "helium": (2, "He", "hélium", "helium", 4), "lithium": (3, "Li", "lithium", "lithium", 7),
+                "carbone": (6, "C", "carbone", "carbon", 12), "carbon": (6, "C", "carbone", "carbon", 12),
+                "oxygene": (8, "O", "oxygène", "oxygen", 16), "oxygen": (8, "O", "oxygène", "oxygen", 16),
+                "fer": (26, "Fe", "fer", "iron", 56), "iron": (26, "Fe", "fer", "iron", 56),
+                "uranium": (92, "U", "uranium", "uranium", 238)}
+_MASSES_BE = {(1, 2): "2.01410177812", (1, 3): "3.01604928", (2, 3): "3.01602932265", (2, 4): "4.00260325413", (3, 6): "6.0151228874",
+              (3, 7): "7.0160034366", (6, 12): "12", (8, 16): "15.99491461957", (26, 56): "55.93493633", (92, 235): "235.0439301",
+              (92, 238): "238.0507884"}
+_M_H1, _M_N, _U_MEV = sp.Rational("1.00782503223"), sp.Rational("1.00866491595"), sp.Rational("931.49410242")
+
+
+def _beta(text):
+    """« 0.8 c », « v = 0,6c », « 0.99c », « 80 % de c » -> β (exact)."""
+    m = re.search(r"(\d+(?:\.\d+)?)\s*%\s*(?:de\s+|of\s+)?(?:la\s+vitesse\s+de\s+la\s+lumi[eè]re|the\s+speed\s+of\s+light|c)\b", text, re.I)
+    if m:
+        return sp.Rational(m.group(1)) / 100
+    m = re.search(r"(?<![\w.])(\d*\.\d+|\d+)\s*c\b", text)
+    if m:
+        return sp.Rational(m.group(1))
+    return None
+
+
+def handle_physics_modern(q, res):
+    low = strip_accents(q.lower().replace("’", "'"))
+    vals, raw = _pv(q)
+    # ---- special relativity
+    if re.search(r"dilatation\s+du\s+temps|time\s+dilation|facteur\s+de\s+lorentz|lorentz\s+factor|contraction\s+des\s+longueurs|length\s+contraction|\bgamma\b.*\bc\b", low):
+        b = _beta(q)
+        if b is None and "v" in vals:
+            b = vals["v"][0] / _C_LIGHT
+        if b is None:
+            raise ParseError(T("Donnez la vitesse, par ex. « 0,8 c » ou « 2e8 m/s »."))
+        if not 0 <= b < 1:
+            raise ParseError(T("La vitesse doit être inférieure à celle de la lumière."))
+        g = 1 / sp.sqrt(1 - b ** 2)
+        g = sp.nsimplify(g) if b.q <= 1000 else g
+        exact = g.is_Rational and g.q <= 100
+        dec = sp.N(g, 15)
+        rel = "=" if exact and (g * 10**6).is_Integer else r"\approx"
+        dec_s = num_str(g, 6)[0] if exact and (g * 10**6).is_Integer else f"{float(g):.6g}"
+        g_tex = (tex(g) + ("" if g.is_Integer else rf" {rel} {dec_s}")) if exact else rf"\approx {float(g):.6g}"
+        g_txt = (str(g) + ("" if g.is_Integer else f" {'=' if rel == '=' else '≈'} {dec_s}")) if exact else f"≈ {float(g):.6g}"
+        res.interpretation(rf"v = {tex(b)}\,c", f"v = {b} c")
+        gamma_item = item(latex=rf"\gamma = \frac{{1}}{{\sqrt{{1 - v^2/c^2}}}} = \frac{{1}}{{\sqrt{{1 - {tex(b)}^2}}}} " + ("= " if exact else "") + g_tex,
+                          text=("γ = " if exact else "γ ") + g_txt)
+        if re.search(r"contraction|length", low):
+            L0 = vals.get("l", [None])[0]
+            res.add(T("Facteur de Lorentz"), gamma_item)
+            if L0 is not None:
+                res.add(T("Longueur contractée"), _q(L0 / g, r"\mathrm{m}", "m", caption=T("L = L₀ / γ")), primary=True)
+            else:
+                res.add(T("Contraction des longueurs"), item(latex=rf"L = \frac{{L_0}}{{\gamma}} \approx {sp.N(1 / g, 6)}\,L_0", text=f"L ≈ {sp.N(1 / g, 6)} L₀"), primary=True)
+        elif re.search(r"dilatation|dilation", low):
+            t0 = vals.get("t", [None])[0]
+            res.add(T("Facteur de Lorentz"), gamma_item)
+            if t0 is not None:
+                res.add(T("Durée mesurée"), [_q(t0 * g, r"\mathrm{s}", "s", caption=T("Δt = γ Δt₀ pour une durée propre de %(t)s", t=raw["t"][0]))], primary=True)
+            else:
+                res.add(T("Dilatation du temps"), [item(latex=rf"\Delta t = \gamma\,\Delta t_0 \approx {sp.N(g, 6)}\,\Delta t_0", text=f"Δt ≈ {sp.N(g, 6)} Δt₀"),
+                                                   note(T("Une seconde de l'horloge en mouvement dure %(g)s s pour l'observateur immobile.", g=sp.N(g, 6)))], primary=True)
+        else:
+            res.add(T("Facteur de Lorentz"), gamma_item, primary=True)
+            res.add(T("Conséquences"), note(T("Durées dilatées d'un facteur γ (Δt = γ Δt₀), longueurs contractées (L = L₀/γ), énergie E = γ m c².")))
+        return True
+    # ---- de Broglie wavelength
+    if re.search(r"de\s+broglie", low):
+        part = next((p for p in _PARTICLE_MASS if re.search(p, low)), None)
+        mass = _PARTICLE_MASS[part] if part else (vals["m"][0] if "m" in vals else None)
+        if mass is None or "v" not in vals:
+            raise ParseError(T("Donnez la particule (ou la masse) et la vitesse, par ex. « longueur d'onde de de Broglie d'un électron à 1000 m/s »."))
+        v = vals["v"][0]
+        lam = _H_PLANCK / (mass * v)
+        _interp_parts(res, T("longueur d'onde de de Broglie"), [("m", {"electron": T("électron"), "proton": "proton", "neutron": "neutron"}.get(part, raw.get("m", [""])[0])),
+                                                                ("v", raw["v"][0])])
+        _phys_pods(res, T("Longueur d'onde"), r"\lambda = \frac{h}{m v}", "λ = h / (m v)", rf"\lambda = \frac{{{_sci(_H_PLANCK)[0]}}}{{{_sci(mass)[0]} \times {_sci(v)[0]}}}",
+                   sp.N(lam, 15), r"\mathrm{m}", "m", [_q(sp.N(lam * 10**9, 15), r"\mathrm{nm}", "nm")])
+        return True
+    # ---- magnetic field of a wire / a solenoid
+    if re.search(r"champ\s+magnetique|magnetic\s+field", low) and "I" in vals:
+        I = vals["I"][0]
+        mn = re.search(r"(\d+(?:\.\d+)?)\s*(?:spires|tours|turns)\s*(?:par|/|per)\s*(?:m\b|metre|meter|mètre)", q, re.I)
+        mN = re.search(r"(\d+)\s*(?:spires|tours|turns)\b", q, re.I)
+        if re.search(r"solenoide|solenoid|bobine|coil", low):
+            if mn:
+                n = sp.Rational(mn.group(1))
+                n_raw = mn.group(0)
+            elif mN and "l" in vals:
+                n = sp.Integer(mN.group(1)) / vals["l"][0]
+                n_raw = f"{mN.group(0)}, ℓ = {raw['l'][0]}"
+            else:
+                raise ParseError(T("Donnez le nombre de spires par mètre (ou le nombre de spires et la longueur)."))
+            B = _MU0 * n * I
+            _interp_parts(res, T("champ dans un solénoïde"), [("n", n_raw), ("I", raw["I"][0])])
+            _phys_pods(res, T("Champ magnétique"), r"B = \mu_0\, n\, I", "B = μ₀ n I", rf"B = 4\pi \times 10^{{-7}} \times {_sci(n)[0]} \times {_sci(I)[0]}",
+                       sp.N(B, 15), r"\mathrm{T}", "T", [_q(sp.N(B * 1000, 15), r"\mathrm{mT}", "mT"), note(T("Champ uniforme à l'intérieur d'un solénoïde long."))])
+            return True
+        if "l" in vals and re.search(r"\bfil\b|\bwire\b|conducteur|conductor|rectiligne|straight", low):
+            r = vals["l"][0]
+            B = _MU0 * I / (2 * sp.pi * r)
+            _interp_parts(res, T("champ d'un fil rectiligne"), [("I", raw["I"][0]), ("r", raw["l"][0])])
+            _phys_pods(res, T("Champ magnétique"), r"B = \frac{\mu_0\, I}{2 \pi r}", "B = μ₀ I / (2π r)",
+                       rf"B = \frac{{4\pi \times 10^{{-7}} \times {_sci(I)[0]}}}{{2\pi \times {_sci(r)[0]}}}", sp.nsimplify(B), r"\mathrm{T}", "T",
+                       [_q(sp.nsimplify(B) * 10**6, r"\mathrm{\mu T}", "µT"), note(T("Lignes de champ circulaires autour du fil (règle de la main droite)."))])
+            return True
+    # ---- energy stored in a capacitor / an inductor; LC resonance
+    mc, ml = _CAPA.search(q), _INDUC.search(q)
+    if re.search(r"resonance|resonant|\blc\b|thomson", low) and mc and ml:
+        C = sp.Rational(mc.group(1)) * _CAPA_UNIT[mc.group(2).lower()]
+        L = sp.Rational(ml.group(1)) * _INDUC_UNIT[ml.group(2).lower()]
+        f = 1 / (2 * sp.pi * sp.sqrt(L * C))
+        _interp_parts(res, T("circuit LC"), [("L", f"{ml.group(1)} {ml.group(2)}"), ("C", f"{mc.group(1)} {mc.group(2)}")])
+        _phys_pods(res, T("Fréquence de résonance"), r"f_0 = \frac{1}{2\pi\sqrt{L C}}", "f₀ = 1 / (2π √(L C))",
+                   rf"f_0 = \frac{{1}}{{2\pi\sqrt{{{_sci(L)[0]} \times {_sci(C)[0]}}}}}", sp.N(f, 15), r"\mathrm{Hz}", "Hz",
+                   [_q(sp.N(2 * sp.pi * f, 15), r"\mathrm{rad/s}", "rad/s", caption=T("pulsation ω₀ = 1/√(LC)")),
+                    _q(sp.N(1 / f, 15), r"\mathrm{s}", "s", caption=T("période T₀ = 2π √(LC)"))])
+        return True
+    if re.search(r"energie\s+(?:stockee|emmagasinee|electrique)?\s*(?:dans|d'un)\s+(?:un\s+)?condensateur|energy\s+(?:stored\s+)?in\s+(?:a|the)\s+.*capacitor|capacitor\s+energy", low) \
+            and (mc or re.search(r"(\d+(?:\.\d+)?)\s*(µF|μF|uF|nF|pF|mF)\b", q)) and "U" in vals:
+        mc = mc or re.search(r"(\d+(?:\.\d+)?)\s*(µF|μF|uF|nF|pF|mF)\b", q)
+        C = sp.Rational(mc.group(1)) * _CAPA_UNIT[mc.group(2).lower()]
+        U = vals["U"][0]
+        E = C * U ** 2 / 2
+        _interp_parts(res, T("énergie d'un condensateur"), [("C", f"{mc.group(1)} {mc.group(2)}"), ("U", raw["U"][0])])
+        _phys_pods(res, T("Énergie stockée"), r"E = \tfrac{1}{2}\, C\, U^2", "E = ½ C U²", rf"E = \tfrac{{1}}{{2}} \times {_sci(C)[0]} \times {_sci(U)[0]}^2",
+                   E, r"\mathrm{J}", "J", [_q(E * 1000, r"\mathrm{mJ}", "mJ"), _q(C * U, r"\mathrm{C}", "C", caption=T("charge Q = C U"))])
+        return True
+    # ---- black-body radiation
+    temps = _temperatures(q)
+    if re.search(r"\bwien\b|longueur\s+d'onde\s+(?:du\s+)?maximum|peak\s+wavelength", low) and temps:
+        Tk = temps[0][0]
+        b = sp.Rational("2.897771955e-3")
+        lam = b / Tk
+        _interp_parts(res, T("loi de Wien"), [("T", temps[0][1])])
+        _phys_pods(res, T("Longueur d'onde du maximum"), r"\lambda_{\max} = \frac{b}{T}", "λmax = b / T", rf"\lambda_{{\max}} = \frac{{2{{,}}898 \times 10^{{-3}}}}{{{_sci(Tk)[0]}}}"
+                   if pick("fr", "en") == "fr" else rf"\lambda_{{\max}} = \frac{{2.898 \times 10^{{-3}}}}{{{_sci(Tk)[0]}}}", sp.N(lam, 15), r"\mathrm{m}", "m",
+                   [_q(sp.N(lam * 10**9, 15), r"\mathrm{nm}", "nm"), note(T("b ≈ 2,898 × 10⁻³ m·K (constante de Wien)."))])
+        return True
+    if re.search(r"stefan|corps\s+noir|black[- ]?body|rayonnement\s+thermique|radiated\s+power", low) and temps:
+        Tk = temps[0][0]
+        sigma = sp.Rational("5.670374419e-8")
+        M = sigma * Tk ** 4
+        _interp_parts(res, T("loi de Stefan-Boltzmann"), [("T", temps[0][1])])
+        extra = []
+        if "S" in vals:
+            extra.append(_q(sp.N(M * vals["S"][0], 15), r"\mathrm{W}", "W", caption=T("puissance rayonnée par %(s)s", s=raw["S"][0])))
+        _phys_pods(res, T("Puissance rayonnée par unité de surface"), r"M = \sigma\, T^4", "M = σ T⁴", rf"M = 5{{,}}67 \times 10^{{-8}} \times {_sci(Tk)[0]}^4"
+                   if pick("fr", "en") == "fr" else rf"M = 5.67 \times 10^{{-8}} \times {_sci(Tk)[0]}^4", sp.N(M, 15), r"\mathrm{W/m^2}", "W/m²",
+                   extra + [note(T("σ ≈ 5,670 × 10⁻⁸ W·m⁻²·K⁻⁴ ; corps noir parfait (émissivité 1)."))])
+        return True
+    # ---- latent heat
+    if re.search(r"(?:fondre|faire\s+fondre|fusion\s+de|melt(?:ing)?)\b.*\b(?:glace|ice)\b|chaleur\s+latente\s+de\s+fusion|latent\s+heat\s+of\s+fusion", low) and "m" in vals:
+        kind = "fusion"
+    elif re.search(r"(?:vaporiser|faire\s+bouillir\s+compl[eè]tement|evaporer|vapori[sz]e|boil\s+off|vaporization\s+of)\b.*\b(?:eau|water)\b|chaleur\s+latente\s+de\s+vaporisation|latent\s+heat\s+of\s+vapori[sz]ation", low) and "m" in vals:
+        kind = "vaporisation"
+    else:
+        kind = None
+    if kind:
+        Lh, fr, en = _LATENT[kind]
+        m_ = vals["m"][0]
+        Qh = m_ * Lh
+        _interp_parts(res, T("chaleur latente de fusion") if kind == "fusion" else T("chaleur latente de vaporisation"), [("m", raw["m"][0])])
+        _phys_pods(res, T("Chaleur nécessaire"), r"Q = m\, L", "Q = m L", rf"Q = {_sci(m_)[0]} \times {_sci(Lh)[0]}", Qh, r"\mathrm{J}", "J",
+                   [_q(Qh / 1000, r"\mathrm{kJ}", "kJ"), note(T("L_f ≈ 334 kJ/kg pour la glace à 0 °C ; la température ne change pas pendant la fusion.") if kind == "fusion"
+                                                          else T("L_v ≈ 2257 kJ/kg pour l'eau à 100 °C ; la température ne change pas pendant l'ébullition."))])
+        return True
+    # ---- thermal expansion
+    if re.search(r"dilatation\s+(?:thermique\s+)?(?:lineaire\s+)?d'une\s+(?:barre|tige|poutre|rail)|thermal\s+expansion|expansion\s+of\s+an?\s+(?:steel|iron|aluminium|aluminum|copper|brass|glass)", low) \
+            or (re.search(r"dilatation|expands?|expansion", low) and re.search(r"chauff|heated|°c|kelvin", low) and any(k in low for k in _EXPANSION)):
+        mat = next((k for k in _EXPANSION if re.search(r"\b" + strip_accents(k) + r"\b", low)), None)
+        if not mat or "l" not in vals:
+            raise ParseError(T("Donnez le matériau, la longueur et l'échauffement, par ex. « dilatation d'une barre d'acier de 1 m chauffée de 50 °C »."))
+        alpha = sp.Rational(_EXPANSION[mat][0])
+        md = re.search(r"(?:de|by|of)\s+(\d+(?:\.\d+)?)\s*(?:°\s*c|k|degr)", q, re.I)
+        dT = sp.Rational(md.group(1)) if md else (abs(temps[1][0] - temps[0][0]) if len(temps) >= 2 else None)
+        if dT is None:
+            raise ParseError(T("Précisez l'échauffement, par ex. « chauffée de 50 °C »."))
+        L0 = vals["l"][0]
+        dL = alpha * L0 * dT
+        _interp_parts(res, T("dilatation thermique"), [("L₀", raw["l"][0]), ("ΔT", f"{dT} K"), ("α", f"{_EXPANSION[mat][0].replace('e-6', '')}×10⁻⁶ /K ({_EXPANSION[mat][1]})")])
+        _phys_pods(res, T("Allongement"), r"\Delta L = \alpha\, L_0\, \Delta T", "ΔL = α L₀ ΔT", rf"\Delta L = {_sci(alpha)[0]} \times {_sci(L0)[0]} \times {_sci(dT)[0]}",
+                   dL, r"\mathrm{m}", "m", [_q(dL * 1000, r"\mathrm{mm}", "mm"), _q(L0 + dL, r"\mathrm{m}", "m", caption=T("longueur finale"))])
+        return True
+    # ---- collisions (1D)
+    if re.search(r"collision|choc\b|collide", low) and len(vals.get("m", [])) == 2:
+        m1, m2 = vals["m"]
+        vs = list(vals.get("v", []))
+        if re.search(r"au\s+repos|immobile|at\s+rest|stationary", low) and len(vs) == 1:
+            vs.append(sp.Integer(0))
+        if len(vs) != 2:
+            raise ParseError(T("Donnez les deux masses et les deux vitesses (« au repos » pour une vitesse nulle)."))
+        v1, v2 = vs
+        p = m1 * v1 + m2 * v2
+        ke = (m1 * v1 ** 2 + m2 * v2 ** 2) / 2
+        _interp_parts(res, T("collision"), [("m₁", raw["m"][0]), ("v₁", raw["v"][0]), ("m₂", raw["m"][1]), ("v₂", raw["v"][1] if len(raw["v"]) > 1 else "0 m/s")])
+        if re.search(r"inelasti|mou|parfaitement\s+inelast|stick|colle", low) and not re.search(r"\belasti(?:que|c)\b(?!.*in)", low.replace("inelast", "")):
+            v = p / (m1 + m2)
+            ke2 = (m1 + m2) * v ** 2 / 2
+            res.add(T("Vitesse commune"), [_q(v, r"\mathrm{m/s}", "m/s")], primary=True)
+            res.add(T("Conservation de la quantité de mouvement"), item(latex=rf"m_1 v_1 + m_2 v_2 = (m_1 + m_2)\,v \Rightarrow v = \frac{{{_sci(p)[0]}}}{{{_sci(m1 + m2)[0]}}}",
+                                                                         text=f"m1 v1 + m2 v2 = (m1 + m2) v ⇒ v = {_sci(p)[1]}/{_sci(m1 + m2)[1]}"))
+            res.add(T("Énergie cinétique"), [_q(ke, r"\mathrm{J}", "J", caption=T("avant")), _q(ke2, r"\mathrm{J}", "J", caption=T("après")),
+                                             _q(ke - ke2, r"\mathrm{J}", "J", caption=T("dissipée (chaleur, déformation)"))])
+        else:
+            u1 = ((m1 - m2) * v1 + 2 * m2 * v2) / (m1 + m2)
+            u2 = ((m2 - m1) * v2 + 2 * m1 * v1) / (m1 + m2)
+            res.add(T("Vitesses après le choc"), [_q(u1, r"\mathrm{m/s}", "m/s", caption="v₁'"), _q(u2, r"\mathrm{m/s}", "m/s", caption="v₂'")], primary=True)
+            res.add(T("Formules du choc élastique"), [item(latex=r"v_1' = \frac{(m_1 - m_2) v_1 + 2 m_2 v_2}{m_1 + m_2},\quad v_2' = \frac{(m_2 - m_1) v_2 + 2 m_1 v_1}{m_1 + m_2}",
+                                                           text="v1' = ((m1 − m2) v1 + 2 m2 v2)/(m1 + m2), v2' = ((m2 − m1) v2 + 2 m1 v1)/(m1 + m2)"),
+                                                      note(T("Quantité de mouvement et énergie cinétique conservées : %(p)s kg·m/s et %(e)s J.", p=_sci(p)[1], e=_sci(ke)[1]))])
+        return True
+    # ---- Kepler's third law
+    if re.search(r"kepler", low):
+        ma = re.search(r"(\d+(?:\.\d+)?)\s*(?:ua|au|unit[eé]s?\s+astronomiques|astronomical\s+units?)\b", q, re.I)
+        if ma:
+            a = sp.Rational(ma.group(1))
+            Ty = a ** sp.Rational(3, 2)
+            _interp_parts(res, T("troisième loi de Kepler"), [("a", ma.group(0))], T("autour du Soleil"))
+            res.add(T("Formule"), item(latex=r"\frac{T^2}{a^3} = \text{" + pick("cte", "const") + r"} \;\Rightarrow\; T_{\text{" + pick("ans", "years") + r"}} = a_{\text{" + pick("UA", "AU") + r"}}^{3/2}",
+                                       text=pick("T² / a³ = cte ⇒ T (ans) = a (UA)^(3/2)", "T² / a³ = const ⇒ T (years) = a (AU)^(3/2)")))
+            res.add(T("Période de révolution"), [_q(sp.N(Ty, 15), r"\text{" + T("ans") + "}", T("ans")),
+                                                 _q(sp.N(Ty * sp.Rational("365.25"), 15), r"\text{" + T("jours") + "}", T("jours"))], primary=True)
+            res.add(T("Remarque"), note(T("Avec la Terre pour référence : a = 1 UA, T = 1 an.")))
+            return True
+    # ---- impulse, power to lift, flow rate, continuity (Bernoulli)
+    if re.search(r"\bimpulsion\b|\bimpulse\b", low) and "F" in vals and "t" in vals:
+        F, dt = vals["F"][0], vals["t"][0]
+        _interp_parts(res, T("impulsion"), [("F", raw["F"][0]), ("Δt", raw["t"][0])])
+        _phys_pods(res, T("Impulsion"), r"J = F\,\Delta t", "J = F Δt", rf"J = {_sci(F)[0]} \times {_sci(dt)[0]}", F * dt, r"\mathrm{N\cdot s}", "N·s",
+                   [note(T("L'impulsion est égale à la variation de quantité de mouvement Δp."))])
+        return True
+    if re.search(r"puissance\s+(?:necessaire\s+)?pour\s+(?:soulever|monter|elever)|power\s+(?:needed\s+|required\s+)?to\s+(?:lift|raise)", low) and "m" in vals and len(vals.get("l", [])) >= 1 and "t" in vals:
+        m_, h, t_ = vals["m"][0], vals["l"][0], vals["t"][0]
+        g981 = sp.Rational("9.81")
+        P = m_ * g981 * h / t_
+        _interp_parts(res, T("puissance pour soulever"), [("m", raw["m"][0]), ("h", raw["l"][0]), ("t", raw["t"][0])])
+        _phys_pods(res, T("Puissance"), r"P = \frac{m g h}{t}", "P = m g h / t", rf"P = \frac{{{_sci(m_)[0]} \times 9{{,}}81 \times {_sci(h)[0]}}}{{{_sci(t_)[0]}}}"
+                   if pick("fr", "en") == "fr" else rf"P = \frac{{{_sci(m_)[0]} \times 9.81 \times {_sci(h)[0]}}}{{{_sci(t_)[0]}}}", P, r"\mathrm{W}", "W",
+                   [_q(m_ * g981 * h, r"\mathrm{J}", "J", caption=T("travail m g h")), note(T("Puissance utile, sans pertes (g = 9,81 m/s²)."))])
+        return True
+    if re.search(r"\bdebit\b|flow\s+rate", low) and "v" in vals and ("l" in vals or "S" in vals):
+        v = vals["v"][0]
+        if "S" in vals:
+            S_ = vals["S"][0]
+        else:
+            d = vals["l"][0]
+            S_ = sp.pi * d ** 2 / 4 if re.search(r"diametre|diameter", low) else sp.pi * d ** 2
+        Qv = S_ * v
+        _interp_parts(res, T("débit"), [("v", raw["v"][0])] + ([("S", raw["S"][0])] if "S" in vals else [("d" if re.search(r"diametre|diameter", low) else "r", raw["l"][0])]))
+        _phys_pods(res, T("Débit volumique"), r"Q = S\,v", "Q = S v", rf"Q = {tex(sp.nsimplify(S_))} \times {_sci(v)[0]}", sp.N(Qv, 15), r"\mathrm{m^3/s}", "m³/s",
+                   [_q(sp.N(Qv * 1000, 15), r"\mathrm{L/s}", "L/s"), _q(sp.N(Qv * 60000, 15), r"\mathrm{L/min}", "L/min")])
+        return True
+    if re.search(r"bernoulli|continuite|continuity", low) and re.search(r"A\s*_?1\s*=", q) and re.search(r"A\s*_?2\s*=", q):
+        def area(name):
+            mm = re.search(name + r"\s*=\s*(\d+(?:\.\d+)?)\s*(m²|m\^2|cm²|cm\^2)?", q)
+            return sp.Rational(mm.group(1)) * (sp.Rational(1, 10**4) if mm.group(2) and mm.group(2).startswith("cm") else 1)
+        mv = re.search(r"v\s*_?1\s*=\s*(\d+(?:\.\d+)?)", q)
+        if not mv:
+            raise ParseError(T("Donnez v₁, A₁ et A₂, par ex. « v1 = 2 m/s, A1 = 0,01 m², A2 = 0,005 m² »."))
+        v1, A1, A2 = sp.Rational(mv.group(1)), area(r"A\s*_?1"), area(r"A\s*_?2")
+        v2 = v1 * A1 / A2
+        dP = sp.Rational(1000) * (v2 ** 2 - v1 ** 2) / 2
+        res.interpretation(rf"v_1 = {_sci(v1)[0]}\ \mathrm{{m/s}},\ A_1 = {_sci(A1)[0]}\ \mathrm{{m^2}},\ A_2 = {_sci(A2)[0]}\ \mathrm{{m^2}}",
+                           f"v1 = {_sci(v1)[1]} m/s, A1 = {_sci(A1)[1]} m², A2 = {_sci(A2)[1]} m²")
+        res.add(T("Vitesse dans la section 2"), [item(latex=rf"A_1 v_1 = A_2 v_2 \Rightarrow v_2 = \frac{{{_sci(A1)[0]} \times {_sci(v1)[0]}}}{{{_sci(A2)[0]}}} = {_sci(v2)[0]}\ \mathrm{{m/s}}",
+                                                      text=f"v2 = A1 v1 / A2 = {_sci(v2)[1]} m/s", caption=T("conservation du débit"))], primary=True)
+        res.add(T("Différence de pression (Bernoulli)"), [item(latex=rf"p_1 - p_2 = \tfrac12 \rho (v_2^2 - v_1^2) = {_sci(dP)[0]}\ \mathrm{{Pa}}",
+                                                               text=f"p1 − p2 = ½ ρ (v2² − v1²) = {_sci(dP)[1]} Pa", caption=T("eau, ρ = 1000 kg/m³, conduite horizontale"))])
+        return True
+    # ---- nuclear binding energy
+    if re.search(r"energie\s+de\s+liaison|binding\s+energy", low):
+        mm = re.search(r"\b(" + "|".join(_ELEMENTS_BE) + r")\b(?:\s*[- ]?\s*(\d+))?", low)
+        mm2 = None if mm else re.search(r"\b(\d+)\s*[- ]?\s*(" + "|".join(_ELEMENTS_BE) + r")\b", low)
+        if not mm and not mm2:
+            raise ParseError(T("Noyaux connus : deutérium, tritium, hélium 3 et 4, lithium 6 et 7, carbone 12, oxygène 16, fer 56, uranium 235 et 238."))
+        name, A = (mm.group(1), mm.group(2)) if mm else (mm2.group(2), mm2.group(1))
+        Z, sym, fr, en, A0 = _ELEMENTS_BE[name]
+        A = int(A) if A else A0
+        if (Z, A) not in _MASSES_BE:
+            raise ParseError(T("Noyaux connus : deutérium, tritium, hélium 3 et 4, lithium 6 et 7, carbone 12, oxygène 16, fer 56, uranium 235 et 238."))
+        M = sp.Rational(_MASSES_BE[(Z, A)])
+        N = A - Z
+        dm = Z * _M_H1 + N * _M_N - M
+        E = dm * _U_MEV
+        res.interpretation(rf"{{}}^{{{A}}}\mathrm{{{sym}}}\ (\text{{{pick(fr, en)}}}),\ Z = {Z},\ N = {N}", f"{pick(fr + ' ' + str(A), en + '-' + str(A))}, Z = {Z}, N = {N}")
+        res.add(T("Énergie de liaison"), [_q(sp.N(E, 15), r"\mathrm{MeV}", "MeV"), _q(sp.N(E / A, 15), r"\mathrm{MeV}", "MeV", caption=T("par nucléon"))], primary=True)
+        res.add(T("Défaut de masse"), [item(latex=rf"\Delta m = Z\, m(^1\mathrm{{H}}) + N\, m_n - m(^{{{A}}}X) = {Z} \times {sp.N(_M_H1, 12)} + {N} \times {sp.N(_M_N, 12)} - {sp.N(M, 12)}",
+                                            text=f"Δm = Z m(¹H) + N mn − m = {sp.N(dm, 9)} u"),
+                                       item(latex=rf"\Delta m \approx {sp.N(dm, 9)}\ \mathrm{{u}},\quad E = \Delta m\, c^2,\ 1\ \mathrm{{u}} \cdot c^2 \approx 931{{,}}494\ \mathrm{{MeV}}"
+                                            if pick("fr", "en") == "fr" else rf"\Delta m \approx {sp.N(dm, 9)}\ \mathrm{{u}},\quad E = \Delta m\, c^2,\ 1\ \mathrm{{u}} \cdot c^2 \approx 931.494\ \mathrm{{MeV}}",
+                                            text="E = Δm c², 1 u·c² ≈ 931.494 MeV")])
+        res.add(T("Remarque"), note(T("Masses atomiques (AME 2020) : les masses des électrons se compensent avec celle de l'hydrogène ¹H.")))
+        return True
+    return False

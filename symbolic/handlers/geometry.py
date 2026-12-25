@@ -1116,3 +1116,309 @@ def handle_geometry_radii(q, res):
                                    text=f"D = √(L² + ℓ² + h²) = √({a ** 2} + {b ** 2} + {c ** 2})"))
         return True
     return False
+
+
+# ================================================================== solids (cone by its slant height, frustum, cap, torus), circle chords
+# and segments; space geometry: skew lines, angle between planes, projection on a line, reflections, triangle centres, tangent lines
+
+def _approx(v):
+    v = sp.nsimplify(v)
+    if v.is_Rational:
+        return item(latex=tex(v), text=txt(v))
+    return item(latex=rf"{tex(v)} \approx {sp.N(v, 8)}", text=f"{txt(v)} ≈ {sp.N(v, 8)}")
+
+
+def _dims(text, names):
+    """« rayon 3 et génératrice 5 » -> {'rayon': 3, …} for the given name patterns (dict key -> regex)."""
+    out = {}
+    for key, pat in names.items():
+        m = re.search(r"(?:" + pat + r")\s*(?:de\s+|of\s+|=\s*|:\s*)?(\d+(?:\.\d+)?)", text, re.I)
+        if m:
+            out[key] = sp.nsimplify(m.group(1))
+    return out
+
+
+def _param_line(text):
+    """« (1 + t, 2, 3t) » -> (point, direction, parameter) as Matrices, or None."""
+    v = _vector(text)
+    if v is None:
+        return None
+    syms = set().union(*[c.free_symbols for c in v]) - {Symbol("x"), Symbol("y"), Symbol("z")}
+    if len(syms) != 1:
+        return None
+    s = syms.pop()
+    d = v.diff(s)
+    if any(sp.diff(c, s, 2) != 0 for c in v) or all(c == 0 for c in d):
+        return None
+    return v.subs(s, 0), d, s
+
+
+def _eq(text):
+    """« x^2 + y^2 = 25 » -> Eq (unevaluated), or None."""
+    r = split_relation(text.strip())
+    if not r or r[1] not in ("=", "=="):
+        return None
+    try:
+        return Eq(parse_math(r[0]), parse_math(r[2]), evaluate=False)
+    except Exception:
+        return None
+
+
+def _tuple_points(text):
+    out = []
+    for m in re.finditer(r"\(([^()]+)\)", text):
+        v = _vector("(" + m.group(1) + ")")
+        if v is not None:
+            out.append(v)
+    return out
+
+
+def _vt(v):
+    return "(" + ", ".join(txt(c) for c in v) + ")"
+
+
+def _vl(v):
+    return r"\left(" + ", ".join(tex(c) for c in v) + r"\right)"
+
+
+def handle_solids_space(q, res):
+    t = q.strip().rstrip(" ?.")
+    low = t.lower().replace("’", "'")
+    # cone given by its slant height
+    if re.search(r"c[oô]ne|cone", low) and re.search(r"g[eé]n[eé]ratrice|apoth[eè]me|slant", low):
+        d = _dims(t, {"r": r"rayon|radius|r", "g": r"g[eé]n[eé]ratrice|apoth[eè]me|slant\s+height|slant|g|l"})
+        if "r" not in d or "g" not in d:
+            raise ParseError(T("Donnez le rayon et la génératrice, par ex. « aire latérale d'un cône de rayon 3 et de génératrice 5 »."))
+        r, g = d["r"], d["g"]
+        if g <= r:
+            raise ParseError(T("La génératrice doit être plus longue que le rayon."))
+        h = sp.sqrt(g ** 2 - r ** 2)
+        res.interpretation(rf"\text{{{T('cône')}}} : r = {tex(r)},\ g = {tex(g)}", f"{T('cône')}{colon()}r = {r}, g = {g}")
+        lat, tot, vol = sp.pi * r * g, sp.pi * r * (r + g), sp.pi * r ** 2 * h / 3
+        want_v = re.search(r"volume", low) is not None
+        res.add(T("Aire latérale"), [item(latex=rf"A_\ell = \pi r g = \pi \times {tex(r)} \times {tex(g)} = {tex(lat)} \approx {sp.N(lat, 8)}", text=f"Aℓ = π r g = {txt(lat)} ≈ {sp.N(lat, 8)}")],
+                primary=not want_v)
+        res.add(T("Aire totale"), item(latex=rf"A = \pi r (r + g) = {tex(tot)} \approx {sp.N(tot, 8)}", text=f"A = π r (r + g) = {txt(tot)} ≈ {sp.N(tot, 8)}"))
+        res.add(T("Hauteur et volume"), [item(latex=rf"h = \sqrt{{g^2 - r^2}} = {tex(h)}", text=f"h = √(g² − r²) = {txt(h)}"),
+                                         item(latex=rf"V = \tfrac13 \pi r^2 h = {tex(vol)} \approx {sp.N(vol, 8)}", text=f"V = ⅓ π r² h = {txt(vol)} ≈ {sp.N(vol, 8)}")], primary=want_v)
+        return True
+    # frustum
+    if re.search(r"tronc\s+de\s+c[oô]ne|frustum|truncated\s+cone", low):
+        nums = [sp.nsimplify(x) for x in re.findall(r"(\d+(?:\.\d+)?)", t)]
+        d = _dims(t, {"h": r"hauteur|height|h"})
+        if len(nums) < 3 or "h" not in d:
+            raise ParseError(T("Donnez les deux rayons et la hauteur, par ex. « volume d'un tronc de cône de rayons 2 et 4 et de hauteur 3 »."))
+        rs = [x for x in nums if x != d["h"]][:2] if nums.count(d["h"]) == 1 else nums[:2]
+        r1, r2, h = min(rs), max(rs), d["h"]
+        vol = sp.pi * h * (r1 ** 2 + r1 * r2 + r2 ** 2) / 3
+        g = sp.sqrt(h ** 2 + (r2 - r1) ** 2)
+        res.interpretation(rf"\text{{{T('tronc de cône')}}} : r = {tex(r1)},\ R = {tex(r2)},\ h = {tex(h)}", f"{T('tronc de cône')}{colon()}r = {r1}, R = {r2}, h = {h}")
+        res.add(T("Volume"), item(latex=rf"V = \frac{{\pi h}}{{3}}(R^2 + R r + r^2) = \frac{{\pi \times {tex(h)}}}{{3}}({tex(r2 ** 2)} + {tex(r1 * r2)} + {tex(r1 ** 2)}) = {tex(vol)} \approx {sp.N(vol, 8)}",
+                                  text=f"V = π h (R² + R r + r²)/3 = {txt(vol)} ≈ {sp.N(vol, 8)}"), primary=True)
+        res.add(T("Aire latérale"), item(latex=rf"A_\ell = \pi (R + r) g,\ g = \sqrt{{h^2 + (R - r)^2}} = {tex(g)} \;\Rightarrow\; A_\ell = {tex(sp.simplify(sp.pi * (r1 + r2) * g))} \approx {sp.N(sp.pi * (r1 + r2) * g, 8)}",
+                                         text=f"Aℓ = π (R + r) g = {txt(sp.simplify(sp.pi * (r1 + r2) * g))} ≈ {sp.N(sp.pi * (r1 + r2) * g, 8)}"))
+        return True
+    # spherical cap
+    if re.search(r"calotte\s+sph[eé]rique|spherical\s+cap", low):
+        d = _dims(t, {"R": r"rayon\s+de\s+la\s+sph[eè]re|rayon|sphere\s+radius|radius|R", "h": r"hauteur|height|h"})
+        if "R" not in d or "h" not in d:
+            raise ParseError(T("Donnez le rayon de la sphère et la hauteur, par ex. « volume d'une calotte sphérique de rayon 5 et de hauteur 2 »."))
+        R, h = d["R"], d["h"]
+        if h > 2 * R:
+            raise ParseError(T("La hauteur ne peut pas dépasser le diamètre."))
+        vol = sp.pi * h ** 2 * (3 * R - h) / 3
+        area = 2 * sp.pi * R * h
+        res.interpretation(rf"\text{{{T('calotte sphérique')}}} : R = {tex(R)},\ h = {tex(h)}", f"{T('calotte sphérique')}{colon()}R = {R}, h = {h}")
+        res.add(T("Volume"), item(latex=rf"V = \frac{{\pi h^2 (3R - h)}}{{3}} = {tex(vol)} \approx {sp.N(vol, 8)}", text=f"V = π h² (3R − h)/3 = {txt(vol)} ≈ {sp.N(vol, 8)}"), primary=True)
+        res.add(T("Aire de la calotte"), item(latex=rf"A = 2\pi R h = {tex(area)} \approx {sp.N(area, 8)}", text=f"A = 2π R h = {txt(area)} ≈ {sp.N(area, 8)}"))
+        return True
+    # torus
+    if re.search(r"\btore\b|\btorus\b", low):
+        mR, mr = re.search(r"\bR\s*=\s*(\d+(?:\.\d+)?)", t), re.search(r"\br\s*=\s*(\d+(?:\.\d+)?)", t)
+        nums = [sp.nsimplify(x) for x in re.findall(r"(\d+(?:\.\d+)?)", t)]
+        if mR and mr:
+            R, r = sp.nsimplify(mR.group(1)), sp.nsimplify(mr.group(1))
+        elif len(nums) >= 2:
+            R, r = max(nums[:2]), min(nums[:2])
+        else:
+            raise ParseError(T("Donnez les deux rayons, par ex. « volume d'un tore de rayons 3 et 1 »."))
+        vol, area = 2 * sp.pi ** 2 * R * r ** 2, 4 * sp.pi ** 2 * R * r
+        res.interpretation(rf"\text{{{T('tore')}}} : R = {tex(R)},\ r = {tex(r)}", f"{T('tore')}{colon()}R = {R}, r = {r}")
+        res.add(T("Volume"), item(latex=rf"V = 2\pi^2 R r^2 = {tex(vol)} \approx {sp.N(vol, 8)}", text=f"V = 2π² R r² = {txt(vol)} ≈ {sp.N(vol, 8)}"), primary=not re.search(r"aire|surface|area", low))
+        res.add(T("Aire"), item(latex=rf"A = 4\pi^2 R r = {tex(area)} \approx {sp.N(area, 8)}", text=f"A = 4π² R r = {txt(area)} ≈ {sp.N(area, 8)}"), primary=bool(re.search(r"aire|surface|area", low)))
+        res.add(T("Théorème de Guldin"), note(T("R : distance du centre du tube à l'axe ; r : rayon du tube. Volume = aire du disque × longueur du cercle décrit par son centre.")))
+        return True
+    # chord length
+    if re.search(r"\bcorde\b|\bchord\b", low):
+        d = _dims(t, {"r": r"rayon|radius|r", "d": r"distance|[aà]\s+distance|d"})
+        ang = re.search(r"(?:angle|interceptant\s+un\s+arc\s+de|subtending)\s*(?:au\s+centre\s+)?(?:de\s+|of\s+)?(\d+(?:\.\d+)?)\s*(?:°|degr)", low)
+        if "r" in d and ang:
+            th = sp.nsimplify(ang.group(1)) * sp.pi / 180
+            c = sp.simplify(2 * d["r"] * sp.sin(th / 2))
+            res.interpretation(rf"r = {tex(d['r'])},\ \theta = {ang.group(1)}^\circ", f"r = {d['r']}, θ = {ang.group(1)}°")
+            res.add(T("Longueur de la corde"), [item(latex=rf"c = 2 r \sin\frac{{\theta}}{{2}} = {tex(c)}" + ("" if c.is_Rational else rf" \approx {sp.N(c, 8)}"), text=f"c = 2 r sin(θ/2) = {txt(c)}")], primary=True)
+            return True
+        if "r" in d and "d" in d:
+            r, dd = d["r"], d["d"]
+            if dd >= r:
+                raise ParseError(T("La distance au centre doit être inférieure au rayon."))
+            c = 2 * sp.sqrt(r ** 2 - dd ** 2)
+            res.interpretation(rf"r = {tex(r)},\ d = {tex(dd)}", f"r = {r}, d = {dd}")
+            res.add(T("Longueur de la corde"), item(latex=rf"c = 2\sqrt{{r^2 - d^2}} = 2\sqrt{{{tex(r ** 2)} - {tex(dd ** 2)}}} = {tex(c)}" + ("" if c.is_Rational else rf" \approx {sp.N(c, 8)}"),
+                                                     text=f"c = 2 √(r² − d²) = {txt(c)}"), primary=True)
+            res.add(T("Explication"), note(T("La perpendiculaire menée du centre coupe la corde en son milieu : Pythagore dans le demi-triangle.")))
+            return True
+    # circular segment
+    if re.search(r"segment\s+circulaire|circular\s+segment|segment\s+of\s+a\s+circle", low):
+        d = _dims(t, {"r": r"rayon|radius|r"})
+        ang = re.search(r"(?:angle|θ)\s*(?:au\s+centre\s+)?(?:de\s+|of\s+|=\s*)?(\d+(?:\.\d+)?)\s*(°|degr|rad)?", low)
+        if "r" not in d or not ang:
+            raise ParseError(T("Donnez le rayon et l'angle au centre, par ex. « aire d'un segment circulaire de rayon 2 et d'angle 90° »."))
+        th = sp.nsimplify(ang.group(1)) * (1 if ang.group(2) == "rad" else sp.pi / 180)
+        r = d["r"]
+        A = sp.simplify(r ** 2 / 2 * (th - sp.sin(th)))
+        res.interpretation(rf"r = {tex(r)},\ \theta = {tex(th)}", f"r = {r}, θ = {txt(th)}")
+        res.add(T("Aire du segment"), item(latex=rf"A = \frac{{r^2}}{{2}}(\theta - \sin\theta) = {tex(A)} \approx {sp.N(A, 8)}", text=f"A = r²(θ − sin θ)/2 = {txt(A)} ≈ {sp.N(A, 8)}"), primary=True)
+        res.add(T("Décomposition"), item(latex=rf"\text{{{T('secteur')}}}\ \frac{{r^2 \theta}}{{2}} = {tex(r ** 2 * th / 2)},\quad \text{{{T('triangle')}}}\ \frac{{r^2 \sin\theta}}{{2}} = {tex(sp.simplify(r ** 2 * sp.sin(th) / 2))}",
+                                         text=f"{T('secteur')} {txt(r ** 2 * th / 2)} − {T('triangle')} {txt(sp.simplify(r ** 2 * sp.sin(th) / 2))}"))
+        return True
+    # distance between two lines in space
+    m = (re.match(r"^(?:la\s+)?distance\s+entre\s+(?:les\s+)?(?:deux\s+)?droites\s+(?:gauches\s+|non\s+coplanaires\s+)?(\(.+?\))\s+(?:et|,)\s+(\(.+\))$", t, re.I)
+         or re.match(r"^(?:the\s+)?distance\s+between\s+(?:the\s+)?(?:two\s+)?(?:skew\s+)?lines\s+(\(.+?\))\s+(?:and|,)\s+(\(.+\))$", t, re.I))
+    if m:
+        L1, L2 = _param_line(m.group(1)), _param_line(m.group(2))
+        if not L1 or not L2 or len(L1[0]) != 3 or len(L2[0]) != 3:
+            raise ParseError(T("Donnez deux droites paramétrées de l'espace, par ex. « (t, 0, 0) et (0, s, 1) »."))
+        (A, u, s1), (B, v, s2) = L1, L2
+        w = u.cross(v)
+        AB = B - A
+        res.interpretation(rf"D_1 : {_vl(A + u * s1)},\quad D_2 : {_vl(B + v * s2)}", f"D1{colon()}{_vt(A + u * s1)}, D2{colon()}{_vt(B + v * s2)}")
+        if all(c == 0 for c in w):
+            dist = sp.sqrt(sp.simplify(AB.cross(u).dot(AB.cross(u)) / u.dot(u)))
+            res.add(T("Distance"), _approx(dist), primary=True)
+            res.add(T("Remarque"), note(T("Les droites sont parallèles : distance d'un point de l'une à l'autre.")))
+            return True
+        dist = sp.simplify(abs(AB.dot(w)) / sp.sqrt(w.dot(w)))
+        res.add(T("Distance"), _approx(dist), primary=True)
+        res.add(T("Méthode"), [item(latex=rf"\vec n = \vec u \wedge \vec v = {_vl(u)} \wedge {_vl(v)} = {_vl(w)}", text=f"n = u × v = {_vt(w)}"),
+                               item(latex=rf"d = \frac{{|\overrightarrow{{AB}} \cdot \vec n|}}{{\|\vec n\|}} = \frac{{|{tex(AB.dot(w))}|}}{{{tex(sp.sqrt(w.dot(w)))}}} = {tex(dist)}",
+                                    text=f"d = |AB · n| / ‖n‖ = {txt(dist)}", caption=T("A = %(a)s, B = %(b)s", a=_vt(A), b=_vt(B)))])
+        res.add(T("Position relative"), note(T("Droites sécantes (d = 0).") if dist == 0 else T("Droites non coplanaires (gauches).")))
+        return True
+    # angle between two planes
+    m = (re.match(r"^(?:l')?angle\s+(?:entre\s+)?(?:les\s+)?(?:deux\s+)?plans\s+(.+?)\s+(?:et|,)\s+(.+)$", t, re.I)
+         or re.match(r"^(?:the\s+)?angle\s+between\s+(?:the\s+)?(?:two\s+)?planes\s+(.+?)\s+(?:and|,)\s+(.+)$", t, re.I))
+    if m:
+        P1, P2 = _plane(m.group(1)), _plane(m.group(2))
+        if not P1 or not P2:
+            raise ParseError(T("Donnez deux plans par leurs équations, par ex. « x + y = 1 et y + z = 2 »."))
+        n1, n2 = P1[0], P2[0]
+        c = sp.simplify(abs(n1.dot(n2)) / sp.sqrt(n1.dot(n1) * n2.dot(n2)))
+        ang = sp.acos(c)
+        deg = sp.simplify(ang * 180 / sp.pi)
+        res.interpretation(rf"P_1 : {tex(_eq(m.group(1)))},\quad P_2 : {tex(_eq(m.group(2)))}", f"P1{colon()}{m.group(1)}, P2{colon()}{m.group(2)}")
+        res.add(T("Angle"), item(latex=rf"\theta = {tex(ang)} = {tex(deg)}^\circ" if deg.is_Rational else rf"\theta \approx {sp.N(deg, 8)}^\circ",
+                                 text=f"θ = {txt(ang)} = {txt(deg)}°" if deg.is_Rational else f"θ ≈ {sp.N(deg, 8)}°"), primary=True)
+        res.add(T("Méthode"), item(latex=rf"\cos\theta = \frac{{|\vec n_1 \cdot \vec n_2|}}{{\|\vec n_1\|\,\|\vec n_2\|}} = \frac{{{tex(abs(n1.dot(n2)))}}}{{{tex(sp.sqrt(n1.dot(n1)))} \times {tex(sp.sqrt(n2.dot(n2)))}}} = {tex(c)}",
+                                   text=f"cos θ = |n1 · n2| / (‖n1‖ ‖n2‖) = {txt(c)}", caption=T("n₁ = %(a)s, n₂ = %(b)s", a=_vt(n1), b=_vt(n2))))
+        return True
+    # orthogonal projection of a point on a line
+    m = (re.match(r"^(?:le\s+)?(?:projet[eé]|projection)\s+(?:orthogonal(?:e)?\s+)?(?:du\s+point\s+|de\s+)?(\(.+?\))\s+sur\s+la\s+droite\s+(.+)$", t, re.I)
+         or re.match(r"^(?:the\s+)?(?:orthogonal\s+)?projection\s+of\s+(?:the\s+point\s+)?(\(.+?\))\s+(?:on|onto)\s+the\s+line\s+(.+)$", t, re.I))
+    if m:
+        P = _vector(m.group(1))
+        L = _param_line(m.group(2).strip())
+        if P is not None and L and len(P) == len(L[0]):
+            A, u, s = L
+            k = sp.simplify((P - A).dot(u) / u.dot(u))
+            H = A + k * u
+            dist = sp.sqrt(sp.simplify((P - H).dot(P - H)))
+            res.interpretation(rf"M = {_vl(P)},\quad D : {_vl(A + u * s)}", f"M = {_vt(P)}, D{colon()}{_vt(A + u * s)}")
+            res.add(T("Projeté orthogonal"), item(latex=rf"H = {_vl(H)}", text=f"H = {_vt(H)}"), primary=True)
+            res.add(T("Méthode"), item(latex=rf"{s} = \frac{{\overrightarrow{{AM}} \cdot \vec u}}{{\|\vec u\|^2}} = {tex(k)},\quad A = {_vl(A)},\ \vec u = {_vl(u)}", text=f"{s} = AM · u / ‖u‖² = {txt(k)}"))
+            res.add(T("Distance du point à la droite"), _approx(dist))
+            return True
+    # reflection of a point across a line y = a x + b (or a x + b y = c)
+    m = (re.match(r"^(?:le\s+)?sym[eé]trique\s+(?:orthogonal\s+)?(?:du\s+point\s+|de\s+)?(\(.+?\))\s+(?:par\s+rapport\s+[aà]|relativement\s+[aà])\s+la\s+droite\s+(.+)$", t, re.I)
+         or re.match(r"^(?:the\s+)?(?:reflection|mirror\s+image|image)\s+of\s+(?:the\s+point\s+)?(\(.+?\))\s+(?:across|in|over|about)\s+(?:the\s+line\s+)?(.+)$", t, re.I))
+    if m:
+        P = _vector(m.group(1))
+        rel = _eq(m.group(2))
+        X, Y = Symbol("x"), Symbol("y")
+        if P is not None and len(P) == 2 and isinstance(rel, Eq):
+            f = sp.expand(rel.lhs - rel.rhs)
+            if f.free_symbols <= {X, Y} and sp.Poly(f, X, Y).total_degree() == 1:
+                a, b, c = f.coeff(X), f.coeff(Y), f.subs({X: 0, Y: 0})
+                k = (a * P[0] + b * P[1] + c) / (a ** 2 + b ** 2)
+                R = Matrix([P[0] - 2 * a * k, P[1] - 2 * b * k]).applyfunc(sp.simplify)
+                Hm = (P + R) / 2
+                res.interpretation(rf"M = {_vl(P)},\quad D : {tex(rel)}", f"M = {_vt(P)}, D{colon()}{m.group(2).strip()}")
+                res.add(T("Symétrique"), item(latex=rf"M' = {_vl(R)}", text=f"M' = {_vt(R)}"), primary=True)
+                res.add(T("Méthode"), [item(latex=rf"H = {_vl(Hm)}", text=f"H = {_vt(Hm)}", caption=T("projeté orthogonal de M sur la droite, milieu de [MM']")),
+                                       item(latex=r"M' = 2H - M", text="M' = 2H − M")])
+                return True
+    # centroid / orthocentre / circumcentre / incentre of a triangle
+    m = (re.match(r"^(?:le\s+|l')?(centre\s+de\s+gravit[eé]|barycentre|orthocentre|centre\s+du\s+cercle\s+circonscrit|centre\s+du\s+cercle\s+inscrit|centre\s+de\s+gravité)\s+(?:du\s+triangle\s+|de\s+)?(.+)$", t, re.I)
+         or re.match(r"^(?:the\s+)?(centroid|orthocenter|orthocentre|circumcenter|circumcentre|incenter|incentre)\s+of\s+(?:the\s+)?(?:triangle\s+)?(.+)$", t, re.I))
+    if m:
+        pts = _tuple_points(m.group(2))
+        if len(pts) == 3 and all(len(p) == 2 for p in pts):
+            A, B, C = pts
+            kind = m.group(1).lower()
+            if re.search(r"gravit|barycentre|centroid", kind):
+                G = (A + B + C) / 3
+                title, val, how = T("Centre de gravité"), G, item(latex=rf"G = \frac{{A + B + C}}{{3}} = {_vl(G)}", text=f"G = (A + B + C)/3 = {_vt(G)}")
+            elif re.search(r"ortho", kind):
+                X, Y = Symbol("x"), Symbol("y")
+                sol = sp.solve([(Matrix([X, Y]) - A).dot(C - B), (Matrix([X, Y]) - B).dot(C - A)], [X, Y], dict=True)
+                if not sol:
+                    raise ParseError(T("Les trois points sont alignés."))
+                Hh = Matrix([sol[0][X], sol[0][Y]])
+                title, val, how = T("Orthocentre"), Hh, item(latex=r"\overrightarrow{AH} \cdot \overrightarrow{BC} = 0,\quad \overrightarrow{BH} \cdot \overrightarrow{AC} = 0",
+                                                             text="AH · BC = 0, BH · AC = 0", caption=T("intersection de deux hauteurs"))
+            elif re.search(r"circonscrit|circum", kind):
+                X, Y = Symbol("x"), Symbol("y")
+                M_ = Matrix([X, Y])
+                sol = sp.solve([(M_ - A).dot(M_ - A) - (M_ - B).dot(M_ - B), (M_ - A).dot(M_ - A) - (M_ - C).dot(M_ - C)], [X, Y], dict=True)
+                if not sol:
+                    raise ParseError(T("Les trois points sont alignés."))
+                O = Matrix([sol[0][X], sol[0][Y]])
+                title, val, how = T("Centre du cercle circonscrit"), O, item(latex=rf"OA = OB = OC = {tex(sp.sqrt(sp.simplify((O - A).dot(O - A))))}",
+                                                                             text=f"OA = OB = OC = {txt(sp.sqrt(sp.simplify((O - A).dot(O - A))))}", caption=T("intersection des médiatrices"))
+            else:
+                a, b, c = [sp.sqrt(sp.simplify((P2 - P1).dot(P2 - P1))) for P1, P2 in ((B, C), (A, C), (A, B))]
+                I = ((a * A + b * B + c * C) / (a + b + c)).applyfunc(sp.simplify)
+                title, val, how = T("Centre du cercle inscrit"), I, item(latex=rf"I = \frac{{a A + b B + c C}}{{a + b + c}},\ a = {tex(a)},\ b = {tex(b)},\ c = {tex(c)}",
+                                                                         text=f"I = (a A + b B + c C)/(a + b + c), a = {txt(a)}, b = {txt(b)}, c = {txt(c)}")
+            res.interpretation(rf"A {_vl(A)},\ B {_vl(B)},\ C {_vl(C)}", f"A {_vt(A)}, B {_vt(B)}, C {_vt(C)}")
+            res.add(title, item(latex=_vl(val.applyfunc(sp.nsimplify)), text=_vt(val.applyfunc(sp.nsimplify))), primary=True)
+            res.add(T("Méthode"), how)
+            return True
+    # tangent line to an implicit curve at a point
+    m = (re.match(r"^(?:la\s+)?tangente\s+(?:au\s+cercle\s+|[aà]\s+la\s+courbe\s+|[aà]\s+l'ellipse\s+|[aà]\s+)?(.+?=.+?)\s+(?:au\s+point|en)\s+(\(.+?\))$", t, re.I)
+         or re.match(r"^(?:the\s+)?(?:equation\s+of\s+the\s+)?tangent\s+(?:line\s+)?(?:to\s+)?(?:the\s+(?:circle|curve|ellipse)\s+)?(.+?=.+?)\s+at\s+(?:the\s+point\s+)?(\(.+?\))$", t, re.I))
+    if m:
+        rel = _eq(m.group(1))
+        P = _vector(m.group(2))
+        X, Y = Symbol("x"), Symbol("y")
+        if isinstance(rel, Eq) and P is not None and len(P) == 2 and (rel.lhs - rel.rhs).free_symbols <= {X, Y} and {X, Y} & (rel.lhs - rel.rhs).free_symbols == {X, Y}:
+            F = sp.expand(rel.lhs - rel.rhs)
+            if sp.simplify(F.subs({X: P[0], Y: P[1]})) != 0:
+                raise ParseError(T("Le point %(p)s n'est pas sur la courbe.", p=_vt(P)))
+            gx, gy = [sp.simplify(sp.diff(F, v).subs({X: P[0], Y: P[1]})) for v in (X, Y)]
+            if gx == 0 and gy == 0:
+                raise ParseError(T("Point singulier : pas de tangente définie par le gradient."))
+            tan = sp.expand(gx * (X - P[0]) + gy * (Y - P[1]))
+            tan = sp.primitive(tan)[1] if tan.is_polynomial(X, Y) else tan
+            if sp.expand(tan).coeff(X) < 0 or (sp.expand(tan).coeff(X) == 0 and sp.expand(tan).coeff(Y) < 0):
+                tan = -tan
+            cst = -tan.subs({X: 0, Y: 0})
+            lhs = sp.expand(tan + cst)
+            res.interpretation(rf"{tex(rel)},\quad M_0 = {_vl(P)}", f"{m.group(1).strip()}, M0 = {_vt(P)}")
+            eq = Eq(lhs, cst)
+            res.add(T("Tangente"), [item(latex=tex(eq), text=f"{txt(lhs)} = {txt(cst)}")] + ([item(latex=rf"y = {tex(sp.solve(eq, Y)[0])}", text=f"y = {txt(sp.solve(eq, Y)[0])}")] if gy != 0 else []),
+                    primary=True)
+            res.add(T("Méthode"), item(latex=rf"\nabla F(M_0) = ({tex(gx)}, {tex(gy)}),\quad \nabla F(M_0) \cdot (X - M_0) = 0", text=f"∇F(M0) = ({txt(gx)}, {txt(gy)}), ∇F(M0) · (X − M0) = 0",
+                                       caption=T("le gradient est normal à la courbe")))
+            return True
+    return False

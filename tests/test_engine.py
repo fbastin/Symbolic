@@ -1945,5 +1945,114 @@ class CourseMethodsTests(unittest.TestCase):
         self.assertEqual(self.first("combien de grammes dans une tasse de farine")[1], "≈ 132 g")
 
 
+class AppliedProblemsTests(unittest.TestCase):
+    """Calculus methods asked by name, inferential statistics, graphs and coding, modern physics, chemistry calculations,
+    finance, everyday word problems, solids and space geometry, parameters and uncertainties (probe of 209 queries, 173 failures fixed)."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_calculus_methods(self):
+        self.assertEqual(self.first("integrate by parts x e^(2x)", "en")[1], "∫ x*exp(2*x) dx = x*exp(2*x)/2 - exp(2*x)/4 + C")
+        steps = texts(answer_pods("intégration par parties de x ln x", "fr")["Étapes"])
+        self.assertIn("u = log(x), v' = x ⇒ u' = 1/x, v = x^2/2", steps)
+        self.assertIn("asin(x)/2", self.first("intégrale de sqrt(1 - x^2) par changement de variable x = sin t")[1])
+        self.assertEqual(self.first("limite de (1 - cos x)/x^2 en 0 avec la règle de l'Hôpital")[1], "1/2")
+        self.assertEqual(self.first("L'Hopital's rule lim x->0 (e^x - 1)/x", "en")[1], "1")
+        self.assertIn("e/24", self.first("reste de Taylor de e^x à l'ordre 3 sur [0, 1]")[1])
+        self.assertEqual(self.first("centre de gravité de la région sous y = x^2 entre 0 et 1")[1], "G = (3/4, 3/10)")
+        self.assertIn("x/(x - 1)^2", self.first("somme de la série n x^n")[1])
+        self.assertEqual(self.first("intégrale de 1/x^p de 1 à oo selon p")[1], "1/(p - 1) si p > 1 | diverge sinon")
+        self.assertIn("gamma(n + 1)", self.first("intégrale de x^n e^(-x) de 0 à oo")[1])
+        self.assertIn("= -1/y^3", self.first("dérivée seconde implicite de x^2 + y^2 = 1")[1])
+        self.assertIn("1/(10*pi)", self.first("vitesse de variation du rayon d'un ballon gonflé à 10 cm³/s quand r = 5 cm")[1])
+        self.assertIn("dy/dt = -3/4", self.first("a 10 ft ladder slides down a wall, the bottom moves away at 1 ft/s, how fast is the top "
+                                                 "sliding when the bottom is 6 ft from the wall", "en")[1])
+        self.assertIn("W4 = 3*pi/16", self.first("Wallis integral 4", "en")[1])
+
+    def test_inference(self):
+        self.assertIn("t ≈ 5.04715", self.first("test t de deux échantillons 5.1, 4.9, 5.3 et 4.2, 4.5, 4.4")[1])
+        self.assertIn("t ≈ 4", self.first("test t apparié avant 10, 12, 14 après 11, 14, 15")[1])
+        self.assertIn("F ≈ 27", self.first("ANOVA à un facteur 1, 2, 3 ; 4, 5, 6 ; 7, 8, 9")[1])
+        self.assertIn("0.864334", self.first("normal approximation to binomial n = 100, p = 0.5, P(X <= 55)", "en")[1])
+        self.assertIn("z ≈ 1.2", self.first("test de proportion 56 succès sur 100 contre p = 0.5")[1])
+        self.assertIn("ρ ≈ 0.6", self.first("corrélation de Spearman de (1,2), (2,1), (3,4), (4,3)")[1])
+        self.assertIn("[0.3525, 0.5475]", self.first("intervalle de confiance d'une proportion 45 sur 100")[1])
+        self.assertIn("0.158655", self.first("théorème central limite moyenne 50 écart type 10 n = 25 P(moyenne > 52)")[1])
+        self.assertIn("U = 0", self.first("Mann-Whitney U test 1, 2, 3 vs 4, 5, 6", "en")[1])
+
+    def test_graphs_and_coding(self):
+        self.assertEqual(self.first("arbre couvrant minimal de A-B 1, B-C 2, A-C 3, C-D 1, B-D 4")[1].split(" | ")[0], "A–B (1), C–D (1), B–C (2)")
+        self.assertEqual(self.first("nombre d'arbres couvrants du graphe complet à 5 sommets")[1], "125")
+        self.assertIn("C → A → B → C → D", texts(answer_pods("chemin eulérien dans le graphe A-B, B-C, C-A, C-D", "fr")["Chemin eulérien"]))
+        self.assertIn("χ(G) = 3", self.first("coloration du graphe A-B, B-C, C-A, C-D")[1])
+        self.assertIn("|A ∪ B ∪ C| = 36", self.first("inclusion exclusion |A| = 20, |B| = 15, |C| = 10, |A∩B| = 5, |A∩C| = 3, |B∩C| = 2, |A∩B∩C| = 1", "en")[1])
+        self.assertIn("2790", self.first("chiffrement RSA p = 61, q = 53, e = 17, m = 65")[1])
+        self.assertEqual(self.first("distance de Hamming entre 1011101 et 1001001")[1], "2")
+        self.assertIn("000, 001, 011, 010, 110, 111, 101, 100", self.first("code de Gray sur 3 bits")[1])
+        self.assertIn("8681376", self.first("nombre de mots de 5 lettres avec au moins une voyelle")[1])
+
+    def test_physics_and_chemistry(self):
+        self.assertIn("γ = 5/4 = 1.25", self.first("facteur de Lorentz pour v = 0,6 c")[1])
+        self.assertIn("2 m/s", self.first("collision inélastique 2 kg à 3 m/s contre 1 kg au repos")[1])
+        self.assertIn("28.2957", self.first("énergie de liaison de l'hélium 4")[1])
+        self.assertIn("T (ans)", texts(answer_pods("troisième loi de Kepler pour Mars à 1,52 UA", "fr")["Formule"]))
+        self.assertEqual(self.first("formule brute à partir de C 40 %, H 6,7 %, O 53,3 %")[1].split(" | ")[0], "CH2O")
+        self.assertIn("Mn : +7", self.first("degré d'oxydation du manganèse dans KMnO4")[1])
+        self.assertIn("6.66667 L", self.first("combined gas law P1 = 1 atm, V1 = 10 L, T1 = 300 K, P2 = 2 atm, T2 = 400 K", "en")[1])
+        self.assertIn("2.371 g", self.first("électrolyse : masse de cuivre déposée par 2 A pendant 1 h")[1])
+        self.assertIn("0.3992 V", self.first("Nernst equation E0 = 0.34 V, n = 2, Q = 0.01", "en")[1])
+
+    def test_finance(self):
+        self.assertIn("80,44", self.first("valeur actuelle nette des flux -1000, 300, 400, 500 à 5 %")[1])
+        self.assertIn("8.8963 %", self.first("taux de rendement interne de -1000, 300, 400, 500")[1])
+        self.assertIn("13\u202f974,14 €", self.first("valeur future de versements de 100 € par mois pendant 10 ans à 3 %")[1])
+        self.assertIn("158,61 €", self.first("épargne mensuelle pour atteindre 10000 € en 5 ans à 2 %")[1])
+        self.assertIn("1,800.00", self.first("straight line depreciation 10000 over 5 years salvage 1000", "en")[1])
+        self.assertIn("250", self.first("seuil de rentabilité coûts fixes 5000 €, prix 50 €, coût variable 30 €")[1])
+
+    def test_word_problems(self):
+        self.assertIn("5:00 min/km", self.first("allure pour un 10 km en 50 minutes")[1])
+        self.assertIn("$35.00", self.first("fuel cost for 300 miles at 30 mpg and $3.50 per gallon", "en")[1])
+        self.assertIn("33,00 €", self.first("partager une addition de 120 € entre 4 personnes avec 10 % de pourboire")[1])
+        self.assertIn("48 km/h", self.first("vitesse moyenne aller à 60 km/h retour à 40 km/h")[1])
+        self.assertIn("t = 2 h", self.first("un robinet remplit une cuve en 3 h, un autre en 6 h, ensemble ?")[1])
+        self.assertIn("12 et 8", self.first("la somme de deux nombres est 20 et leur différence est 4")[1])
+        self.assertIn("16 %", self.first("mélange de 2 L à 10 % et 3 L à 20 %")[1])
+        self.assertIn("1.23 yd³", self.first("cubic yards of concrete for a 10 ft by 10 ft slab 4 inches thick", "en")[1])
+        out = answer("décalage horaire entre Paris et Tokyo", "fr")
+        self.assertTrue(out.get("volatile"))
+        self.assertIn("Tokyo", texts(next(p for p in out["pods"] if p.get("primary"))))
+
+    def test_geometry(self):
+        self.assertIn("15*pi", self.first("aire latérale d'un cône de rayon 3 et de génératrice 5")[1])
+        self.assertIn("28*pi", self.first("volume d'un tronc de cône de rayons 2 et 4 et de hauteur 3")[1])
+        self.assertIn("= 8", self.first("longueur d'une corde de cercle de rayon 5 à distance 3 du centre")[1])
+        self.assertIn("6*pi^2", self.first("volume d'un tore de rayons 3 et 1")[1])
+        self.assertEqual(self.first("distance entre les droites (t, 0, 0) et (0, s, 1)")[1], "1")
+        self.assertIn("60°", self.first("angle between the planes x + y = 1 and y + z = 2", "en")[1])
+        self.assertEqual(self.first("projeté orthogonal du point (1, 2, 3) sur la droite (t, t, t)")[1], "H = (2, 2, 2)")
+        self.assertEqual(self.first("symétrique du point (1, 2) par rapport à la droite y = x")[1], "M' = (2, 1)")
+        self.assertEqual(self.first("orthocentre du triangle (0,0), (4,0), (1,3)")[1], "(1, 1)")
+        self.assertIn("3*x + 4*y = 25", self.first("tangent line to x^2 + y^2 = 25 at (3, 4)", "en")[1])
+        # the older helpers keep working next to the new ones
+        self.assertIn("z = 2*t", self.first("intersection des plans x + y + z = 1 et x - y = 0")[1])
+
+    def test_algebra_and_measurement(self):
+        disc = self.first("résoudre le système x + m y = 1, m x + y = 1 selon m")[1]
+        self.assertIn("x = 1/(m + 1)", disc)
+        self.assertIn("m = -1 : aucune solution", disc)
+        self.assertIn("(b − a)(c − a)(c − b)", self.first("déterminant de Vandermonde (1, a, a^2), (1, b, b^2), (1, c, c^2)")[1])
+        self.assertEqual(self.first("terme en x^3 dans (2x - 1)^7")[1], "280")
+        self.assertIn("100 × 1.1487^x", self.first("modèle exponentiel passant par (0, 100) et (5, 200)")[1])
+        self.assertEqual(self.first("sum of the 6th roots of unity", "en")[1], "0")
+        self.assertIn("100 ± 2 cm²", self.first("incertitude relative sur l'aire d'un carré de côté 10 ± 0,1 cm")[1])
+        self.assertIn("6 ± 0.5", self.first("propagation of uncertainty for x y with x = 2 ± 0.1 and y = 3 ± 0.2", "en")[1])
+        self.assertIn("1.121 %", self.first("percent error measured 9.7 actual 9.81", "en")[1])
+
+
 if __name__ == "__main__":
     unittest.main()
