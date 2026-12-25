@@ -2476,5 +2476,211 @@ class EconomicsLifeSciencesTests(unittest.TestCase):
         self.assertNotIn("Gini coefficient", [p["title"] for p in answer("Gini impurity of 0.5, 0.5", "en").get("pods", [])])
 
 
+class ComputingTextTests(unittest.TestCase):
+    """Round 18 (part A): subnets, character codes, Base64, hashes, Unix time, transfer time, text tools, colours."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_networks_and_bits(self):
+        self.assertEqual(self.first("sous-réseau 192.168.1.130/26"), ("Adresse réseau", "192.168.1.128/26"))
+        self.assertEqual(self.first("broadcast address of 10.20.30.40/12", "en"), ("Broadcast address", "10.31.255.255"))
+        self.assertEqual(self.first("masque de sous-réseau d'un /27")[1], "255.255.255.224")
+        self.assertIn("1022", self.first("how many hosts in a /22 network", "en")[1])
+        self.assertEqual(self.first("12 AND 10")[1].split(" | ")[0], "8")
+        self.assertEqual(self.first("décalage à gauche de 5 de 3 bits")[1].split(" | ")[0], "40")
+        out = answer("IEEE 754 simple précision de -6.25")
+        stored = next(p for p in out["pods"] if p["title"] == "Valeur stockée")
+        self.assertIn("-6.25", texts(stored))
+        self.assertIn("représenté exactement", texts(stored))
+
+    def test_codes_and_hashes(self):
+        self.assertEqual(self.first("code ASCII de A"), ("Code ASCII", "65 | U+0041"))
+        self.assertEqual(self.first("UTF-8 encoding of é", "en"), ("UTF-8 encoding", "C3 A9"))
+        self.assertEqual(self.first("caractère Unicode U+00E9")[1].split(" | ")[0], "é")
+        self.assertEqual(self.first("encoder Bonjour en base64")[1], "Qm9uam91cg==")
+        self.assertEqual(self.first("base64 decode SGVsbG8gd29ybGQ=", "en")[1], "Hello world")
+        self.assertEqual(self.first("SHA-256 hash of abc", "en")[1], "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        self.assertEqual(self.first("empreinte MD5 de hello")[1], "5d41402abc4b2a76b9719d911017c592")
+        self.assertEqual(self.first("CRC32 de 123456789")[1], "CBF43926 | 3421780262")
+        self.assertEqual(self.first("encodage URL de a b&c=d")[1], "a%20b%26c%3Dd")
+
+    def test_time_and_transfer(self):
+        self.assertIn("2023-11-14T22:13:20Z", self.first("date du timestamp Unix 1700000000")[1])
+        self.assertIn("Tuesday, November 14, 2023", self.first("unix timestamp 1700000000 to date", "en")[1])
+        self.assertTrue(self.first("timestamp Unix du 1er janvier 2025")[1].startswith("1735689600"))
+        self.assertTrue(self.first("how long to download 4 GB at 100 Mbps", "en")[1].startswith("5 min 20 s"))
+        self.assertNotIn("volatile", answer("date du timestamp Unix 1700000000"))
+
+    def test_text_tools(self):
+        self.assertEqual(self.first("nombre de lettres dans anticonstitutionnellement")[1], "25")
+        self.assertEqual(self.first("nombre de voyelles dans ordinateur")[1], "5")
+        self.assertEqual(self.first("inverser le mot bonjour")[1], "ruojnob")
+        self.assertIn("Oui", self.first("kayak est-il un palindrome ?")[1])
+        self.assertIn("Yes", self.first("are listen and silent anagrams", "en")[1])
+        self.assertEqual(self.first("Levenshtein distance between kitten and sitting", "en")[1], "d = 3")
+        self.assertEqual(self.first("code Morse de SOS")[1], "... --- ...")
+        self.assertEqual(self.first("décoder le Morse ... --- ...")[1], "SOS")
+        self.assertEqual(self.first("Soundex of Robert", "en")[1], "R163")
+        self.assertEqual(self.first("word count of 'the quick brown fox jumps over the lazy dog'", "en")[1], "9")
+
+    def test_colours(self):
+        self.assertEqual(self.first("couleur #FF5733 en RGB")[1], "rgb(255, 87, 51)")
+        self.assertEqual(self.first("hsl(210, 50%, 40%) en hexadécimal")[1], "#336699")
+        self.assertEqual(self.first("convert #3498db to HSL", "en")[1], "hsl(204.1°, 69.9%, 53.1%)")
+        self.assertEqual(self.first("contrast ratio between #777777 and white", "en")[1], "4.47:1")
+        self.assertEqual(self.first("couleur complémentaire de #FF5733")[1], "#33DBFF")
+        # numbers stay numbers
+        self.assertNotIn("Formats", [p["title"] for p in answer("123456 en hexadécimal")["pods"]])
+        self.assertNotIn("Nombre de lettres", [p["title"] for p in answer("nombre de chiffres de 2^100")["pods"]])
+
+
+class EngineeringPhysicsTests(unittest.TestCase):
+    """Round 18 (part B): fluids, materials and mechanics, induction, charged particles, hydrogen atom, Heisenberg, Compton,
+    particle in a box, heat conduction, Nernst equation for a couple and VSEPR geometry."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_fluids(self):
+        title, text = self.first("équation de Bernoulli v1 = 2 m/s, v2 = 6 m/s, P1 = 200 kPa")
+        self.assertEqual(title, "Pression P₂")
+        self.assertIn("184 kPa", text)
+        self.assertIn("9.90454 m/s", self.first("Torricelli's law height 5 m", "en")[1])
+        self.assertIn("4 m/s", self.first("équation de continuité section 10 cm², vitesse 2 m/s, section 5 cm²")[1])
+        self.assertIn("330.75 N", self.first("drag force Cd = 0.3 A = 2 m^2 v = 30 m/s air", "en")[1])
+        out = answer("vitesse limite d'une bille de 1 cm d'acier dans l'eau", "fr")
+        self.assertIn("1.3807 m/s", texts(next(p for p in out["pods"] if p.get("primary"))))
+        self.assertIn("Régime de Newton", str(out["pods"]))
+        out = answer("loi de Poiseuille débit tube R = 1 mm, L = 1 m, ΔP = 1000 Pa, eau", "fr")
+        self.assertIn("3.92699 × 10^-7 m³/s", texts(next(p for p in out["pods"] if p.get("primary"))))
+        self.assertIn("écoulement laminaire", str(out["pods"]))
+
+    def test_materials_and_mechanics(self):
+        self.assertIn("100 MPa", self.first("contrainte et déformation F = 10 kN, section 1 cm², E = 200 GPa, L = 2 m")[1])
+        title, text = self.first("cantilever beam deflection F = 1 kN L = 2 m E = 200 GPa I = 8e-6 m^4", "en")
+        self.assertEqual(title, "Maximum deflection")
+        self.assertIn("1.66667 mm", text)
+        title, text = self.first("moment d'inertie d'une section rectangulaire b = 10 cm, h = 20 cm")
+        self.assertEqual(title, "Moment quadratique")
+        self.assertIn("6666.67 cm⁴", text)
+        self.assertEqual(self.first("moment d'inertie d'un disque de masse 2 kg et de rayon 0.5 m")[1], "0.25 kg·m²")
+        self.assertIn("i = 3", self.first("gear ratio 20 teeth and 60 teeth", "en")[1])
+        self.assertEqual(self.first("avantage mécanique d'un palan à 4 brins")[1], "4")
+        self.assertIn("0.314159 s", self.first("période d'un ressort masse 0.5 kg, k = 200 N/m")[1])
+
+    def test_electromagnetism(self):
+        self.assertIn("e = -20 V", self.first("force électromotrice induite N = 100, ΔΦ = 0.02 Wb en 0.1 s")[1])
+        title, text = self.first("cyclotron radius electron v = 1e6 m/s B = 0.01 T", "en")
+        self.assertEqual(title, "Radius of the path")
+        self.assertIn("0.000568563 m", text)
+
+    def test_modern_physics(self):
+        self.assertIn("E2 = -3.4 eV", self.first("niveaux d'énergie de l'atome d'hydrogène")[1])
+        title, text = self.first("wavelength of the hydrogen transition n = 3 to n = 2", "en")
+        self.assertIn("656.47 nm", text)
+        self.assertIn("visible, red — Hα", text)
+        self.assertIn("5.27286 × 10^-25", self.first("principe d'incertitude de Heisenberg Δx = 1e-10 m pour un électron")[1])
+        self.assertIn("2.42631 pm", self.first("effet Compton à 90°")[1])
+        self.assertIn("E1 ≈ 0.376 eV", self.first("particle in a box L = 1 nm electron energy levels", "en")[1])
+        self.assertEqual(self.first("conduction thermique mur 20 cm, λ = 0.8 W/(m·K), 10 m², ΔT = 20 K")[1], "Φ = 800 W")
+
+    def test_chemistry(self):
+        title, text = self.first("équation de Nernst Cu2+/Cu E° = 0.34 V, [Cu2+] = 0.01 M")
+        self.assertEqual(title, "Potentiel")
+        self.assertIn("≈ 0.2808 V", text)
+        self.assertIn("≈ 0.3992 V", self.first("équation de Nernst E0 = 0,34 V, n = 2, Q = 0,01")[1])
+        self.assertIn("trigonal pyramidal (AX3E1)", self.first("VSEPR shape of NH3", "en")[1])
+        self.assertIn("plan carré (AX4E2)", self.first("géométrie VSEPR de XeF4")[1])
+        self.assertIn("tétraédrique (AX4E0)", self.first("géométrie VSEPR de NH4+")[1])
+        # NH4+ is the ammonium ion (N at −3), not NH with a charge 4+
+        self.assertIn("N : −3", self.first("degré d'oxydation de N dans NH4+")[1])
+        out = answer("degré d'oxydation du manganèse dans KMnO4", "fr")
+        self.assertIn("x + (+1) + 4 × (−2) = 0", str(out["pods"]))
+
+    def test_no_false_positives(self):
+        self.assertNotIn("Pression P₂", str(answer("loi de Bernoulli de paramètre 0.3", "fr").get("pods", [])))
+        self.assertNotIn("Géométrie", [p["title"] for p in answer("shape of the graph of x^2", "en").get("pods", [])])
+        self.assertNotIn("Heat flow", [p["title"] for p in answer("Fourier series of x", "en").get("pods", [])])
+
+
+class EverydayScienceTests(unittest.TestCase):
+    """Round 18 (part C): music, sport and health, weather and ephemerides."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_notes_and_frequencies(self):
+        self.assertEqual(self.first("fréquence de la note la4")[1], "f = 440.00 Hz")
+        self.assertEqual(self.first("frequency of middle C", "en")[1], "f ≈ 261.63 Hz")
+        self.assertEqual(self.first("note de fréquence 330 Hz")[1], "mi4 (MIDI 64, 329.63 Hz)")
+        self.assertEqual(self.first("MIDI note 69 frequency", "en")[1], "f = 440.00 Hz")
+        self.assertIn("≈ 99.99 cents", self.first("cents between 440 Hz and 466.16 Hz", "en")[1])
+        self.assertEqual(self.first("durée d'une noire à 120 bpm")[1], "500 ms | 0.5 s")
+
+    def test_intervals_chords_scales(self):
+        self.assertEqual(self.first("intervalle entre do et sol")[1], "quinte juste | 7 demi-tons")
+        self.assertEqual(self.first("interval between E4 and C5", "en")[1], "minor sixth | 8 semitones")
+        self.assertEqual(self.first("notes in a C major chord", "en")[1], "C, E, G")
+        self.assertEqual(self.first("accord de sol 7")[1], "sol, si, ré, fa")
+        self.assertEqual(self.first("gamme de ré mineur")[1], "ré, mi, fa, sol, la, si♭, do, ré")
+        self.assertEqual(self.first("Bb major scale", "en")[1], "B♭, C, D, E♭, F, G, A, B♭")
+
+    def test_running(self):
+        self.assertTrue(self.first("vitesse pour une allure de 5 min/km")[1].startswith("12 km/h"))
+        self.assertEqual(self.first("temps d'un marathon à 5 min/km")[1], "3:30:59")
+        self.assertEqual(self.first("marathon time at 8 min/mile", "en")[1], "3:29:45")
+        self.assertEqual(self.first("VMA 15 km/h allure à 80 %")[1], "5:00 min/km | 8:03 min/mile")
+        self.assertEqual(self.first("allure pour 10 km en 50 minutes")[1], "5:00 min/km | 8:03 min/mile")
+
+    def test_fitness(self):
+        self.assertEqual(self.first("VO2max test de Cooper 2800 m")[1], "≈ 51.3 mL/(kg·min)")
+        self.assertEqual(self.first("calories burned running 30 min 70 kg", "en")[1], "≈ 343 kcal | ≈ 1435 kJ")
+        self.assertEqual(self.first("1RM 100 kg pour 5 répétitions")[1], "≈ 116.7 kg")
+        self.assertEqual(self.first("masse grasse IMC 24 homme 30 ans")[1], "≈ 19.5 %")
+        title, text = self.first("heart rate zones age 30 resting 60", "en")
+        self.assertEqual(title, "Training zones")
+        self.assertIn("50–60 %: 125–138 bpm", text)
+
+    def test_weather(self):
+        self.assertEqual(self.first("point de rosée à 25 °C et 60 % d'humidité")[1], "Td ≈ 16.7 °C")
+        self.assertEqual(self.first("humidité relative à 25 °C avec un point de rosée de 15 °C")[1], "≈ 53.8 %")
+        self.assertEqual(self.first("heat index 90 F 70% humidity", "en")[1], "≈ 106 °F | ≈ 41.1 °C")
+        self.assertEqual(self.first("refroidissement éolien -10 °C vent 30 km/h")[1], "≈ -19.5 °C")
+        self.assertEqual(self.first("Beaufort scale 50 km/h", "en")[1], "force 7 | near gale")
+        self.assertIn("p ≈ 795.0 hPa", self.first("pression atmosphérique à 2000 m d'altitude")[1])
+        self.assertIn("h ≈ 1949 m", self.first("altitude pour une pression de 800 hPa")[1])
+        self.assertIn("= -4.5 °C", self.first("température à 3000 m si 15 °C au niveau de la mer")[1])
+        self.assertIn("error", answer("température à Paris", "fr"))
+
+    def test_ephemerides(self):
+        self.assertEqual(self.first("lever et coucher du soleil à Paris le 21 juin 2025")[1], "Lever : 05:47 | Coucher : 21:58")
+        self.assertEqual(self.first("sunrise and sunset in London on June 21, 2025", "en")[1], "Sunrise: 04:43 | Sunset: 21:22")
+        self.assertEqual(self.first("durée du jour à Montréal le 21 décembre 2025")[1], "8 h 42 min")
+        self.assertIn("ne se lève pas", self.first("lever du soleil à Tromsø le 21 décembre 2025")[1])
+        self.assertEqual(self.first("phase de la lune le 1er janvier 2026")[1], "gibbeuse croissante")
+        self.assertEqual(self.first("prochaine pleine lune après le 1er mars 2026")[1], "mardi 3 mars 2026 | 11:38 UTC")
+        self.assertEqual(self.first("summer solstice 2026", "en")[1], "Sunday, June 21, 2026 | 08:25 UTC")
+        self.assertEqual(self.first("équinoxe de printemps 2027")[1], "samedi 20 mars 2027 | 20:25 UTC")
+        self.assertNotIn("volatile", answer("date du solstice d'été 2026", "fr"))
+        self.assertTrue(answer("prochaine pleine lune", "fr").get("volatile"))
+
+    def test_neighbours_untouched(self):
+        self.assertEqual(self.first("longueur d'onde du la 440 Hz dans l'air")[0], "Longueur d'onde")
+        self.assertEqual(self.first("pression à 10 m de profondeur")[0], "Pression due au fluide")
+        self.assertEqual(self.first("fréquence cardiaque maximale à 40 ans")[0], "Fréquence cardiaque maximale")
+        self.assertNotIn("Notes", [p["title"] for p in answer("intervalle de confiance à 95 % moyenne 10 écart-type 2 n = 25", "fr").get("pods", [])])
+        self.assertEqual(self.first("décalage horaire entre Paris et Tokyo")[0], "Décalage horaire")
+
+
 if __name__ == "__main__":
     unittest.main()

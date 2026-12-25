@@ -936,13 +936,35 @@ def _element_of(name):
 
 
 def _formula_charge(text):
-    """« SO4^2- », « NH4+ », « MnO4 - » -> ('SO4', -2)."""
-    m = re.match(r"^\s*([A-Za-z0-9()\[\]]+?)\s*(?:\^?\s*\{?\s*(\d*)\s*([+-])\s*\}?|\(\s*(\d*)\s*([+-])\s*\))?\s*$", text)
+    """« SO4^2- », « SO4 2- », « SO42- », « SO4²⁻ » -> ('SO4', -2); « NH4+ » -> ('NH4', 1); « Fe2+ » -> ('Fe', 2); « MnO4 - » -> ('MnO4', -1).
+    Without a caret or a space, the digits before the sign are the charge for a single element (Fe2+), the last digit of a run
+    of two or more for a polyatomic species (SO42-), and a subscript otherwise (NH4+, MnO4-)."""
+    s = text.strip().translate(str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-"))
+    sign = lambda c: 1 if c == "+" else -1
+    m = (re.match(r"^\s*([A-Za-z0-9()\[\]]+?)\s*\^\s*\{?\s*(\d*)\s*([+-])\s*\}?\s*$", s)
+         or re.match(r"^\s*([A-Za-z0-9()\[\]]*?[A-Za-z0-9)\]])\s*\(\s*(\d*)\s*([+-])\s*\)\s*$", s)
+         or re.match(r"^\s*([A-Za-z0-9()\[\]]*[A-Za-z0-9)\]])\s+(\d*)\s*([+-])\s*$", s))
+    if m:
+        return m.group(1), (int(m.group(2)) if m.group(2) else 1) * sign(m.group(3))
+    if text.strip() != s:                                   # superscripts: the digits written as exponent are the charge
+        sup = re.search(r"([⁰¹²³⁴⁵⁶⁷⁸⁹]*)([⁺⁻])\s*$", text)
+        if sup:
+            k = len(sup.group(1))
+            return s[:len(s) - k - 1].strip(), (int(s[len(s) - k - 1:-1]) if k else 1) * sign(s[-1])
+    m = re.match(r"^\s*([A-Za-z()\[\]0-9]*?[A-Za-z)\]])(\d*)\s*([+-])\s*$", s)
     if not m:
-        return text.strip(), 0
-    num, sign = (m.group(2), m.group(3)) if m.group(3) else (m.group(4), m.group(5))
-    charge = 0 if not sign else (int(num) if num else 1) * (1 if sign == "+" else -1)
-    return m.group(1), charge
+        return s.strip(), 0
+    body, digits, sg = m.groups()
+    single = re.fullmatch(r"[A-Z][a-z]?", body) is not None
+    if not digits:
+        return body, sign(sg)
+    if single and body in ("F", "Cl", "Br", "I") and sg == "-":
+        return body + digits, -1                            # I3- is the triiodide ion, not I³⁻
+    if single:
+        return (body, int(digits) * sign(sg)) if len(digits) == 1 else (body + digits[:-1], int(digits[-1]) * sign(sg))
+    if len(digits) >= 2:
+        return body + digits[:-1], int(digits[-1]) * sign(sg)
+    return body + digits, sign(sg)
 
 
 def _oxidation_states(counts, charge):
@@ -1025,7 +1047,7 @@ def _gas_law(res, q):
     unit = vals.get(var + "1", (0, "", ""))[1]
     if var == "T":
         shown, unit_s = val, "K"
-        extra = [item(latex=rf"T_2 \approx {val - 273.15:.6g}\ ^\circ\mathrm{{C}}", text=f"T2 ≈ {val - 273.15:.6g} °C")]
+        extra = [item(latex=rf"T_2 \approx {val - 273.15:.6g}\ {{}}^\circ\mathrm{{C}}", text=f"T2 ≈ {val - 273.15:.6g} °C")]
     else:
         f = (_P_UNITS if var == "P" else _V_UNITS).get(unit.lower(), 1)
         shown, unit_s, extra = val / f, unit or ("Pa" if var == "P" else "L"), []
@@ -1037,9 +1059,199 @@ def _gas_law(res, q):
     return True
 
 
+
+# ---- Nernst equation for a couple « Cu2+/Cu », « Fe3+/Fe2+ »
+
+_COUPLE = re.compile(r"(?<![\w])([A-Z][a-z]?)\s*(\d?)\s*([+-])\s*/\s*([A-Z][a-z]?)\s*(?:(\d?)\s*([+-]))?(?![\w+-])")
+
+
+def _ion_key(el, z):
+    return el + ("" if z == 0 else (str(abs(z)) if abs(z) > 1 else "") + ("+" if z > 0 else "-"))
+
+
+def _conc_of(t, el, z):
+    """[Cu2+] = 0.01 M -> 0.01 (mol/L); also « [Cu^2+] », « [Cu²⁺] »."""
+    want = _ion_key(el, z)
+    for m in re.finditer(r"\[\s*([^\]]+?)\s*\]\s*(?:=|:)\s*" + _NUMF + r"\s*(mmol\s*/\s*L|mol\s*/\s*L|mol\s*\.\s*L\s*\^?\s*-1|M)?", t):
+        key = m.group(1).translate(str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-"))
+        key = re.sub(r"[\s^{}]", "", key)
+        key = re.sub(r"^([A-Z][a-z]?)\+(\d)$", r"\1\2+", key)
+        key = re.sub(r"^([A-Z][a-z]?)1([+-])$", r"\1\2", key)
+        if key == want:
+            v = _flt(m.group(2))
+            return v / 1000 if m.group(3) and m.group(3).lower().startswith("mmol") else v
+    return None
+
+
+def _nernst_couple(t, E0, Tk, res):
+    m = _COUPLE.search(t)
+    if not m or m.group(1) != m.group(4):
+        return False
+    el = m.group(1)
+    z_ox = (int(m.group(2)) if m.group(2) else 1) * (1 if m.group(3) == "+" else -1)
+    z_red = ((int(m.group(5)) if m.group(5) else 1) * (1 if m.group(6) == "+" else -1)) if m.group(6) else 0
+    n = z_ox - z_red
+    if n <= 0:
+        return False
+    c_ox = _conc_of(t, el, z_ox)
+    c_red = _conc_of(t, el, z_red) if z_red != 0 else 1.0
+    if c_ox is None or c_red is None:
+        raise ParseError(T("Donnez la concentration de chaque ion du couple, par ex. « équation de Nernst Cu2+/Cu E° = 0.34 V, [Cu2+] = 0.01 M »."))
+    if c_ox <= 0 or c_red <= 0:
+        raise ParseError(T("Les concentrations doivent être positives."))
+    ox_tex = _ion_tex(el, abs(z_ox), "+" if z_ox > 0 else "-")
+    ox_txt = _ion_txt(el, abs(z_ox), "+" if z_ox > 0 else "-")
+    red_tex = rf"\mathrm{{{el}}}" if z_red == 0 else _ion_tex(el, abs(z_red), "+" if z_red > 0 else "-")
+    red_txt = el if z_red == 0 else _ion_txt(el, abs(z_red), "+" if z_red > 0 else "-")
+    Qr = c_red / c_ox
+    k = _R_GAS * Tk / (n * _FARADAY)
+    E = E0 - k * math.log(Qr)
+    conc_tex = rf"[{ox_tex}] = {_gt(c_ox)}\ \mathrm{{mol/L}}" + ("" if z_red == 0 else rf",\ [{red_tex}] = {_gt(c_red)}\ \mathrm{{mol/L}}")
+    conc_txt = f"[{ox_txt}] = {_g(c_ox)} mol/L" + ("" if z_red == 0 else f", [{red_txt}] = {_g(c_red)} mol/L")
+    res.interpretation(rf"{ox_tex}/{red_tex},\ E^\circ = {E0:g}\ \mathrm{{V}},\ {conc_tex}", f"{ox_txt}/{red_txt}, E° = {E0:g} V, {conc_txt}")
+    n_tex = "" if n == 1 else str(n) + r"\,"
+    res.add(T("Demi-équation"), item(latex=rf"{ox_tex} + {n_tex}e^- \rightleftharpoons {red_tex}",
+                                    text=f"{ox_txt} + {'' if n == 1 else str(n) + ' '}e⁻ ⇌ {red_txt}", caption=T("n = %(n)s électron(s) échangé(s)", n=n)))
+    if z_red == 0:
+        f_tex = rf"E = E^\circ + \frac{{R T}}{{n F}} \ln [{ox_tex}]"
+        num_tex = rf"{E0:g} + \frac{{{_R_GAS:.3f} \times {Tk:g}}}{{{n} \times 96485}} \ln({_gt(c_ox)})"
+        f_txt = f"E = E° + (RT/nF) ln[{ox_txt}]"
+    else:
+        f_tex = rf"E = E^\circ + \frac{{R T}}{{n F}} \ln \frac{{[{ox_tex}]}}{{[{red_tex}]}}"
+        num_tex = rf"{E0:g} + \frac{{{_R_GAS:.3f} \times {Tk:g}}}{{{n} \times 96485}} \ln \frac{{{_gt(c_ox)}}}{{{_gt(c_red)}}}"
+        f_txt = f"E = E° + (RT/nF) ln([{ox_txt}]/[{red_txt}])"
+    res.add(T("Potentiel"), [item(latex=rf"{f_tex} = {num_tex} \approx {E:.4g}\ \mathrm{{V}}", text=f"{f_txt} ≈ {E:.4g} V")], primary=True)
+    dec = pick("0{,}0592", "0.0592")
+    log_arg = rf"[{ox_tex}]" if z_red == 0 else rf"\frac{{[{ox_tex}]}}{{[{red_tex}]}}"
+    res.add(T("À 25 °C"), item(latex=rf"E = E^\circ + \frac{{{dec}}}{{{n}}} \log_{{10}} {log_arg}",
+                               text=pick("E = E° + (0,0592/n) log", "E = E° + (0.0592/n) log") + (f"[{ox_txt}]" if z_red == 0 else f"([{ox_txt}]/[{red_txt}])")))
+    notes = [note(T("Quotient de réaction de la réduction Q = %(q)s.", q=f"1/[{ox_txt}]" if z_red == 0 else f"[{red_txt}]/[{ox_txt}]"))]
+    if z_red == 0:
+        notes.append(note(T("Le métal solide a une activité égale à 1.")))
+    notes.append(note(T("T = %(t)s K ; F = 96 485 C/mol, R = 8,314 J/(mol·K).", t=f"{Tk:g}")))
+    res.add(T("Remarques"), notes)
+    return True
+
+
+# ---- VSEPR (Gillespie) geometry of a molecule with one central atom
+
+_VALENCE = {"H": 1, "Be": 2, "B": 3, "Al": 3, "C": 4, "Si": 4, "Ge": 4, "Sn": 4, "N": 5, "P": 5, "As": 5, "Sb": 5, "O": 6, "S": 6,
+            "Se": 6, "Te": 6, "F": 7, "Cl": 7, "Br": 7, "I": 7, "Xe": 8, "Kr": 8}
+_PAULING = {"H": 2.20, "Be": 1.57, "B": 2.04, "Al": 1.61, "C": 2.55, "Si": 1.90, "Ge": 2.01, "Sn": 1.96, "N": 3.04, "P": 2.19, "As": 2.18,
+            "Sb": 2.05, "O": 3.44, "S": 2.58, "Se": 2.55, "Te": 2.10, "F": 3.98, "Cl": 3.16, "Br": 2.96, "I": 2.66, "Xe": 2.60, "Kr": 3.00}
+_TERMINAL_BONDS = {"H": 1, "F": 1, "Cl": 1, "Br": 1, "I": 1, "O": 2, "S": 2, "Se": 2, "N": 3}
+_VSEPR_SHAPES = {   # (X, E): (French, English, ideal angle)
+    (1, 0): ("linéaire", "linear", "180°"), (1, 1): ("linéaire", "linear", "180°"), (1, 2): ("linéaire", "linear", "180°"), (1, 3): ("linéaire", "linear", "180°"),
+    (2, 0): ("linéaire", "linear", "180°"), (3, 0): ("triangulaire plane", "trigonal planar", "120°"),
+    (2, 1): ("coudée", "bent", "< 120°"), (4, 0): ("tétraédrique", "tetrahedral", "109.5°"),
+    (3, 1): ("pyramidale à base triangulaire", "trigonal pyramidal", "< 109.5°"), (2, 2): ("coudée", "bent", "< 109.5°"),
+    (5, 0): ("bipyramide à base triangulaire", "trigonal bipyramidal", "90° ; 120°"), (4, 1): ("en bascule (tétraèdre déformé)", "seesaw", "< 90° ; < 120°"),
+    (3, 2): ("en T", "T-shaped", "< 90°"), (2, 3): ("linéaire", "linear", "180°"), (6, 0): ("octaédrique", "octahedral", "90°"),
+    (5, 1): ("pyramide à base carrée", "square pyramidal", "< 90°"), (4, 2): ("plan carré", "square planar", "90°"),
+}
+_DOMAINS = {2: ("linéaire", "linear", "sp"), 3: ("triangulaire plane", "trigonal planar", "sp²"), 4: ("tétraédrique", "tetrahedral", "sp³"),
+            5: ("bipyramide à base triangulaire", "trigonal bipyramidal", "sp³d"), 6: ("octaédrique", "octahedral", "sp³d²")}
+_MEASURED_ANGLE = {"NH3": "107°", "H2O": "104.5°", "H2S": "92°", "SO2": "119°", "O3": "117°", "PCl3": "100°", "NF3": "102°",
+                   "PH3": "93.5°", "H3O+": "113°", "SF4": "102° ; 173°", "ClF3": "87.5°"}
+_MOLECULE_NAMES = {"eau": "H2O", "water": "H2O", "ammoniac": "NH3", "ammonia": "NH3", "methane": "CH4", "méthane": "CH4",
+                   "dioxyde de carbone": "CO2", "carbon dioxide": "CO2", "dioxyde de soufre": "SO2", "sulfur dioxide": "SO2",
+                   "trioxyde de soufre": "SO3", "sulfur trioxide": "SO3", "ozone": "O3", "trifluorure de bore": "BF3", "boron trifluoride": "BF3",
+                   "hexafluorure de soufre": "SF6", "sulfur hexafluoride": "SF6", "pentachlorure de phosphore": "PCl5",
+                   "phosphorus pentachloride": "PCl5", "tetrafluorure de xenon": "XeF4", "tétrafluorure de xénon": "XeF4",
+                   "xenon tetrafluoride": "XeF4", "ion ammonium": "NH4+", "ammonium": "NH4+", "ion carbonate": "CO3^2-", "carbonate": "CO3^2-",
+                   "ion nitrate": "NO3-", "nitrate": "NO3-", "ion sulfate": "SO4^2-", "sulfate": "SO4^2-", "sulfure d'hydrogene": "H2S",
+                   "sulfure d'hydrogène": "H2S", "hydrogen sulfide": "H2S", "formaldehyde": "CH2O", "formaldéhyde": "CH2O", "methanal": "CH2O",
+                   "méthanal": "CH2O", "ion hydronium": "H3O+", "ion oxonium": "H3O+", "hydronium": "H3O+", "phosphine": "PH3",
+                   "acide cyanhydrique": "HCN", "hydrogen cyanide": "HCN"}
+_VSEPR_RE = re.compile(r"vsepr|gillespie|g[eé]om[eé]trie\s+(?:mol[eé]culaire|de\s+(?:la\s+)?mol[eé]cule|spatiale)|molecular\s+(?:geometry|shape)|"
+                       r"forme\s+(?:g[eé]om[eé]trique\s+)?de\s+la\s+mol[eé]cule|shape\s+of\s+(?:the\s+)?(?:molecule|ion)|hybridation|hybridi[sz]ation|"
+                       r"\baxe\s+notation|notation\s+axe", re.I)
+
+
+def _vsepr_charge(text):
+    return _formula_charge(text)
+
+
+def _vsepr(t, low, res):
+    if not _VSEPR_RE.search(t) and not re.match(r"^(?:la\s+)?g[eé]om[eé]trie\s+(?:de\s+(?:l'|la\s+|le\s+)?)?(?:mol[eé]cule\s+)?[A-Z][A-Za-z0-9]*\s*(?:\^?\d*[+-])?$|"
+                                                r"^(?:the\s+)?shape\s+of\s+[A-Z][A-Za-z0-9]*\s*(?:\^?\d*[+-])?$", t):
+        return False
+    name = next((v for k, v in sorted(_MOLECULE_NAMES.items(), key=lambda kv: -len(kv[0])) if re.search(rf"\b{re.escape(k)}\b", low)), None)
+    cand = name or next((m.group(0) for m in re.finditer(r"(?<![\w])[A-Z][A-Za-z0-9()]*(?:\s*\^?\s*[\d⁰¹²³⁴⁵⁶⁷⁸⁹]*\s*[+\-⁺⁻](?![\w]))?", t)
+                         if m.group(0).strip() not in ("VSEPR", "AXE", "AX", "VSEPR:")
+                         and re.fullmatch(r"(?:[A-Z][a-z]?\d*)+\s*\^?\s*[\d⁰¹²³⁴⁵⁶⁷⁸⁹]*\s*[+\-⁺⁻]?", m.group(0).strip())), None)
+    if cand is None:
+        raise ParseError(T("Donnez la formule de la molécule, par ex. « géométrie VSEPR de NH3 »."))
+    formula, charge = _vsepr_charge(cand)
+    try:
+        counts = chem.parse_formula(formula)
+    except chem.FormulaError:
+        raise ParseError(T("Formule non reconnue : %(f)s.", f=cand))
+    if any(e not in _VALENCE for e in counts):
+        raise ParseError(T("Le modèle VSEPR n'est proposé ici que pour les éléments des blocs s et p usuels."))
+    total = sum(counts.values())
+    if total == 1:
+        raise ParseError(T("Il faut au moins deux atomes."))
+    heavy = [e for e in counts if e != "H"]
+    if len(counts) == 1:              # O3, I3-: one of the atoms is central
+        central = heavy[0]
+        ligands = {central: counts[central] - 1}
+    else:
+        singles = [e for e in heavy if counts[e] == 1]
+        if not singles:
+            raise ParseError(T("Plusieurs atomes centraux : le modèle VSEPR s'applique à chaque atome séparément (une molécule à un seul atome central est attendue ici)."))
+        central = min(singles, key=lambda e: _PAULING[e])
+        ligands = {e: k for e, k in counts.items() if e != central}
+    if total == 2:
+        X = 1
+    else:
+        X = sum(ligands.values())
+    used = sum(_TERMINAL_BONDS.get(e, 1) * k for e, k in ligands.items())
+    free = _VALENCE[central] - charge - used
+    if free < 0:
+        raise ParseError(T("Structure de Lewis inhabituelle pour %(f)s : le décompte simple des électrons ne s'applique pas.", f=cand))
+    radical = free % 2 == 1
+    E = (free + 1) // 2
+    if (X, E) not in _VSEPR_SHAPES:
+        raise ParseError(T("Plus de six domaines électroniques autour de l'atome central : non traité."))
+    fr_shape, en_shape, angle = _VSEPR_SHAPES[(X, E)]
+    sym = (formula + (f"^{abs(charge) if abs(charge) > 1 else ''}{'+' if charge > 0 else '-'}" if charge else ""))
+    f_tex = chem.formula_latex(formula) + (rf"^{{{abs(charge) if abs(charge) > 1 else ''}{'+' if charge > 0 else '-'}}}" if charge else "")
+    key = formula + ("+" if charge == 1 else "")
+    res.interpretation(f_tex, sym)
+    axe_tex = rf"\mathrm{{AX_{{{X}}}E_{{{E}}}}}"
+    res.add(T("Géométrie"), [item(latex=rf"\text{{{pick(fr_shape, en_shape)}}}\quad ({axe_tex})", text=f"{pick(fr_shape, en_shape)} (AX{X}E{E})")], primary=True)
+    steric = X + E
+    det = [item(latex=axe_tex, text=f"AX{X}E{E}", caption=T("notation VSEPR : %(x)s atome(s) lié(s), %(e)s doublet(s) non liant(s)", x=X, e=E))]
+    if total > 2 and steric in _DOMAINS:
+        dfr, den, hyb = _DOMAINS[steric]
+        det.append(note(T("%(n)s domaines électroniques : figure de répulsion %(f)s, hybridation %(h)s.", n=steric, f=pick(dfr, den), h=hyb)))
+    det.append(note(T("Angle de liaison : %(a)s", a=angle.replace(".", ",") if pick(1, 0) else angle)
+                    + ((pick(" (mesuré : ", " (measured: ") + (_MEASURED_ANGLE[key].replace(".", ",") if pick(1, 0) else _MEASURED_ANGLE[key]) + ")") if key in _MEASURED_ANGLE else "")))
+    res.add(T("Détails"), det)
+    bonds = pick(" + ", " + ").join(f"{k} × {e} ({_TERMINAL_BONDS.get(e, 1)} e⁻)" for e, k in ligands.items())
+    calc_txt = T("Électrons de valence de %(c)s : %(v)s", c=central, v=_VALENCE[central]) + (pick(f", charge {charge:+d}", f", charge {charge:+d}") if charge else "") \
+        + pick(" ; engagés dans les liaisons : ", "; used in bonds: ") + bonds + f" = {used}" \
+        + pick(" ; doublets non liants : ", "; lone pairs: ") + f"({_VALENCE[central]}{' − ' + str(charge) if charge > 0 else (' + ' + str(-charge) if charge < 0 else '')} − {used})/2 = " \
+        + (f"{free}/2 → {E}" if radical else f"{E}")
+    res.add(T("Calcul"), note(calc_txt))
+    symmetric = len(ligands) == 1 and (E == 0 or (X, E) in ((2, 3), (4, 2)))
+    pol = T("Ion : la notion de molécule polaire ne s'applique pas directement.") if charge else \
+        T("Molécule apolaire : les moments dipolaires des liaisons se compensent.") if symmetric or total == 2 and len(counts) == 1 else T("Molécule polaire.")
+    notes = [note(pol)]
+    if radical:
+        notes.append(note(T("Nombre impair d'électrons : un électron célibataire compte comme un domaine (radical).")))
+    notes.append(note(T("Modèle VSEPR (Gillespie) : les doublets liants et non liants se repoussent ; les doublets non liants referment les angles. "
+                        "Liaisons doubles comptées pour O et S terminaux, triple pour N.")))
+    res.add(T("Remarques"), notes)
+    return True
+
+
 def handle_chemistry_calc(q, res):
     t = q.strip().rstrip(" ?.")
     low = t.lower().replace("’", "'")
+    if _vsepr(t, low, res):
+        return True
     # empirical formula from mass percentages
     if re.match(r"^(?:la\s+)?(?:formule\s+(?:brute|empirique|minimale)|empirical\s+formula|simplest\s+formula)\b", low) and "%" in t:
         pairs = re.findall(r"\b([A-Z][a-z]?)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*%", t) or [(e, v) for v, e in re.findall(r"(\d+(?:\.\d+)?)\s*%\s*(?:de\s+|of\s+)?([A-Z][a-z]?)\b", t)]
@@ -1099,10 +1311,12 @@ def handle_chemistry_calc(q, res):
                      text=", ".join(f"{e}{colon()}{_signed_txt(states[e])}" for e in chem.element_order(counts, formula))), primary=not target)
         if unknown:
             u = unknown[0]
-            terms = " + ".join(f"{counts[e]} × ({_signed_txt(states[e])})" for e in chem.element_order(counts, formula) if e != u)
-            res.add(T("Calcul"), item(latex=rf"{counts[u]}\,x + " + " + ".join(rf"{counts[e]} \times ({_signed(states[e])})" for e in chem.element_order(counts, formula) if e != u)
+            others = [e for e in chem.element_order(counts, formula) if e != u]
+            terms = " + ".join((f"{counts[e]} × " if counts[e] > 1 else "") + f"({_signed_txt(states[e])})" for e in others)
+            res.add(T("Calcul"), item(latex=(rf"{counts[u]}\,x + " if counts[u] > 1 else "x + ")
+                                      + " + ".join((rf"{counts[e]} \times " if counts[e] > 1 else "") + rf"({_signed(states[e])})" for e in others)
                                       + rf" = {charge} \;\Rightarrow\; x = {_signed(states[u])}",
-                                      text=f"{counts[u]} x + {terms} = {charge} ⇒ x = {states[u]}"))
+                                      text=(f"{counts[u]} x + " if counts[u] > 1 else "x + ") + f"{terms} = {charge} ⇒ x = {_signed_txt(states[u])}"))
         res.add(T("Règles utilisées"), note(T("O : −2 (−1 dans les peroxydes), H : +1 (−1 dans les hydrures métalliques), F : −1, alcalins : +1, alcalino-terreux : +2 ; la somme vaut la charge de l'espèce.")))
         return True
     # gas laws
@@ -1187,6 +1401,8 @@ def handle_chemistry_calc(q, res):
         E0, n, Qr = num(r"E\s*[°0º]|E\s*_?\s*0|E\s*\^?\s*°"), num(r"\bn"), num(r"\bQ")
         temps = re.search(r"T\s*=\s*(\d+(?:\.\d+)?)\s*(K|°\s*C)?", t)
         Tk = (float(temps.group(1)) + (273.15 if temps.group(2) and "C" in temps.group(2) else 0)) if temps else 298.15
+        if E0 is not None and (n is None or Qr is None) and _nernst_couple(t, E0, Tk, res):
+            return True
         if E0 is None or n is None or Qr is None or Qr <= 0:
             raise ParseError(T("Donnez E°, n et Q, par ex. « équation de Nernst E0 = 0,34 V, n = 2, Q = 0,01 »."))
         E = E0 - _R_GAS * Tk / (n * _FARADAY) * math.log(Qr)
@@ -1529,9 +1745,15 @@ def handle_chemistry_kinetics(q, res):
                                    text=f"{ks_txt} = [{_ion_txt(cat, zc, '+')}]{str(x).translate(sup) if x > 1 else ''}[{_ion_txt(an, za, '-')}]{str(y).translate(sup) if y > 1 else ''} = "
                                         + (f"{coef} " if coef > 1 else "") + "s" + str(x + y).translate(sup)))
         res.add(T("Solubilité molaire"), _fq(s, r"\mathrm{mol/L}", "mol/L"), primary=True)
-        res.add(T("Autres valeurs"), [_fq(s * M, r"\mathrm{g/L}", "g/L", caption=T("solubilité massique (M = %(m)s g/mol)", m=f"{M:.2f}")),
-                                      _fq(x * s, r"\mathrm{mol/L}", "mol/L", caption=f"[{_ion_txt(cat, zc, '+')}]"),
-                                      _fq(y * s, r"\mathrm{mol/L}", "mol/L", caption=f"[{_ion_txt(an, za, '-')}]")])
+        others = [_fq(s * M, r"\mathrm{g/L}", "g/L", caption=T("solubilité massique (M = %(m)s g/mol)", m=f"{M:.2f}"))]
+        if x > 1:
+            others.append(_fq(x * s, r"\mathrm{mol/L}", "mol/L", caption=f"[{_ion_txt(cat, zc, '+')}] = {x} s"))
+        if y > 1:
+            others.append(_fq(y * s, r"\mathrm{mol/L}", "mol/L", caption=f"[{_ion_txt(an, za, '-')}] = {y} s"))
+        ones = [_ion_txt(i, z, sg) for i, z, sg, k in ((cat, zc, "+", x), (an, za, "-", y)) if k == 1]
+        if ones:
+            others.append(note(" = ".join(f"[{i}]" for i in ones) + " = s"))
+        res.add(T("Autres valeurs"), others)
         res.add(T("Remarque"), note(T("Dans l'eau pure à 25 °C ; un ion commun déjà présent diminue la solubilité.")))
         return True
     # ---- pH of a weak acid or base from Ka / pKa

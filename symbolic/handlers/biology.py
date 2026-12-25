@@ -625,7 +625,9 @@ def _bacteria(q, low, res):
 
 
 def _heart_rate(q, low, res):
-    if not re.search(r"fr[eé]quence\s+cardiaque\s+max|fc\s*max|maximum\s+heart\s+rate|max(?:imal)?\s+heart\s+rate|\bmhr\b|\bhr\s*max", low):
+    zones_asked = bool(re.search(r"zones?\s+(?:de\s+)?(?:fr[eé]quence\s+cardiaque|cardiaques?|d'entra[iî]nement\s+cardiaque)|heart\s+rate\s+zones?|\bhr\s+zones?|"
+                                 r"karvonen|fr[eé]quence\s+cardiaque\s+(?:cible|d'entra[iî]nement)|target\s+heart\s+rate|training\s+heart\s+rate", low))
+    if not zones_asked and not re.search(r"fr[eé]quence\s+cardiaque\s+max|fc\s*max|maximum\s+heart\s+rate|max(?:imal)?\s+heart\s+rate|\bmhr\b|\bhr\s*max", low):
         return False
     ma = re.search(r"(\d+)\s*(?:ans|years?|yo\b|y/o|-year-old)|(?:[âa]ge|aged?)\s*(?:de\s+|of\s+|=\s*)?(\d+)", low)
     if not ma:
@@ -636,26 +638,42 @@ def _heart_rate(q, low, res):
     hr = 220 - A
     tanaka = 208 - sp.Rational(7, 10) * A
     bpm = pick("bpm", "bpm")
-    res.interpretation(rf"\text{{{T('fréquence cardiaque maximale')}}}\colon\; {_f(A)[0]}\ \text{{{T('ans')}}}", f"{T('fréquence cardiaque maximale')}{colon()}{_f(A)[1]} {T('ans')}")
-    res.add(T("Fréquence cardiaque maximale"), [item(latex=rf"FC_{{\max}} = 220 - {_f(A)[0]} = {_f(hr)[0]}\ \mathrm{{{bpm}}}" if pick("fr", "en") == "fr"
-                                                     else rf"HR_{{\max}} = 220 - {_f(A)[0]} = {_f(hr)[0]}\ \mathrm{{bpm}}",
-                                                     text=f"{pick('FCmax', 'HRmax')} = 220 − {_f(A)[1]} = {_f(hr)[1]} bpm", caption=T("formule classique (Fox)")),
-                                                item(latex=rf"208 - 0.7 \times {_f(A)[0]} {_ap(tanaka)[0]}\ \mathrm{{bpm}}", text=f"208 − 0.7 × {_f(A)[1]} {_ap(tanaka)[1]} bpm",
-                                                     caption=T("formule de Tanaka (2001), plus juste après 40 ans"))], primary=True)
+    rest = _param(low, r"(?:fc\s+|fr[eé]quence\s+(?:cardiaque\s+)?)?(?:au\s+|de\s+)?repos|resting(?:\s+heart\s+rate|\s+hr)?|rest")
+    karvonen = rest is not None and 0 < rest < hr
+    res.interpretation(rf"\text{{{T('fréquence cardiaque maximale')}}}\colon\; {_f(A)[0]}\ \text{{{T('ans')}}}" if not zones_asked else
+                       rf"\text{{{T('zones de fréquence cardiaque')}}}\colon\; {_f(A)[0]}\ \text{{{T('ans')}}}"
+                       + (rf",\ \text{{{T('repos')}}}\ {_f(rest)[0]}\ \mathrm{{bpm}}" if karvonen else ""),
+                       (f"{T('fréquence cardiaque maximale')}{colon()}{_f(A)[1]} {T('ans')}" if not zones_asked else
+                        f"{T('zones de fréquence cardiaque')}{colon()}{_f(A)[1]} {T('ans')}" + (f", {T('repos')} {_f(rest)[1]} bpm" if karvonen else "")))
+    max_items = [item(latex=rf"FC_{{\max}} = 220 - {_f(A)[0]} = {_f(hr)[0]}\ \mathrm{{{bpm}}}" if pick("fr", "en") == "fr"
+                      else rf"HR_{{\max}} = 220 - {_f(A)[0]} = {_f(hr)[0]}\ \mathrm{{bpm}}",
+                      text=f"{pick('FCmax', 'HRmax')} = 220 − {_f(A)[1]} = {_f(hr)[1]} bpm", caption=T("formule classique (Fox)")),
+                 item(latex=rf"208 - 0.7 \times {_f(A)[0]} {_ap(tanaka)[0]}\ \mathrm{{bpm}}", text=f"208 − 0.7 × {_f(A)[1]} {_ap(tanaka)[1]} bpm",
+                      caption=T("formule de Tanaka (2001), plus juste après 40 ans"))]
+    if not zones_asked:
+        res.add(T("Fréquence cardiaque maximale"), max_items, primary=True)
     zones = [(50, 60, T("récupération")), (60, 70, T("endurance fondamentale")), (70, 80, T("aérobie")), (80, 90, T("seuil")), (90, 100, T("effort maximal"))]
+
+    def at(p):
+        return rest + (hr - rest) * sp.Rational(p, 100) if karvonen else hr * sp.Rational(p, 100)
     tbl = item(latex=r"\begin{array}{c|c|l}\% & \mathrm{bpm} & \text{" + T("zone") + r"} \\ \hline "
-               + r" \\ ".join(rf"{lo}\text{{–}}{hi} & {_f(hr * lo / 100, 3)[0]}\text{{–}}{_f(hr * hi / 100, 3)[0]} & \text{{{name}}}" for lo, hi, name in zones) + r"\end{array}",
-               text=pick(" ; ", "; ").join(f"{lo}–{hi} %{colon()}{_f(hr * lo / 100, 3)[1]}–{_f(hr * hi / 100, 3)[1]} bpm ({name})" for lo, hi, name in zones))
-    tbl["narrow"] = r"\begin{array}{c|c}\% & \mathrm{bpm} \\ \hline " + r" \\ ".join(rf"{lo}\text{{–}}{hi} & {_f(hr * lo / 100, 3)[0]}\text{{–}}{_f(hr * hi / 100, 3)[0]}"
+               + r" \\ ".join(rf"{lo}\text{{–}}{hi} & {_f(at(lo), 3)[0]}\text{{–}}{_f(at(hi), 3)[0]} & \text{{{name}}}" for lo, hi, name in zones) + r"\end{array}",
+               text=pick(" ; ", "; ").join(f"{lo}–{hi} %{colon()}{_f(at(lo), 3)[1]}–{_f(at(hi), 3)[1]} bpm ({name})" for lo, hi, name in zones),
+               caption=(T("méthode de Karvonen : %% de la réserve cardiaque (FCmax − FC repos = %(r)s bpm)", r=_f(hr - rest)[1]) if karvonen else
+                        T("en % de la FC maximale (220 − âge)")))
+    tbl["narrow"] = r"\begin{array}{c|c}\% & \mathrm{bpm} \\ \hline " + r" \\ ".join(rf"{lo}\text{{–}}{hi} & {_f(at(lo), 3)[0]}\text{{–}}{_f(at(hi), 3)[0]}"
                                                                                 for lo, hi, _ in zones) + r"\end{array}"
-    res.add(T("Zones d'entraînement"), tbl)
-    rest = _param(low, r"(?:fc\s+)?(?:au\s+)?repos|resting(?:\s+heart\s+rate)?|rest")
+    res.add(T("Zones d'entraînement"), tbl, primary=zones_asked)
+    if zones_asked:
+        res.add(T("Fréquence cardiaque maximale"), max_items)
     extra = []
-    if rest is not None and rest < hr:
+    if karvonen:
         extra.append(item(latex=rf"FC_{{\mathrm{{cible}}}} = FC_{{\mathrm{{repos}}}} + p\,(FC_{{\max}} - FC_{{\mathrm{{repos}}}})" if pick("fr", "en") == "fr"
                           else r"HR_{\mathrm{target}} = HR_{\mathrm{rest}} + p\,(HR_{\max} - HR_{\mathrm{rest}})",
                           text=pick("FC cible = FC repos + p (FCmax − FC repos)", "HR target = HR rest + p (HRmax − HR rest)"),
                           caption=T("méthode de Karvonen : réserve de %(r)s bpm", r=_f(hr - rest)[1])))
+    elif zones_asked:
+        extra.append(note(T("Donnez la fréquence de repos (« repos 60 ») pour des zones selon la méthode de Karvonen, plus individuelles.")))
     extra.append(note(T("Estimations moyennes : l'écart-type est d'environ 10 bpm ; seule une épreuve d'effort mesure la vraie valeur.")))
     res.add(T("Remarque"), extra)
     return True
@@ -693,7 +711,7 @@ def _drip(q, low, res):
 def handle_biology(q, res):
     low = q.lower().replace("’", "'")
     if not re.search(r"\bsir\b|reproduction|immunit|hardy|punnett|[eé]chiquier|croisement|\bcross\b|hybrid|plasma|pharmaco|dose|m[eé]tabolisme|metabolic|"
-                     r"\bbmr\b|mifflin|harris|lotka|pr[eé]dat|bact[eé]ri|doubl|g[eé]n[eé]ration|cardiaque|heart|\bhr\b|perfusion|drip|infusion|\br_?0\b|"
+                     r"\bbmr\b|mifflin|harris|lotka|pr[eé]dat|bact[eé]ri|doubl|g[eé]n[eé]ration|cardiaque|heart|\bhr\b|karvonen|perfusion|drip|infusion|\br_?0\b|"
                      r"[eé]pid[eé]mi|energ", low):
         return False
     return bool(_sir(q, low, res) or _reproduction(q, low, res) or _hardy_weinberg(q, low, res) or _punnett(q, low, res)

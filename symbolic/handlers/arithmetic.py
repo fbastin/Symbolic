@@ -1618,12 +1618,26 @@ def _bit_operations(q, low, res):
            (r"and|et\s+(?:bit\s+[aà]\s+bit|logique)|&", "and", "∧"), (r"or|ou\s+(?:bit\s+[aà]\s+bit|logique)|\|", "or", "∨"),
            (r"<<|shl|d[eé]calage\s+[aà]\s+gauche\s+de", "shl", "≪"), (r">>|shr|d[eé]calage\s+[aà]\s+droite\s+de", "shr", "≫")]
     tok = r"(0b[01]+|0x[0-9a-f]+|0o[0-7]+|\d+)"
+    # shifts in words: « décalage à gauche de 5 de 3 bits », « décaler 5 de 3 bits vers la droite », "5 left shift 3", "shift 5 left by 3"
+    sh = (re.match(rf"^(?:le\s+)?d[eé]calage\s+(?:binaire\s+)?[aà]\s+(gauche|droite)\s+(?:de\s+)?{tok}\s+(?:de|par)\s+{tok}(?:\s+bits?)?$", low)
+          or re.match(rf"^d[eé]caler\s+{tok}\s+de\s+{tok}\s+bits?\s+(?:vers\s+la\s+|[aà]\s+)(gauche|droite)$", low)
+          or re.match(rf"^{tok}\s+d[eé]cal[eé]\s+de\s+{tok}\s+bits?\s+(?:vers\s+la\s+|[aà]\s+)(gauche|droite)$", low)
+          or re.match(rf"^{tok}\s+(left|right)\s+shift(?:ed)?\s+(?:by\s+)?{tok}(?:\s+bits?)?$", low)
+          or re.match(rf"^{tok}\s+shifted\s+(left|right)\s+by\s+{tok}(?:\s+bits?)?$", low)
+          or re.match(rf"^(?:bit\s+)?shift\s+{tok}\s+(left|right)\s+by\s+{tok}(?:\s+bits?)?$", low)
+          or re.match(rf"^(left|right)\s+shift\s+(?:of\s+)?{tok}\s+by\s+{tok}(?:\s+bits?)?$", low))
+    if sh:
+        g = sh.groups()
+        word = next(x for x in g if x in ("gauche", "droite", "left", "right"))
+        nums = [x for x in g if x not in ("gauche", "droite", "left", "right")]
+        low = f"{nums[0]} {'<<' if word in ('gauche', 'left') else '>>'} {nums[1]}"
+        q = low
     for pat, op, sym in ops:
         m = re.match(rf"^{tok}\s*(?:{pat})\s*{tok}(?:\s+(?:bit\s+[aà]\s+bit|bitwise|en\s+binaire|in\s+binary))?$", low)
         if not m:
             continue
         a, b = _int_token(m.group(1)), _int_token(m.group(2))
-        if op in ("and", "or") and not re.search(r"0b|0x|bit|binaire|binary|&|\|", low):
+        if op in ("and", "or") and not re.search(r"0b|0x|bit|binaire|binary|&|\|", low) and not re.search(r"\d\s+(?:AND|OR)\s+\d", q):
             return False                     # « 12 and 5 » is not obviously bitwise: leave it to the other handlers
         if op in ("shl", "shr"):
             if b > 4096:

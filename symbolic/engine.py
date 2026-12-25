@@ -31,6 +31,7 @@ from .handlers.calculus import (handle_calculus_methods, handle_analysis_extras,
 from .handlers.chemistry import handle_chemistry_kinetics, handle_chemistry_calc, handle_chemistry, handle_chemistry_lycee, handle_element, handle_solutions
 from .handlers.complex_analysis import handle_complex_analysis
 from .handlers.complex_numbers import handle_complex_forms, handle_complex_parts, handle_nth_roots
+from .handlers.computing import handle_computing
 from .handlers.dates import _fridays_13th, handle_date_extras, handle_dates
 from .handlers.everyday import (handle_word_problems, handle_finance_more, handle_angle_conversion, handle_compound_interest, handle_everyday_conversions, handle_everyday_extras,
                                 handle_everyday_more, handle_everyday_phrasings, handle_fraction_of, handle_greeting,
@@ -55,6 +56,11 @@ from .handlers.multivariable import (handle_multiple_integral, handle_vector_cal
 from .handlers.markets import handle_market_finance
 from .handlers.economics import handle_economics
 from .handlers.biology import handle_biology
+from .handlers.engineering import handle_engineering_physics
+from .handlers.music import handle_music
+from .handlers.sport import handle_sport
+from .handlers.weather import handle_weather
+from .handlers.ephemerides import handle_ephemerides
 from .handlers.operations import handle_operations_research
 from .handlers.signals import handle_signals_electronics
 from .handlers.numerical import handle_linear_programming, handle_newton, handle_numerical_methods, handle_quadrature, split_numeric_request
@@ -87,6 +93,8 @@ def handle_early_requests(q, res):
 HANDLERS[:] = [
     handle_temperature,
     handle_greeting,
+    handle_weather,
+    handle_ephemerides,
     handle_geography,
     handle_out_of_scope,
     handle_early_requests,
@@ -104,6 +112,7 @@ HANDLERS[:] = [
     handle_everyday_conversions,
     handle_operations_research,
     handle_signals_electronics,
+    handle_computing,
     handle_graphs,
     handle_counting_principles,
     handle_coding,
@@ -127,6 +136,9 @@ HANDLERS[:] = [
     handle_economics,
     handle_astronomy,
     handle_biology,
+    handle_engineering_physics,
+    handle_music,
+    handle_sport,
     handle_p_value,
     handle_probability_extras,
     handle_math_constant,

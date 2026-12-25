@@ -795,9 +795,10 @@ def _ieee_round(v, mbits, ebits):
         e += 1
     if e > emax:
         return s, 2 ** ebits - 1, 0, None
+    sign = -1 if s else 1
     if Mi >= 2 ** mbits:
-        return s, e + bias, Mi - 2 ** mbits, Fraction(Mi) * Fraction(2) ** (e - mbits)
-    return s, 0, Mi, Fraction(Mi) * Fraction(2) ** (e - mbits)
+        return s, e + bias, Mi - 2 ** mbits, sign * Fraction(Mi) * Fraction(2) ** (e - mbits)
+    return s, 0, Mi, sign * Fraction(Mi) * Fraction(2) ** (e - mbits)
 
 
 def _exact_decimal(fr):

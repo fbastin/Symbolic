@@ -412,7 +412,9 @@ def clean_query(q: str) -> str:
     q = q.strip().replace("’", "'").replace("œ", "oe").replace("Œ", "Oe").replace("æ", "ae").replace("Æ", "Ae")
     q = re.sub(r"\s+", " ", q)
     q = normalize_numbers(q)
-    if not re.search(r"\d\s*(?:\.\.\.|…)$", q):
+    if re.search(r"morse", q, re.I):
+        q = re.sub(r"\s*\?+$", "", q)          # Morse ends with dots: keep them
+    elif not re.search(r"\d\s*(?:\.\.\.|…)$", q):
         q = re.sub(r"[?.!]+$", lambda m: "" if "!" not in m.group(0) else m.group(0), q).strip()
     prev = None
     while prev != q:

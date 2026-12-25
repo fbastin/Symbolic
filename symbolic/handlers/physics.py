@@ -246,7 +246,7 @@ def _phys_pods(res, title, formula_tex, formula_txt, numeric_tex, value, unit_te
 def _q(v, unit_tex, unit_txt, caption=None):
     lt, tt, exact = _sci(v)
     sep = "" if unit_txt == "°" else " "
-    return item(latex=("" if exact else r"\approx ") + ((lt + ("" if unit_txt == "°" else r"\;") + unit_tex) if unit_tex else lt),
+    return item(latex=("" if exact else r"\approx ") + ((lt + ("" if unit_txt == "°" else r"\;") + ("{}" if unit_tex.startswith("^") and unit_txt != "°" else "") + unit_tex) if unit_tex else lt),
                 text=("" if exact else "≈ ") + (f"{tt}{sep}{unit_txt}" if unit_txt else tt), caption=caption)
 
 
@@ -261,9 +261,9 @@ def handle_physics(q, res):
     if re.fullmatch(r"(?:le\s+|the\s+)?(?:z[eé]ro\s+absolu|absolute\s+zero)\s*\??", low):
         res.interpretation(T(r"\text{zéro absolu}"), T("zéro absolu"))
         res.add(T("Valeur"), [item(latex=r"0\;\mathrm{K}", text="0 K"),
-                              item(latex=r"-273{,}15\;^\circ\mathrm{C}" if pick("fr", "en") == "fr" else r"-273.15\;^\circ\mathrm{C}",
+                              item(latex=r"-273{,}15\;{}^\circ\mathrm{C}" if pick("fr", "en") == "fr" else r"-273.15\;{}^\circ\mathrm{C}",
                                    text=pick("−273,15 °C", "−273.15 °C")),
-                              item(latex=r"-459{,}67\;^\circ\mathrm{F}" if pick("fr", "en") == "fr" else r"-459.67\;^\circ\mathrm{F}",
+                              item(latex=r"-459{,}67\;{}^\circ\mathrm{F}" if pick("fr", "en") == "fr" else r"-459.67\;{}^\circ\mathrm{F}",
                                    text=pick("−459,67 °F", "−459.67 °F"))], primary=True)
         res.add(T("Définition"), note(T("Température la plus basse possible : l'agitation thermique y est minimale.")))
         return True
@@ -449,6 +449,8 @@ _TEMP_TOKEN = re.compile(r"(?<![\w.])(-?\d+(?:\.\d+)?)\s*(?:°\s*([CF])|degr[eé
 
 def _interp_parts(res, label, parts, extra=None):
     """« loi de Coulomb : q₁ = 1 µC, q₂ = 2 µC, d = 10 cm », from (symbol, text as typed) pairs."""
+    sup = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")      # « 10 m^2 » → « 10 m² »: no ^ inside \text
+    parts = [(sym, re.sub(r"\^\(?(-?\d+)\)?", lambda m: m.group(1).translate(sup), v)) for sym, v in parts]
     lat = r",\; ".join(rf"{sym} = \text{{{v}}}" for sym, v in parts)
     res.interpretation(rf"\text{{{label}}}\colon\; {lat}" + (rf"\ (\text{{{extra}}})" if extra else ""),
                        label + pick(" : ", ": ") + ", ".join(f"{sym} = {v}" for sym, v in parts) + (f" ({extra})" if extra else ""))
@@ -1882,7 +1884,8 @@ def handle_thermo_circuits(q, res):
         return True
     # ---- moment of inertia, angular momentum, rotational kinetic energy
     if re.search(r"moment\s+d'inertie|moment\s+of\s+inertia|rotational\s+inertia|moment\s+cinetique|angular\s+momentum|"
-                 r"energie\s+cinetique\s+de\s+rotation|rotational\s+kinetic\s+energy", low):
+                 r"energie\s+cinetique\s+de\s+rotation|rotational\s+kinetic\s+energy", low) \
+            and not re.search(r"\bsection|quadratique|second\s+moment|area\s+moment|\bpoutre|\bbeam\b|\bprofil", low):   # second moment of area: handle_engineering_physics
         shape = next((s for s in _INERTIA if re.search(s[0], low)), None)
         w, w_raw = _omega(q)
         if "m" not in vals:
@@ -1961,11 +1964,11 @@ def handle_thermo_circuits(q, res):
         return True
     # ---- Poiseuille's law
     if re.search(r"poiseuille", low):
-        r_, r_raw = _labelled_length(q, r"rayon|radius")
+        r_, r_raw = _labelled_length(q, r"rayon|radius|\b[rR](?=\s*=)")
         if r_ is None:
-            d_, d_raw = _labelled_length(q, r"diam[eè]tre|diameter")
+            d_, d_raw = _labelled_length(q, r"diam[eè]tre|diameter|\b[dD](?=\s*=)")
             r_, r_raw = (d_ / 2, d_raw) if d_ is not None else (None, None)
-        L_, L_raw = _labelled_length(q, r"longueur|length|long")
+        L_, L_raw = _labelled_length(q, r"longueur|length|long|\bL(?=\s*=)")
         fl = next((k for k in sorted(_FLUIDS, key=len, reverse=True) if re.search(rf"\b{k}\b", low)), None)
         meta = re.search(r"(?:η|eta|viscosit[eé]|viscosity|μ)\s*(?:=|:|de|of)?\s*(\d+(?:\.\d+)?(?:\s*[eE]\s*-?\d+)?)\s*(mPa\s*\.?\s*s|Pa\s*\.?\s*s)?", q, re.I)
         eta = (sp.Rational(meta.group(1).replace(" ", "")) * (sp.Rational(1, 1000) if meta.group(2) and meta.group(2).lower().startswith("m") else 1)) if meta \
@@ -1981,10 +1984,20 @@ def handle_thermo_circuits(q, res):
             return True
         dP = vals["p"][0]
         Qv = sp.pi * r_ ** 4 * dP / (8 * eta * L_)
-        _interp_parts(res, T("loi de Poiseuille"), [("r" if "rayon" in low or "radius" in low else "D", r_raw), ("L", L_raw), ("ΔP", raw["p"][0]),
+        _interp_parts(res, T("loi de Poiseuille"), [("r" if re.search(r"rayon|radius|\b[rR]\s*=", q) else "D", r_raw), ("L", L_raw), ("ΔP", raw["p"][0]),
                                                     ("η", _sci(eta)[1] + " Pa·s")])
         res.add(T("Formule"), formula)
         res.add(T("Débit volumique"), [_q(sp.N(Qv, 15), r"\mathrm{m^3/s}", "m³/s"), _q(sp.N(Qv * 1000, 15), r"\mathrm{L/s}", "L/s")], primary=True)
+        v_mean = Qv / (sp.pi * r_ ** 2)
+        rho = sp.nsimplify(_FLUIDS[fl][0]) if fl else None
+        extra = [_q(sp.N(Qv * 3600 * 1000, 15), r"\mathrm{L/h}", "L/h"),
+                 _q(sp.N(v_mean, 15), r"\mathrm{m/s}", "m/s", caption=T("vitesse moyenne v = Q / (π r²)"))]
+        if rho is not None:
+            Re = rho * v_mean * 2 * r_ / eta
+            extra.append(_q(sp.N(Re, 15), "", "", caption=T("nombre de Reynolds Re = ρ v D / η")))
+            extra.append(note(T("Re < 2000 : écoulement laminaire, la loi de Poiseuille s'applique.") if Re < 2000 else
+                              T("Re > 2000 : l'écoulement n'est plus laminaire, la loi de Poiseuille surestime le débit.")))
+        res.add(T("Autres valeurs"), extra)
         return True
     # ---- diffraction grating
     if re.search(r"reseau\s+(?:de\s+diffraction|optique)|diffraction\s+grating|\bgrating\b", low):
