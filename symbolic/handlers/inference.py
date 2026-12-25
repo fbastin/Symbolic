@@ -395,3 +395,486 @@ def handle_inference(q, res):
                                                  text=f"t ≈ {_f(r.slope / r.stderr)}, p ≈ {_f(r.pvalue, 4)}", caption=T("H₀ : b = 0")))
         return True
     return False
+
+
+# ================================================================== nonparametric tests, power, estimation (round 16)
+
+def _signed_rank_p(ranks, w_plus):
+    """Exact two-sided p-value of the signed-rank statistic, by counting sign assignments (ties allowed: half ranks)."""
+    twice = [int(round(2 * r)) for r in ranks]
+    total = sum(twice)
+    dist = {0: 1}
+    for r in twice:
+        nxt = dict(dist)
+        for s, c in dist.items():
+            nxt[s + r] = nxt.get(s + r, 0) + c
+        dist = nxt
+    n_all = 2 ** len(twice)
+    w2 = int(round(2 * w_plus))
+    low = min(w2, total - w2)
+    tail = sum(c for s, c in dist.items() if s <= low)
+    return min(1.0, 2 * tail / n_all)
+
+
+def _wilcoxon(res, a, b):
+    from scipy import stats as sst
+    if b is not None and len(a) != len(b):
+        raise ParseError(T("Les deux séries appariées doivent avoir la même longueur."))
+    d_all = [y - x for x, y in zip(a, b)] if b is not None else list(a)
+    d = [v for v in d_all if v != 0]
+    if len(d) < 2:
+        raise ParseError(T("Il faut au moins deux différences non nulles."))
+    ranks = list(sst.rankdata([abs(v) for v in d]))
+    wp = sum(r for r, v in zip(ranks, d) if v > 0)
+    wm = sum(r for r, v in zip(ranks, d) if v < 0)
+    n = len(d)
+    exact = n <= 30
+    if exact:
+        p = _signed_rank_p(ranks, wp)
+    else:
+        mu = n * (n + 1) / 4
+        ties = {}
+        for r in ranks:
+            ties[r] = ties.get(r, 0) + 1
+        var = n * (n + 1) * (2 * n + 1) / 24 - sum(t ** 3 - t for t in ties.values()) / 48
+        z = (min(wp, wm) - mu) / math.sqrt(var)
+        p = float(2 * sst.norm.cdf(z))
+    res.interpretation(rf"\text{{Wilcoxon}},\ d_i = ({_list_tex(d_all)})", f"Wilcoxon, d = ({_list_tex(d_all)})")
+    res.add(T("Statistique de Wilcoxon"), [item(latex=rf"W^+ = {_f(wp)},\quad W^- = {_f(wm)},\quad W = \min(W^+, W^-) = {_f(min(wp, wm))}",
+                                                text=f"W+ = {_f(wp)}, W− = {_f(wm)}, W = {_f(min(wp, wm))}"),
+                                           item(latex=rf"p \approx {_f(p, 4)}", text=f"p ≈ {_f(p, 4)}",
+                                                caption=T("bilatéral, loi exacte") if exact else T("bilatéral, approximation normale"))], primary=True)
+
+    def table(head):
+        return (r"\begin{array}{r|r|r|c}" + head + r" \\ \hline "
+                + r" \\ ".join(rf"{v:g} & {abs(v):g} & {r:g} & {'+' if v > 0 else '-'}" for v, r in zip(d, ranks)) + r"\end{array}")
+
+    res.add(T("Rangs des différences"), item(latex=table(rf"d_i & |d_i| & \text{{{T('rang')}}} & \text{{{T('signe')}}}"),
+                                             text=pick(" ; ", "; ").join(f"{v:g} → {r:g}" for v, r in zip(d, ranks)),
+                                             caption=(T("différences nulles écartées : %(k)s", k=len(d_all) - n) if len(d_all) > n else T("d = après − avant") if b is not None else None)))
+    _decision(res, p, T("H₀ : la médiane des différences est nulle."))
+    res.add(T("Méthode"), note(T("On classe les |dᵢ| (rangs moyens en cas d'égalité) ; W⁺ est la somme des rangs des différences positives. "
+                                 "Test non paramétrique, sans hypothèse de normalité.")))
+    return True
+
+
+def _kruskal(res, groups):
+    from scipy import stats as sst
+    allv = [v for g in groups for v in g]
+    N = len(allv)
+    ranks = list(sst.rankdata(allv))
+    sums, k, pos = [], len(groups), 0
+    for g in groups:
+        sums.append(sum(ranks[pos:pos + len(g)]))
+        pos += len(g)
+    r = sst.kruskal(*groups)
+    H0 = 12 / (N * (N + 1)) * sum(R ** 2 / len(g) for R, g in zip(sums, groups)) - 3 * (N + 1)
+    res.interpretation(rf"\text{{Kruskal-Wallis}},\ {k}\ \text{{{T('groupes')}}},\ N = {N}", f"Kruskal-Wallis, {k} {T('groupes')}, N = {N}")
+    res.add(T("Statistique H"), [item(latex=rf"H \approx {_f(r.statistic)},\quad \text{{{T('ddl')}}} = {k - 1}", text=f"H ≈ {_f(r.statistic)}, {T('ddl')} = {k - 1}"),
+                                 item(latex=rf"p \approx {_f(r.pvalue, 4)}", text=f"p ≈ {_f(r.pvalue, 4)}", caption=T("approximation du khi deux"))], primary=True)
+    res.add(T("Sommes des rangs"), [item(latex=r",\quad ".join(rf"R_{{{i + 1}}} = {_f(R)}\ (n_{{{i + 1}}} = {len(g)})" for i, (R, g) in enumerate(zip(sums, groups))),
+                                         text=", ".join(f"R{i + 1} = {_f(R)} (n{i + 1} = {len(g)})" for i, (R, g) in enumerate(zip(sums, groups)))),
+                                    item(latex=rf"H = \frac{{12}}{{N (N + 1)}} \sum_i \frac{{R_i^2}}{{n_i}} - 3 (N + 1) \approx {_f(H0)}",
+                                         text=f"H = 12/(N(N + 1)) Σ Ri²/ni − 3(N + 1) ≈ {_f(H0)}",
+                                         caption=T("avant la correction pour les ex aequo") if abs(H0 - r.statistic) > 1e-9 else None)])
+    _decision(res, r.pvalue, T("H₀ : les groupes viennent de la même loi."))
+    res.add(T("Remarque"), note(T("Version non paramétrique de l'ANOVA à un facteur, sur les rangs. Avec de petits groupes (moins de 5 valeurs), "
+                                  "l'approximation du khi deux est grossière.")))
+    return True
+
+
+def _fisher_exact(res, a, b, c, d):
+    from scipy import stats as sst
+    odds, p = sst.fisher_exact([[a, b], [c, d]], alternative="two-sided")
+    _, pg = sst.fisher_exact([[a, b], [c, d]], alternative="greater")
+    _, pl = sst.fisher_exact([[a, b], [c, d]], alternative="less")
+    n = a + b + c + d
+    pobs = math.comb(a + b, a) * math.comb(c + d, c) / math.comb(n, a + c)
+    res.interpretation(rf"\begin{{pmatrix}} {a} & {b} \\ {c} & {d} \end{{pmatrix}}", f"[[{a}, {b}], [{c}, {d}]]")
+    res.add(T("Test exact de Fisher"), [item(latex=rf"p \approx {_f(p, 4)}", text=f"p ≈ {_f(p, 4)}", caption=T("bilatéral")),
+                                        item(latex=rf"\text{{{T('rapport des cotes')}}} = \frac{{a d}}{{b c}} = " + (_f(odds) if math.isfinite(odds) else r"\infty"),
+                                             text=f"{T('rapport des cotes')} = {_f(odds) if math.isfinite(odds) else '∞'}")], primary=True)
+    res.add(T("Probabilité du tableau observé"), item(latex=rf"\frac{{\binom{{{a + b}}}{{{a}}} \binom{{{c + d}}}{{{c}}}}}{{\binom{{{n}}}{{{a + c}}}}} \approx {_f(pobs, 4)}",
+                                                      text=f"C({a + b}, {a}) C({c + d}, {c}) / C({n}, {a + c}) ≈ {_f(pobs, 4)}",
+                                                      caption=T("loi hypergéométrique, marges fixées")))
+    res.add(T("Tests unilatéraux"), [item(latex=rf"p_{{>}} \approx {_f(pg, 4)},\quad p_{{<}} \approx {_f(pl, 4)}", text=f"p> ≈ {_f(pg, 4)}, p< ≈ {_f(pl, 4)}")])
+    _decision(res, p, T("H₀ : les deux caractères sont indépendants."))
+    res.add(T("Méthode"), note(T("La p-valeur bilatérale additionne les probabilités des tableaux de mêmes marges au plus aussi probables que le tableau observé. "
+                                 "Test exact, adapté aux petits effectifs (là où le khi deux ne l'est pas).")))
+    return True
+
+
+def _mcnemar(res, b, c):
+    from scipy import stats as sst
+    if b + c == 0:
+        raise ParseError(T("b + c doit être positif."))
+    chi = (b - c) ** 2 / (b + c)
+    chic = (abs(b - c) - 1) ** 2 / (b + c)
+    p, pc = float(sst.chi2.sf(chi, 1)), float(sst.chi2.sf(chic, 1))
+    pe = float(min(1.0, 2 * sst.binom.cdf(min(b, c), b + c, 0.5)))
+    res.interpretation(rf"\text{{McNemar}},\ b = {b},\ c = {c}", f"McNemar, b = {b}, c = {c}")
+    res.add(T("Statistique du khi deux"), [item(latex=rf"\chi^2 = \frac{{(b - c)^2}}{{b + c}} = \frac{{{(b - c) ** 2}}}{{{b + c}}} \approx {_f(chi)}",
+                                                text=f"χ² = (b − c)²/(b + c) ≈ {_f(chi)}"),
+                                           item(latex=rf"p \approx {_f(p, 4)}", text=f"p ≈ {_f(p, 4)}", caption=T("1 degré de liberté"))], primary=True)
+    res.add(T("Variantes"), [item(latex=rf"\chi^2_c = \frac{{(|b - c| - 1)^2}}{{b + c}} \approx {_f(chic)},\quad p \approx {_f(pc, 4)}",
+                                  text=f"χ²c ≈ {_f(chic)}, p ≈ {_f(pc, 4)}", caption=T("correction de continuité d'Edwards")),
+                             item(latex=rf"p = 2\, P(X \le {min(b, c)}),\ X \sim \mathcal{{B}}\left({b + c},\ \tfrac{{1}}{{2}}\right) \approx {_f(pe, 4)}",
+                                  text=f"p = 2 P(X ≤ {min(b, c)}) ≈ {_f(pe, 4)}", caption=T("test binomial exact"))])
+    _decision(res, p, T("H₀ : les deux proportions appariées sont égales (b et c ont la même espérance)."))
+    res.add(T("Remarque"), note(T("Seules les paires discordantes b et c comptent. Si b + c < 25, préférez le test binomial exact.")))
+    return True
+
+
+def _fr_ui():
+    from .common import _lang_is_fr
+    return _lang_is_fr()
+
+
+def _sign_test(res, plus, minus):
+    from scipy import stats as sst
+    n = plus + minus
+    if n == 0:
+        raise ParseError(T("Il faut au moins une différence non nulle."))
+    k = min(plus, minus)
+    p = float(min(1.0, 2 * sst.binom.cdf(k, n, 0.5)))
+    res.interpretation(rf"\text{{{T('test du signe')}}} : {plus}\ (+),\ {minus}\ (-)", f"{T('test du signe')}{colon()}{plus} (+), {minus} (−)")
+    res.add(T("p-valeur"), [item(latex=rf"p = 2\, P(X \le {k}),\quad X \sim \mathcal{{B}}\left({n},\ \tfrac{{1}}{{2}}\right)", text=f"p = 2 P(X ≤ {k}), X ~ B({n}, 1/2)"),
+                            item(latex=rf"p = 2 \sum_{{j=0}}^{{{k}}} \binom{{{n}}}{{j}} \frac{{1}}{{2^{{{n}}}}} \approx {_f(p, 4)}", text=f"p ≈ {_f(p, 4)}", caption=T("bilatéral"))],
+            primary=True)
+    _decision(res, p, T("H₀ : « + » et « − » sont équiprobables (médiane des différences nulle)."))
+    res.add(T("Méthode"), note(T("Sous H₀, le nombre de signes « + » suit la loi binomiale B(n, ½), n étant le nombre de différences non nulles.")))
+    return True
+
+
+def _z_power(res, d, n, alpha, one_sided):
+    from scipy import stats as sst
+    z = sst.norm.ppf(1 - alpha) if one_sided else sst.norm.ppf(1 - alpha / 2)
+    shift = abs(d) * math.sqrt(n)
+    power = sst.norm.cdf(shift - z) + (0 if one_sided else sst.norm.cdf(-shift - z))
+    res.interpretation(rf"\text{{{T('puissance du test z')}}},\ d = {d:g},\ n = {n},\ \alpha = {alpha:g}",
+                       f"{T('puissance du test z')}, d = {d:g}, n = {n}, α = {alpha:g}")
+    res.add(T("Puissance"), item(latex=(rf"1 - \beta = \Phi\!\left(d \sqrt n - z_{{1-\alpha}}\right) = \Phi({_f(shift, 4)} - {_f(z, 4)}) \approx {_f(power, 4)}" if one_sided else
+                                        rf"1 - \beta = \Phi\!\left(d \sqrt n - z_{{1-\alpha/2}}\right) + \Phi\!\left(-d \sqrt n - z_{{1-\alpha/2}}\right) \approx {_f(power, 4)}"),
+                                 text=f"1 − β ≈ {_f(power, 4)}", caption=T("unilatéral") if one_sided else T("bilatéral")), primary=True)
+    zb = sst.norm.ppf(0.8)
+    need = math.ceil(((z + zb) / abs(d)) ** 2) if d else None
+    out = [item(latex=rf"d \sqrt n = {d:g} \times \sqrt{{{n}}} = {_f(shift, 4)},\quad z = {_f(z, 4)}", text=f"d √n = {_f(shift, 4)}, z = {_f(z, 4)}"),
+           item(latex=rf"\beta \approx {_f(1 - power, 4)}", text=f"β ≈ {_f(1 - power, 4)}", caption=T("risque de deuxième espèce"))]
+    if need:
+        out.append(item(latex=rf"n \ge \left(\frac{{z + z_{{0{{,}}8}}}}{{d}}\right)^2 \approx {_f(((z + zb) / abs(d)) ** 2, 4)} \Rightarrow n = {need}" if _fr_ui() else
+                        rf"n \ge \left(\frac{{z + z_{{0.8}}}}{{d}}\right)^2 \approx {_f(((z + zb) / abs(d)) ** 2, 4)} \Rightarrow n = {need}",
+                        text=f"n ≥ ((z + z0.8)/d)² ⇒ n = {need}", caption=T("taille d'échantillon pour une puissance de 80 %")))
+    res.add(T("Calcul"), out)
+    res.add(T("Définition"), note(T("La puissance est la probabilité de rejeter H₀ quand l'effet est réel ; d = (μ₁ − μ₀)/σ est la taille d'effet.")))
+    return True
+
+
+_LAWS = [("exp", r"exponentielle|exponential"), ("poisson", r"poisson"), ("normal", r"normale|normal|gaussienne|gaussian"),
+         ("bernoulli", r"bernoulli"), ("geom", r"g[eé]om[eé]trique|geometric"), ("unif0", r"uniforme\s+sur\s+\[\s*0\s*,\s*(?:θ|theta|a|b)\s*\]|uniform\s+on\s+\[\s*0\s*,\s*(?:θ|theta|a|b)\s*\]|uniform\s*\(\s*0\s*,\s*(?:θ|theta)\s*\)"),
+         ("unif", r"uniforme|uniform"), ("gamma", r"gamma")]
+
+
+def _law_of(low):
+    for key, pat in _LAWS:
+        if re.search(pat, low):
+            return key
+    return None
+
+
+def _sample_after_law(t):
+    m = re.search(r"(?:avec|with|pour|for|sur|on|de|of|:)?\s*((?:-?\d+(?:\.\d+)?\s*[,;]\s*)+-?\d+(?:\.\d+)?)\s*$", t)
+    if not m:
+        raise ParseError(T("Donnez l'échantillon, par ex. « … de la loi exponentielle 1, 2, 3 »."))
+    return [float(v) for v in re.split(r"\s*[,;]\s*", m.group(1))]
+
+
+def _mle(res, law, xs):
+    n = len(xs)
+    mean = sum(xs) / n
+    m2 = sum((x - mean) ** 2 for x in xs) / n
+    S_ = sum(xs)
+    lt = _list_tex(xs)
+    res.interpretation(rf"\text{{{T('maximum de vraisemblance')}}},\ x = ({lt})", f"{T('maximum de vraisemblance')}, x = ({lt})")
+    if law == "exp":
+        if mean <= 0:
+            raise ParseError(T("Les valeurs doivent être positives."))
+        res.add(T("Estimateur"), item(latex=rf"\hat\lambda = \frac{{1}}{{\bar x}} = \frac{{{n}}}{{{S_:g}}} = {_f(1 / mean)}", text=f"λ̂ = 1/x̄ = {_f(1 / mean)}"), primary=True)
+        steps = [(r"L(\lambda) = \prod \lambda e^{-\lambda x_i} = \lambda^n e^{-\lambda \sum x_i}", "L(λ) = λ^n e^(−λ Σxi)"),
+                 (r"\ln L = n \ln \lambda - \lambda \sum x_i", "ln L = n ln λ − λ Σxi"),
+                 (rf"\frac{{d \ln L}}{{d\lambda}} = \frac{{n}}{{\lambda}} - \sum x_i = 0 \Rightarrow \hat\lambda = \frac{{n}}{{\sum x_i}} = \frac{{{n}}}{{{S_:g}}}", "n/λ − Σxi = 0 ⇒ λ̂ = n / Σxi")]
+    elif law == "poisson":
+        res.add(T("Estimateur"), item(latex=rf"\hat\lambda = \bar x = {_f(mean)}", text=f"λ̂ = x̄ = {_f(mean)}"), primary=True)
+        steps = [(r"\ln L = \sum x_i \ln \lambda - n \lambda - \sum \ln(x_i!)", "ln L = Σxi ln λ − n λ − Σ ln(xi!)"),
+                 (r"\frac{d \ln L}{d\lambda} = \frac{\sum x_i}{\lambda} - n = 0 \Rightarrow \hat\lambda = \bar x", "Σxi/λ − n = 0 ⇒ λ̂ = x̄")]
+    elif law == "normal":
+        res.add(T("Estimateurs"), [item(latex=rf"\hat\mu = \bar x = {_f(mean)}", text=f"μ̂ = x̄ = {_f(mean)}"),
+                                   item(latex=rf"\hat\sigma^2 = \frac{{1}}{{n}} \sum (x_i - \bar x)^2 = {_f(m2)},\quad \hat\sigma = {_f(math.sqrt(m2))}",
+                                        text=f"σ̂² = (1/n) Σ(xi − x̄)² = {_f(m2)}, σ̂ = {_f(math.sqrt(m2))}", caption=T("biaisé : diviser par n − 1 donne s² = %(s)s", s=_f(m2 * n / (n - 1)) if n > 1 else "—"))],
+                primary=True)
+        steps = [(r"\ln L = -\frac{n}{2} \ln(2\pi\sigma^2) - \frac{1}{2\sigma^2} \sum (x_i - \mu)^2", "ln L = −n/2 ln(2πσ²) − Σ(xi − μ)²/(2σ²)"),
+                 (r"\frac{\partial \ln L}{\partial \mu} = 0 \Rightarrow \hat\mu = \bar x,\quad \frac{\partial \ln L}{\partial \sigma^2} = 0 \Rightarrow \hat\sigma^2 = \frac{1}{n}\sum (x_i - \bar x)^2",
+                  "∂/∂μ = 0 ⇒ μ̂ = x̄ ; ∂/∂σ² = 0 ⇒ σ̂² = (1/n) Σ(xi − x̄)²")]
+    elif law == "bernoulli":
+        if any(x not in (0, 1) for x in xs):
+            raise ParseError(T("Des valeurs 0 ou 1 sont attendues."))
+        res.add(T("Estimateur"), item(latex=rf"\hat p = \bar x = {_f(mean)}", text=f"p̂ = x̄ = {_f(mean)}"), primary=True)
+        steps = [(r"\ln L = \sum x_i \ln p + \left(n - \sum x_i\right) \ln(1 - p)", "ln L = Σxi ln p + (n − Σxi) ln(1 − p)"),
+                 (r"\frac{d \ln L}{dp} = \frac{\sum x_i}{p} - \frac{n - \sum x_i}{1 - p} = 0 \Rightarrow \hat p = \bar x", "⇒ p̂ = x̄")]
+    elif law == "geom":
+        if any(x < 1 for x in xs):
+            raise ParseError(T("Des entiers au moins égaux à 1 sont attendus (rang du premier succès)."))
+        res.add(T("Estimateur"), item(latex=rf"\hat p = \frac{{1}}{{\bar x}} = {_f(1 / mean)}", text=f"p̂ = 1/x̄ = {_f(1 / mean)}"), primary=True)
+        steps = [(r"\ln L = n \ln p + \left(\sum x_i - n\right) \ln(1 - p)", "ln L = n ln p + (Σxi − n) ln(1 − p)"),
+                 (r"\frac{d \ln L}{dp} = \frac{n}{p} - \frac{\sum x_i - n}{1 - p} = 0 \Rightarrow \hat p = \frac{1}{\bar x}", "⇒ p̂ = 1/x̄")]
+    elif law in ("unif0", "unif"):
+        if law == "unif0":
+            res.add(T("Estimateur"), item(latex=rf"\hat\theta = \max x_i = {max(xs):g}", text=f"θ̂ = max xi = {max(xs):g}"), primary=True)
+            steps = [(r"L(\theta) = \theta^{-n}\ \text{si}\ \theta \ge \max x_i,\ 0\ \text{sinon}" if _fr_ui() else r"L(\theta) = \theta^{-n}\ \text{if}\ \theta \ge \max x_i,\ 0\ \text{otherwise}",
+                      T("L(θ) = θ^(−n) si θ ≥ max xi, 0 sinon")),
+                     (r"L\ \text{décroît en}\ \theta \Rightarrow \hat\theta = \max x_i" if _fr_ui() else r"L\ \text{decreases in}\ \theta \Rightarrow \hat\theta = \max x_i",
+                      T("L décroît en θ ⇒ θ̂ = max xi"))]
+        else:
+            res.add(T("Estimateurs"), item(latex=rf"\hat a = \min x_i = {min(xs):g},\quad \hat b = \max x_i = {max(xs):g}", text=f"â = {min(xs):g}, b̂ = {max(xs):g}"), primary=True)
+            steps = [(r"L(a, b) = (b - a)^{-n}\ \text{si}\ a \le \min x_i,\ b \ge \max x_i" if _fr_ui() else r"L(a, b) = (b - a)^{-n}\ \text{if}\ a \le \min x_i,\ b \ge \max x_i",
+                      T("L(a, b) = (b − a)^(−n) si a ≤ min xi et b ≥ max xi"))]
+    else:
+        raise ParseError(T("Lois prises en charge : exponentielle, Poisson, normale, Bernoulli, géométrique, uniforme."))
+    res.add(T("Vraisemblance"), [item(latex=a, text=b) for a, b in steps])
+    res.add(T("Méthode"), note(T("On maximise la vraisemblance L (le produit des densités en les observations), ou son logarithme, plus simple à dériver.")))
+    return True
+
+
+def _moments(res, law, xs):
+    n = len(xs)
+    mean = sum(xs) / n
+    m2 = sum((x - mean) ** 2 for x in xs) / n
+    lt = _list_tex(xs)
+    res.interpretation(rf"\text{{{T('méthode des moments')}}},\ x = ({lt})", f"{T('méthode des moments')}, x = ({lt})")
+    eqs = []
+    if law == "unif0":
+        res.add(T("Estimateur"), item(latex=rf"\hat\theta = 2 \bar x = 2 \times {_f(mean)} = {_f(2 * mean)}", text=f"θ̂ = 2x̄ = {_f(2 * mean)}"), primary=True)
+        eqs = [(r"E[X] = \frac{\theta}{2} = \bar x", "E[X] = θ/2 = x̄")]
+        if 2 * mean < max(xs):
+            eqs.append((None, T("θ̂ < max xᵢ = %(m)s : estimation incompatible avec les données (l'estimateur du maximum de vraisemblance, max xᵢ, ne l'est jamais).", m=f"{max(xs):g}")))
+    elif law == "unif":
+        h = math.sqrt(3 * m2)
+        res.add(T("Estimateurs"), item(latex=rf"\hat a = \bar x - \sqrt{{3 m_2}} = {_f(mean - h)},\quad \hat b = \bar x + \sqrt{{3 m_2}} = {_f(mean + h)}",
+                                       text=f"â = {_f(mean - h)}, b̂ = {_f(mean + h)}"), primary=True)
+        eqs = [(r"E[X] = \frac{a + b}{2} = \bar x,\quad V(X) = \frac{(b - a)^2}{12} = m_2", "E[X] = (a + b)/2 = x̄, V(X) = (b − a)²/12 = m2")]
+    elif law in ("exp", "geom"):
+        sym = r"\hat\lambda" if law == "exp" else r"\hat p"
+        res.add(T("Estimateur"), item(latex=rf"{sym} = \frac{{1}}{{\bar x}} = {_f(1 / mean)}", text=f"{'λ̂' if law == 'exp' else 'p̂'} = 1/x̄ = {_f(1 / mean)}"), primary=True)
+        eqs = [(r"E[X] = \frac{1}{\lambda} = \bar x" if law == "exp" else r"E[X] = \frac{1}{p} = \bar x", "E[X] = 1/λ = x̄" if law == "exp" else "E[X] = 1/p = x̄")]
+    elif law in ("poisson", "bernoulli"):
+        sym = r"\hat\lambda" if law == "poisson" else r"\hat p"
+        res.add(T("Estimateur"), item(latex=rf"{sym} = \bar x = {_f(mean)}", text=f"{'λ̂' if law == 'poisson' else 'p̂'} = x̄ = {_f(mean)}"), primary=True)
+        eqs = [(r"E[X] = \lambda = \bar x" if law == "poisson" else r"E[X] = p = \bar x", "E[X] = x̄")]
+    elif law == "normal":
+        res.add(T("Estimateurs"), item(latex=rf"\hat\mu = \bar x = {_f(mean)},\quad \hat\sigma^2 = m_2 = {_f(m2)}", text=f"μ̂ = {_f(mean)}, σ̂² = {_f(m2)}"), primary=True)
+        eqs = [(r"E[X] = \mu = \bar x,\quad V(X) = \sigma^2 = m_2", "E[X] = μ = x̄, V(X) = σ² = m2")]
+    elif law == "gamma":
+        if m2 == 0:
+            raise ParseError(T("La variance de l'échantillon est nulle."))
+        res.add(T("Estimateurs"), item(latex=rf"\hat k = \frac{{\bar x^2}}{{m_2}} = {_f(mean ** 2 / m2)},\quad \hat\theta = \frac{{m_2}}{{\bar x}} = {_f(m2 / mean)}",
+                                       text=f"k̂ = x̄²/m2 = {_f(mean ** 2 / m2)}, θ̂ = m2/x̄ = {_f(m2 / mean)}"), primary=True)
+        eqs = [(r"E[X] = k \theta = \bar x,\quad V(X) = k \theta^2 = m_2", "E[X] = kθ = x̄, V(X) = kθ² = m2")]
+    else:
+        raise ParseError(T("Lois prises en charge : exponentielle, Poisson, normale, Bernoulli, géométrique, uniforme, gamma."))
+    res.add(T("Équations des moments"), [item(latex=a, text=b) if a else note(b) for a, b in eqs]
+            + [item(latex=rf"\bar x = {_f(mean)},\quad m_2 = \frac{{1}}{{n}} \sum (x_i - \bar x)^2 = {_f(m2)}", text=f"x̄ = {_f(mean)}, m2 = {_f(m2)}")])
+    res.add(T("Méthode"), note(T("On égale les moments théoriques (espérance, variance) aux moments empiriques et on résout en les paramètres.")))
+    return True
+
+
+def _beta_posterior(res, a0, b0, k, n):
+    from scipy import stats as sst
+    if not (0 <= k <= n) or a0 <= 0 or b0 <= 0:
+        raise ParseError(T("Il faut α, β > 0 et 0 ≤ k ≤ n."))
+    a1, b1 = a0 + k, b0 + n - k
+    mean = a1 / (a1 + b1)
+    lo, hi = sst.beta.ppf(0.025, a1, b1), sst.beta.ppf(0.975, a1, b1)
+    res.interpretation(rf"\text{{Beta}}({a0:g},\ {b0:g}),\ {k}\ \text{{{T('succès sur')}}}\ {n}", f"Beta({a0:g}, {b0:g}), {k} {T('succès sur')} {n}")
+    res.add(T("Loi a posteriori"), item(latex=rf"\text{{Beta}}(\alpha + k,\ \beta + n - k) = \text{{Beta}}({a1:g},\ {b1:g})", text=f"Beta({a1:g}, {b1:g})"), primary=True)
+    out = [item(latex=rf"E[p \mid \text{{{T('données')}}}] = \frac{{{a1:g}}}{{{a1 + b1:g}}} \approx {_f(mean)}", text=f"E[p | {T('données')}] = {a1:g}/{a1 + b1:g} ≈ {_f(mean)}",
+                caption=T("moyenne a posteriori"))]
+    if a1 > 1 and b1 > 1:
+        mode = (a1 - 1) / (a1 + b1 - 2)
+        out.append(item(latex=rf"\text{{mode}} = \frac{{{a1 - 1:g}}}{{{a1 + b1 - 2:g}}} \approx {_f(mode)}", text=f"mode = {a1 - 1:g}/{a1 + b1 - 2:g} ≈ {_f(mode)}",
+                        caption=T("maximum a posteriori")))
+    out.append(item(latex=rf"[{_f(lo, 4)},\ {_f(hi, 4)}]", text=f"[{_f(lo, 4)}, {_f(hi, 4)}]", caption=T("intervalle de crédibilité à 95 % (quantiles 2,5 % et 97,5 %)")))
+    res.add(T("Résumés"), out)
+    res.add(T("A priori"), item(latex=rf"E[p] = \frac{{{a0:g}}}{{{a0 + b0:g}}} \approx {_f(a0 / (a0 + b0))},\quad \hat p = \frac{{{k}}}{{{n}}} \approx {_f(k / n) if n else '—'}",
+                                text=f"E[p] ≈ {_f(a0 / (a0 + b0))}, p̂ = {k}/{n}", caption=T("moyenne a priori et fréquence observée")))
+    res.add(T("Méthode"), note(T("La loi Beta est conjuguée de la loi binomiale : a posteriori ∝ p^(α−1)(1 − p)^(β−1) × p^k (1 − p)^(n−k).")))
+    import sympy as sp
+    p = sp.Symbol("p")
+    prior = p ** (sp.nsimplify(a0) - 1) * (1 - p) ** (sp.nsimplify(b0) - 1) / sp.beta(sp.nsimplify(a0), sp.nsimplify(b0))
+    post = p ** (sp.nsimplify(a1) - 1) * (1 - p) ** (sp.nsimplify(b1) - 1) / sp.beta(sp.nsimplify(a1), sp.nsimplify(b1))
+    from .. import plotting
+    res.pod(T("Densités"), lambda: plotting.line_plot(p, [(rf"\text{{{T('a priori')}}}", prior), (rf"\text{{{T('a posteriori')}}}", post)], xrange=(0, 1)), budget=4)
+    return True
+
+
+def _chi2_variance(res, s2, n, v0):
+    from scipy import stats as sst
+    if s2 <= 0 or v0 <= 0 or n < 2:
+        raise ParseError(T("Il faut s² > 0, σ₀² > 0 et n ≥ 2."))
+    chi = (n - 1) * s2 / v0
+    df = n - 1
+    p = float(2 * min(sst.chi2.cdf(chi, df), sst.chi2.sf(chi, df)))
+    lo, hi = sst.chi2.ppf(0.025, df), sst.chi2.ppf(0.975, df)
+    res.interpretation(rf"H_0 : \sigma^2 = {v0:g},\quad s^2 = {s2:g},\ n = {n}", f"H0{colon()}σ² = {v0:g}, s² = {s2:g}, n = {n}")
+    res.add(T("Statistique du khi deux"), [item(latex=rf"\chi^2 = \frac{{(n - 1) s^2}}{{\sigma_0^2}} = \frac{{{df} \times {s2:g}}}{{{v0:g}}} \approx {_f(chi)}", text=f"χ² = (n − 1) s²/σ0² ≈ {_f(chi)}"),
+                                           item(latex=rf"\text{{{T('ddl')}}} = {df},\quad p \approx {_f(p, 4)}", text=f"{T('ddl')} = {df}, p ≈ {_f(p, 4)}", caption=T("bilatéral"))],
+            primary=True)
+    res.add(T("Valeurs critiques"), item(latex=rf"[{_f(lo, 4)},\ {_f(hi, 4)}]", text=f"[{_f(lo, 4)}, {_f(hi, 4)}]", caption=T("on ne rejette pas H₀ si χ² est dans cet intervalle (5 %)")))
+    res.add(T("Intervalle de confiance de σ²"), item(latex=rf"\left[\frac{{(n - 1) s^2}}{{\chi^2_{{0{{,}}975}}}},\ \frac{{(n - 1) s^2}}{{\chi^2_{{0{{,}}025}}}}\right] = [{_f(df * s2 / hi, 4)},\ {_f(df * s2 / lo, 4)}]" if _fr_ui() else
+                                                     rf"\left[\frac{{(n - 1) s^2}}{{\chi^2_{{0.975}}}},\ \frac{{(n - 1) s^2}}{{\chi^2_{{0.025}}}}\right] = [{_f(df * s2 / hi, 4)},\ {_f(df * s2 / lo, 4)}]",
+                                                     text=f"[{_f(df * s2 / hi, 4)}, {_f(df * s2 / lo, 4)}]", caption=T("niveau 95 %")))
+    _decision(res, p)
+    res.add(T("Remarque"), note(T("Ce test suppose une population normale ; il y est très sensible.")))
+    return True
+
+
+def _cv(res, xs):
+    n = len(xs)
+    mean = sum(xs) / n
+    if mean == 0:
+        raise ParseError(T("La moyenne est nulle : le coefficient de variation n'est pas défini."))
+    sp_ = math.sqrt(sum((x - mean) ** 2 for x in xs) / n)
+    ss = math.sqrt(sum((x - mean) ** 2 for x in xs) / (n - 1)) if n > 1 else float("nan")
+    res.interpretation(rf"\text{{{T('coefficient de variation')}}},\ x = ({_list_tex(xs)})", f"{T('coefficient de variation')}, x = ({_list_tex(xs)})")
+    rows = [(sp_, "σ", r"\sigma", T("écart type de la population (division par n)"))]
+    if n > 1:
+        rows.append((ss, "s", "s", T("écart type de l'échantillon (division par n − 1)")))
+    res.add(T("Coefficient de variation"), [item(latex=rf"CV = \frac{{{sl}}}{{\bar x}} = \frac{{{_f(v)}}}{{{_f(mean)}}} \approx {_f(v / mean, 4)} = {v / mean * 100:.4g}\ \%",
+                                                 text=f"CV = {st}/x̄ ≈ {_f(v / mean, 4)} = {v / mean * 100:.4g} %", caption=cap) for v, st, sl, cap in rows],
+            primary=True)
+    res.add(T("Définition"), note(T("Le coefficient de variation est l'écart type rapporté à la moyenne : une dispersion relative, sans unité, "
+                                    "qui permet de comparer des séries d'ordres de grandeur différents.")))
+    return True
+
+
+def handle_inference_more(q, res):
+    t = q.strip().rstrip(" ?.")
+    low = t.lower().replace("’", "'")
+    # Wilcoxon signed-rank test
+    m = (re.match(r"^(?:le\s+)?test\s+(?:de\s+wilcoxon\s+(?:des\s+rangs\s+sign[eé]s|appari[eé])|des\s+rangs\s+sign[eé]s(?:\s+de\s+wilcoxon)?|de\s+wilcoxon)\s*(?:de\s+|sur\s+|:\s*)?(.+)$", low)
+         or re.match(r"^(?:the\s+)?(?:wilcoxon\s+signed[- ]ranks?(?:\s+test)?|signed[- ]ranks?\s+test|wilcoxon\s+test)\s*(?:of\s+|on\s+|for\s+|:\s*)?(.+)$", low))
+    if m and not re.search(r"rank[- ]sum|somme\s+des\s+rangs", low):
+        body = m.group(1)
+        mb = re.match(r"^(?:avant|before)\s*:?\s*(.+?)\s*,?\s+(?:apr[eè]s|after)\s*:?\s*(.+)$", body)
+        if mb:
+            return _wilcoxon(res, _nums(mb.group(1)), _nums(mb.group(2)))
+        if re.search(r";|\s(?:et|and|vs\.?|versus|contre)\s", body):
+            a, b = _groups(body, 2)
+            return _wilcoxon(res, a, b)
+        mu = re.search(r"\s*,?\s*(?:contre|against|vs\.?|avec|with)?\s*(?:m[eé]diane|median|μ|mu|m)\s*_?0?\s*=\s*(-?[\d.]+)\s*$", body)
+        xs = _nums(body[:mu.start()] if mu else body)
+        m0 = float(mu.group(1)) if mu else 0.0
+        return _wilcoxon(res, [x - m0 for x in xs], None)
+    # Kruskal-Wallis
+    m = (re.match(r"^(?:le\s+)?test\s+de\s+kruskal[- ]wallis\s*(?:de\s+|sur\s+|:\s*)?(.+)$", low)
+         or re.match(r"^(?:the\s+)?kruskal[- ]wallis(?:\s+(?:h\s+)?test)?\s*(?:of\s+|on\s+|for\s+|:\s*)?(.+)$", low))
+    if m:
+        groups = [_nums(g) for g in re.split(r"\s*;\s*|\s*\|\s*|\s+(?:et|and)\s+", m.group(1)) if g.strip()]
+        if len(groups) < 2 or any(len(g) < 1 for g in groups) or sum(len(g) for g in groups) < 3:
+            raise ParseError(T("Donnez au moins deux groupes séparés par « ; », par ex. « ANOVA 1, 2, 3 ; 4, 5, 6 »."))
+        return _kruskal(res, groups)
+    # Fisher's exact test
+    m = (re.match(r"^(?:le\s+)?test\s+(?:exact\s+de\s+fisher|de\s+fisher\s+exact)\s*(?:de\s+|sur\s+|pour\s+|:\s*)?(.+)$", low)
+         or re.match(r"^(?:the\s+)?fisher(?:'s)?\s+exact(?:\s+test)?\s*(?:of\s+|on\s+|for\s+|:\s*)?(.+)$", low))
+    if m:
+        v = [int(x) for x in re.findall(r"\d+", m.group(1))]
+        if len(v) != 4 or re.search(r"\d\.\d", m.group(1)):
+            raise ParseError(T("Donnez un tableau 2 × 2 d'effectifs, par ex. « [[3, 1], [1, 3]] »."))
+        return _fisher_exact(res, *v)
+    # McNemar
+    m = (re.match(r"^(?:le\s+)?test\s+de\s+mc\s?nemar\s*(?:de\s+|sur\s+|pour\s+|:\s*)?(.+)$", low)
+         or re.match(r"^(?:the\s+)?mc\s?nemar(?:'s)?(?:\s+test)?\s*(?:of\s+|on\s+|for\s+|:\s*)?(.+)$", low))
+    if m:
+        body = m.group(1)
+        mb, mc = re.search(r"\bb\s*=\s*(\d+)", body), re.search(r"\bc\s*=\s*(\d+)", body)
+        if mb and mc:
+            return _mcnemar(res, int(mb.group(1)), int(mc.group(1)))
+        v = [int(x) for x in re.findall(r"\d+", body)]
+        if len(v) == 4:
+            return _mcnemar(res, v[1], v[2])
+        raise ParseError(T("Donnez les paires discordantes, par ex. « test de McNemar b = 10, c = 3 », ou un tableau 2 × 2."))
+    # sign test
+    m = (re.match(r"^(?:le\s+)?test\s+(?:du|des)\s+signes?\s*(?:de\s+|sur\s+|pour\s+|:\s*)?(.+)$", low)
+         or re.match(r"^(?:the\s+)?sign\s+test\s*(?:of\s+|on\s+|for\s+|:\s*)?(.+)$", low))
+    if m:
+        body = m.group(1)
+        mp = re.search(r"(\d+)\s*(?:plus|\+|positi\w*)", body)
+        mm = re.search(r"(\d+)\s*(?:moins|minus|−|-(?!\d)|n[eé]gati\w*)", body)
+        if mp and mm:
+            return _sign_test(res, int(mp.group(1)), int(mm.group(1)))
+        mb = re.match(r"^(?:avant|before)\s*:?\s*(.+?)\s*,?\s+(?:apr[eè]s|after)\s*:?\s*(.+)$", body)
+        if mb:
+            a, b = _nums(mb.group(1)), _nums(mb.group(2))
+            if len(a) != len(b):
+                raise ParseError(T("Les deux séries appariées doivent avoir la même longueur."))
+            d = [y - x for x, y in zip(a, b)]
+            return _sign_test(res, sum(1 for v in d if v > 0), sum(1 for v in d if v < 0))
+        raise ParseError(T("Donnez le nombre de signes, par ex. « test du signe 7 plus et 2 moins »."))
+    # power of a z test
+    m = (re.match(r"^(?:la\s+)?puissance\s+(?:d'un|du)\s+test\s+(?:z|de\s+student|t|sur\s+une\s+moyenne)?\s*(.*)$", low)
+         or re.match(r"^(?:the\s+)?(?:statistical\s+)?power\s+of\s+(?:a|the)\s+(?:one[- ]sample\s+)?(?:z|t)[- ]?test\s*(.*)$", low))
+    if m:
+        body = m.group(1)
+        mn = re.search(r"\bn\s*=\s*(\d+)", body)
+        md = re.search(r"(?:effet|effect(?:\s+size)?|taille\s+d'effet|\bd)\s*(?:=|de|of)?\s*(-?[\d.]+)", body)
+        mu0, mu1 = re.search(r"(?:μ|mu)\s*_?0\s*=\s*(-?[\d.]+)", body), re.search(r"(?:μ|mu)\s*_?1\s*=\s*(-?[\d.]+)", body)
+        sg = re.search(r"(?:σ|sigma|[eé]cart[- ]type|sd)\s*(?:=|de|of)?\s*([\d.]+)", body)
+        ma = re.search(r"(?:α|alpha|seuil|niveau|level)\s*(?:=|de|of)?\s*([\d.]+)\s*(%)?", body)
+        if not mn or not (md or (mu0 and mu1 and sg)):
+            raise ParseError(T("Donnez n et la taille d'effet, par ex. « puissance d'un test z n = 25, effet 0.5, α = 5 % »."))
+        d = float(md.group(1)) if md else (float(mu1.group(1)) - float(mu0.group(1))) / float(sg.group(1))
+        alpha = (float(ma.group(1)) / (100 if ma.group(2) or float(ma.group(1)) >= 1 else 1)) if ma else 0.05
+        if not 0 < alpha < 1:
+            raise ParseError(T("Il faut 0 < α < 1."))
+        return _z_power(res, d, int(mn.group(1)), alpha, bool(re.search(r"unilat[eé]ral|one[- ]sided|one[- ]tailed", body)))
+    # maximum likelihood / method of moments
+    if re.search(r"maximum\s+de\s+vraisemblance|vraisemblance\s+maximale|maximum\s+likelihood|\bmle\b|\bemv\b", low):
+        law = _law_of(low)
+        if not law:
+            raise ParseError(T("Précisez la loi : exponentielle, Poisson, normale, Bernoulli, géométrique ou uniforme."))
+        return _mle(res, law, _sample_after_law(t))
+    if re.search(r"m[eé]thode\s+des\s+moments|method\s+of\s+moments|moments?\s+estimat", low):
+        law = _law_of(low)
+        if not law:
+            raise ParseError(T("Précisez la loi : exponentielle, Poisson, normale, Bernoulli, géométrique ou uniforme."))
+        return _moments(res, law, _sample_after_law(re.sub(r"\[[^\]]*\]", " ", t)))
+    # Beta posterior
+    m = re.search(r"(?:beta|b[eê]ta)\s*\(\s*([\d.]+)\s*,\s*([\d.]+)\s*\)", low)
+    if m and re.search(r"posteriori|posterior|a\s+priori|prior|bay[eé]s", low):
+        mk = (re.search(r"(\d+)\s+(?:succ[eè]s|successes|heads|faces?|piles?)\s+(?:sur|en|out\s+of|in|parmi|pour)\s+(\d+)", low)
+              or re.search(r"(\d+)\s*/\s*(\d+)", low[m.end():]))
+        if not mk:
+            raise ParseError(T("Donnez les données, par ex. « loi a posteriori Beta(1, 1) après 7 succès sur 10 »."))
+        return _beta_posterior(res, float(m.group(1)), float(m.group(2)), int(mk.group(1)), int(mk.group(2)))
+    # chi-square test for a variance
+    m = (re.match(r"^(?:le\s+)?test\s+(?:du\s+)?(?:khi|chi)[- ]?(?:deux|2|²|carr[eé])\s+(?:sur|d'|de|pour)\s+(?:une\s+|la\s+)?variance\s*(.+)$", low)
+         or re.match(r"^(?:the\s+)?(?:chi[- ]?squared?|χ²|χ2)\s+test\s+(?:for|of|on)\s+(?:a\s+|the\s+|one\s+)?variance\s*(.+)$", low))
+    if m:
+        body = m.group(1)
+        ms2 = re.search(r"\bs\s*(?:\^\s*2|²)\s*=\s*([\d.]+)", body) or re.search(r"variance\s+(?:observ[eé]e|empirique|sample)\s*(?:=|de|of)?\s*([\d.]+)", body)
+        ms = re.search(r"\bs\s*=\s*([\d.]+)", body)
+        mn = re.search(r"\bn\s*=\s*(\d+)", body)
+        mv0 = re.search(r"(?:σ|sigma)\s*_?0\s*(?:\^\s*2|²)\s*=\s*([\d.]+)", body)
+        msd0 = re.search(r"(?:σ|sigma)\s*_?0\s*=\s*([\d.]+)", body)
+        if not ((ms2 or ms) and mn and (mv0 or msd0)):
+            raise ParseError(T("Donnez s², n et σ₀², par ex. « test du khi deux sur une variance s² = 4, n = 20, σ0² = 3 »."))
+        s2 = float(ms2.group(1)) if ms2 else float(ms.group(1)) ** 2
+        v0 = float(mv0.group(1)) if mv0 else float(msd0.group(1)) ** 2
+        return _chi2_variance(res, s2, int(mn.group(1)), v0)
+    # coefficient of variation
+    m = (re.match(r"^(?:le\s+)?coefficient\s+de\s+variation\s+(?:de\s+|des\s+|d'|pour\s+|:\s*)?(?:la\s+s[eé]rie\s+)?([-\d.,;\s]+)$", low)
+         or re.match(r"^(?:the\s+)?coefficient\s+of\s+variation\s+(?:of\s+|for\s+|:\s*)?([-\d.,;\s]+)$", low))
+    if m:
+        xs = _nums(m.group(1).replace(";", ","))
+        if len(xs) < 2:
+            raise ParseError(T("Donnez au moins deux valeurs."))
+        return _cv(res, xs)
+    return False

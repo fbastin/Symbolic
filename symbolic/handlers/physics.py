@@ -637,6 +637,14 @@ def handle_physics_more(q, res):
                    [note(T("Répulsive : charges de même signe.") if F > 0 else T("Attractive : charges de signes opposés."))])
         return True
     # ---- resistors in series / parallel
+    if re.search(r"r[eé]sistances?|resistors?|resistances?", low) and len(vals.get("R", [])) < 2:
+        # « resistors in parallel 10, 20, 30 ohms »: one unit after the whole list
+        ml = re.search(r"((?:\d+(?:\.\d+)?\s*,\s*)+(?:(?:and|et)\s+)?\d+(?:\.\d+)?|\d+(?:\.\d+)?\s+(?:and|et)\s+\d+(?:\.\d+)?)\s*(kΩ|Ω|kohms?|ohms?)(?![\w])", q, re.I)
+        if ml:
+            nums = re.findall(r"\d+(?:\.\d+)?", ml.group(1))
+            unit = ml.group(2)
+            vals["R"] = [sp.Rational(v) * (1000 if unit.lower().startswith("k") else 1) for v in nums]
+            raw["R"] = [f"{v} {unit}" for v in nums]
     if re.search(r"r[eé]sistances?|resistors?|resistances?", low) and re.search(r"parall[eè]le|s[eé]rie|series|parallel|[eé]quivalente?|equivalent", low) \
             and len(vals.get("R", [])) >= 2:
         Rs = vals["R"]
@@ -1460,7 +1468,7 @@ def handle_physics_modern(q, res):
                                                           else T("L_v ≈ 2257 kJ/kg pour l'eau à 100 °C ; la température ne change pas pendant l'ébullition."))])
         return True
     # ---- thermal expansion
-    if re.search(r"dilatation\s+(?:thermique\s+)?(?:lineaire\s+)?d'une\s+(?:barre|tige|poutre|rail)|thermal\s+expansion|expansion\s+of\s+an?\s+(?:steel|iron|aluminium|aluminum|copper|brass|glass)", low) \
+    if re.search(r"dilatation\s+(?:thermique\s+)?(?:lineaire\s+)?d'une\s+(?:barre|tige|poutre|rail)|(?<!iso)thermal\s+expansion|expansion\s+of\s+an?\s+(?:steel|iron|aluminium|aluminum|copper|brass|glass)", low) \
             or (re.search(r"dilatation|expands?|expansion", low) and re.search(r"chauff|heated|°c|kelvin", low) and any(k in low for k in _EXPANSION)):
         mat = next((k for k in _EXPANSION if re.search(r"\b" + strip_accents(k) + r"\b", low)), None)
         if not mat or "l" not in vals:
@@ -1585,5 +1593,442 @@ def handle_physics_modern(q, res):
                                             if pick("fr", "en") == "fr" else rf"\Delta m \approx {sp.N(dm, 9)}\ \mathrm{{u}},\quad E = \Delta m\, c^2,\ 1\ \mathrm{{u}} \cdot c^2 \approx 931.494\ \mathrm{{MeV}}",
                                             text="E = Δm c², 1 u·c² ≈ 931.494 MeV")])
         res.add(T("Remarque"), note(T("Masses atomiques (AME 2020) : les masses des électrons se compensent avec celle de l'hydrogène ¹H.")))
+        return True
+    return False
+
+
+# ================================================================== thermodynamics, AC circuits, rotation, fluids, interference
+
+_R_IDEAL = sp.Rational("8.314462618")
+_FLUIDS = {   # density (kg/m³), dynamic viscosity (Pa·s) near 20 °C
+    "eau": (1000, sp.Rational("1.0e-3"), "eau", "water"), "water": (1000, sp.Rational("1.0e-3"), "eau", "water"),
+    "air": (sp.Rational("1.204"), sp.Rational("1.81e-5"), "air", "air"),
+    "huile": (910, sp.Rational("0.081"), "huile d'olive", "olive oil"), "oil": (910, sp.Rational("0.081"), "huile d'olive", "olive oil"),
+    "glycerine": (1260, sp.Rational("1.41"), "glycérine", "glycerol"), "glycerol": (1260, sp.Rational("1.41"), "glycérine", "glycerol"),
+    "sang": (1060, sp.Rational("3.5e-3"), "sang", "blood"), "blood": (1060, sp.Rational("3.5e-3"), "sang", "blood"),
+    "mercure": (13534, sp.Rational("1.53e-3"), "mercure", "mercury"), "mercury": (13534, sp.Rational("1.53e-3"), "mercure", "mercury"),
+}
+_INERTIA = [   # (pattern, coefficient, length used ("R" radius or "L" length), formula, French, English)
+    (r"cylindre\s+creux|anneau|cerceau|couronne\s+mince|hollow\s+cylinder|thin[- ]walled\s+cylinder|\bring\b|\bhoop\b", 1, "R", "M R^2",
+     "cylindre creux (anneau)", "hollow cylinder (ring)"),
+    (r"sph[eè]re\s+creuse|coquille\s+sph[eé]rique|hollow\s+sphere|spherical\s+shell", sp.Rational(2, 3), "R", r"\tfrac{2}{3} M R^2",
+     "sphère creuse", "hollow sphere"),
+    (r"sph[eè]re|boule|bille|\bball\b|sphere", sp.Rational(2, 5), "R", r"\tfrac{2}{5} M R^2", "sphère pleine", "solid sphere"),
+    (r"(?:tige|barre|baguette|\brod\b|\bbar\b).*(?:extr[eé]mit[eé]|\bend\b)|(?:extr[eé]mit[eé]|\bend\b).*(?:tige|barre|\brod\b|\bbar\b)", sp.Rational(1, 3), "L",
+     r"\tfrac{1}{3} M L^2", "tige autour d'une extrémité", "rod about one end"),
+    (r"tige|barre|baguette|\brod\b|\bbar\b", sp.Rational(1, 12), "L", r"\tfrac{1}{12} M L^2", "tige autour de son centre", "rod about its centre"),
+    (r"disque|cylindre|\bdis[ck]\b|cylinder|poulie|pulley|roue|wheel", sp.Rational(1, 2), "R", r"\tfrac{1}{2} M R^2", "disque (cylindre plein)",
+     "solid disc (cylinder)"),
+    (r"masse\s+ponctuelle|point\s+mass|particule|particle|\bpoint\b", 1, "R", "M R^2", "masse ponctuelle", "point mass"),
+]
+_SIGNED = r"(-?\d+(?:\.\d+)?(?:\s*[eE]\s*-?\d+)?)"
+
+
+def _omega(text):
+    """Angular speed in rad/s from « 10 rad/s », « 300 tr/min », « 50 rpm », « 2 tours par seconde »."""
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(rad\s*/\s*s|tr\s*/\s*min|tours?\s*(?:/|par)\s*min(?:ute)?|rpm|rev\s*/\s*min|tr\s*/\s*s|tours?\s*(?:/|par)\s*s(?:econde)?|rev\s*/\s*s)", text, re.I)
+    if not m:
+        return None, None
+    v, u = sp.Rational(m.group(1)), re.sub(r"\s+", "", m.group(2).lower())
+    if u.startswith("rad"):
+        return v, m.group(0)
+    per_min = "min" in u or u == "rpm"
+    return v * 2 * sp.pi / (60 if per_min else 1), m.group(0)
+
+
+def _labelled_length(text, words):
+    """A length (m) right after one of the words: « rayon 0.5 m », « de rayon 5 cm », « diameter 2 cm »."""
+    m = re.search(rf"(?:{words})\s*(?:de\s+|d'|of\s+|=\s*|:\s*)?(\d+(?:\.\d+)?)\s*(mm|cm|dm|km|m|µm|μm|um|nm)\b", text, re.I)
+    if not m:
+        return None, None
+    f = {"mm": sp.Rational(1, 1000), "cm": sp.Rational(1, 100), "dm": sp.Rational(1, 10), "km": 1000, "m": 1,
+         "µm": sp.Rational(1, 10**6), "μm": sp.Rational(1, 10**6), "um": sp.Rational(1, 10**6), "nm": sp.Rational(1, 10**9)}[m.group(2).lower()]
+    return sp.Rational(m.group(1)) * f, f"{m.group(1)} {m.group(2)}"
+
+
+def _deg(x):
+    return sp.N(x * 180 / sp.pi, 15)
+
+
+def handle_thermo_circuits(q, res):
+    low = strip_accents(q.lower().replace("’", "'"))
+    vals, raw = _pv(q)
+    temps = _temperatures(q)
+    # ---- entropy change
+    if re.search(r"entropi|entropy", low) and not re.search(r"gibbs|enthalpie\s+libre|free\s+energy|Δg|delta\s*g\b", low):
+        subst = next((k for k in sorted(_SPECIFIC_HEAT, key=len, reverse=True) if re.search(rf"\b{strip_accents(k)}\b", low)), None)
+        mQ = re.search(r"\bQ\s*=\s*" + _SIGNED + r"\s*(kJ|J)\b", q)
+        if re.search(r"fusion|fondre|melt", low) and "m" in vals:
+            Lh, Tm, kind = _LATENT["fusion"][0], sp.Rational("273.15"), T("fusion de la glace")
+        elif re.search(r"vapori|ebullition|boil", low) and "m" in vals:
+            Lh, Tm, kind = _LATENT["vaporisation"][0], sp.Rational("373.15"), T("vaporisation de l'eau")
+        else:
+            Lh = None
+        if Lh is not None:
+            m_ = vals["m"][0]
+            dS = m_ * Lh / Tm
+            _interp_parts(res, T("variation d'entropie"), [("m", raw["m"][0])], kind)
+            _phys_pods(res, T("Variation d'entropie"), r"\Delta S = \frac{m\,L}{T}", "ΔS = m L / T",
+                       rf"\Delta S = \frac{{{_sci(m_)[0]} \times {_sci(Lh)[0]}}}{{{_sci(Tm)[0]}}}", sp.N(dS, 15), r"\mathrm{J/K}", "J/K",
+                       [note(T("Changement d'état à température constante T = %(t)s K.", t=_sci(Tm)[1]))])
+            return True
+        if subst and "m" in vals and len(temps) >= 2:
+            (T1, t1), (T2, t2) = temps[0], temps[1]
+            c, m_ = _SPECIFIC_HEAT[subst], vals["m"][0]
+            if T1 <= 0 or T2 <= 0:
+                raise ParseError(T("Les températures absolues doivent être positives."))
+            dS = m_ * c * sp.log(T2 / T1)
+            _interp_parts(res, T("variation d'entropie"), [("m", raw["m"][0]), ("T₁", t1), ("T₂", t2)], subst)
+            _phys_pods(res, T("Variation d'entropie"), r"\Delta S = m\,c\,\ln\frac{T_2}{T_1}", "ΔS = m c ln(T₂/T₁)",
+                       rf"\Delta S = {_sci(m_)[0]} \times {c} \times \ln\frac{{{_sci(T2)[0]}}}{{{_sci(T1)[0]}}}", sp.N(dS, 15), r"\mathrm{J/K}", "J/K",
+                       [_q(m_ * c * (T2 - T1), r"\mathrm{J}", "J", caption=T("chaleur reçue Q = m c ΔT")),
+                        note(T("c = %(c)s J/(kg·K) (%(s)s) ; températures en kelvins.", c=c, s=subst)),
+                        note(T("ΔS > 0 : le corps s'échauffe.") if dS > 0 else T("ΔS < 0 : le corps se refroidit."))])
+            return True
+        if mQ and temps:
+            Qv = sp.Rational(mQ.group(1).replace(" ", "")) * (1000 if mQ.group(2) == "kJ" else 1)
+            Tk, tt = temps[0]
+            _interp_parts(res, T("variation d'entropie"), [("Q", mQ.group(0).split("=")[1].strip()), ("T", tt)])
+            _phys_pods(res, T("Variation d'entropie"), r"\Delta S = \frac{Q}{T}", "ΔS = Q / T", rf"\Delta S = \frac{{{_sci(Qv)[0]}}}{{{_sci(Tk)[0]}}}",
+                       sp.N(Qv / Tk, 15) if not (Qv / Tk).is_Rational or (Qv / Tk).q > 1000 else Qv / Tk, r"\mathrm{J/K}", "J/K",
+                       [note(T("Échange de chaleur réversible à température constante."))])
+            return True
+        if "n" in vals and len(vals.get("V", [])) >= 2:
+            n_, (V1, V2) = vals["n"][0], vals["V"][:2]
+            dS = n_ * _R_IDEAL * sp.log(V2 / V1)
+            _interp_parts(res, T("variation d'entropie"), [("n", raw["n"][0]), ("V₁", raw["V"][0]), ("V₂", raw["V"][1])], T("gaz parfait, isotherme"))
+            _phys_pods(res, T("Variation d'entropie"), r"\Delta S = n\,R\,\ln\frac{V_2}{V_1}", "ΔS = n R ln(V₂/V₁)",
+                       rf"\Delta S = {_sci(n_)[0]} \times 8.314 \times \ln\frac{{{_sci(V2)[0]}}}{{{_sci(V1)[0]}}}", sp.N(dS, 15), r"\mathrm{J/K}", "J/K")
+            return True
+        if re.search(r"chauff|heat|refroid|cool|°\s*c|kelvin|fusion|vapori|\bgaz\b|\bgas\b|isotherm", low):
+            raise ParseError(T("Donnez par ex. la masse, la substance et les deux températures : « variation d'entropie pour chauffer 1 kg d'eau de 20 °C à 80 °C »."))
+        return False
+    # ---- isothermal transformation of an ideal gas
+    if re.search(r"isotherm", low) and re.search(r"travail|work|chaleur|heat|detente|compression|expansion|transformation", low):
+        if not temps or len(vals.get("V", [])) < 2 and len(vals.get("p", [])) < 2:
+            raise ParseError(T("Donnez n, la température et les deux volumes, par ex. « travail d'une détente isotherme de 1 mol de 10 L à 20 L à 300 K »."))
+        Tk, tt = temps[-1]
+        n_ = vals["n"][0] if "n" in vals else None
+        if len(vals.get("V", [])) >= 2:
+            V1, V2 = vals["V"][:2]
+            ratio, ratio_tex, ratio_txt = V2 / V1, r"\frac{V_2}{V_1}", "V₂/V₁"
+            given = [("V₁", raw["V"][0]), ("V₂", raw["V"][1])]
+        else:
+            P1, P2 = vals["p"][:2]
+            ratio, ratio_tex, ratio_txt = P1 / P2, r"\frac{P_1}{P_2}", "P₁/P₂"
+            given = [("P₁", raw["p"][0]), ("P₂", raw["p"][1])]
+        if n_ is None:
+            if "p" in vals and "V" in vals:
+                nRT = vals["p"][0] * vals["V"][0]
+            else:
+                raise ParseError(T("Donnez la quantité de gaz (mol), par ex. « 1 mol »."))
+        else:
+            nRT = n_ * _R_IDEAL * Tk
+        W = -nRT * sp.log(ratio)
+        _interp_parts(res, T("transformation isotherme"), ([("n", raw["n"][0])] if n_ is not None else []) + given + [("T", tt)], T("gaz parfait"))
+        res.add(T("Formule"), item(latex=rf"W = -n\,R\,T\,\ln{ratio_tex}", text=f"W = −n R T ln({ratio_txt})", caption=T("travail reçu par le gaz")))
+        res.add(T("Travail"), [_q(sp.N(W, 15), r"\mathrm{J}", "J", caption=T("travail reçu par le gaz")),
+                               _q(sp.N(-W, 15), r"\mathrm{J}", "J", caption=T("travail fourni par le gaz"))], primary=True)
+        res.add(T("Bilan"), [item(latex=r"\Delta U = 0 \;\Rightarrow\; Q = -W", text="ΔU = 0 ⇒ Q = −W"),
+                             _q(sp.N(-W, 15), r"\mathrm{J}", "J", caption=T("chaleur reçue par le gaz")),
+                             note(T("Détente : le gaz fournit du travail et reçoit autant de chaleur.") if ratio > 1 else
+                                  T("Compression : le gaz reçoit du travail et cède autant de chaleur."))])
+        return True
+    # ---- reversible adiabatic transformation
+    if re.search(r"adiabati", low) and re.search(r"detente|compression|expansion|transformation|process|γ|gamma|\bl\b|litre|liter|bar|atm|pa\b", low):
+        mg = re.search(r"(?:γ|gamma)\s*(?:=|:|de|of)?\s*(\d+(?:\.\d+)?)", q, re.I)
+        g = sp.Rational(mg.group(1)) if mg else sp.Rational(7, 5)
+        if g <= 1:
+            raise ParseError(T("γ doit être supérieur à 1."))
+        if len(vals.get("V", [])) < 2:
+            raise ParseError(T("Donnez la pression initiale et les deux volumes, par ex. « détente adiabatique gamma = 1.4 de 1 bar, 10 L à 20 L »."))
+        V1, V2 = vals["V"][:2]
+        given = ([("P₁", raw["p"][0])] if "p" in vals else []) + [("V₁", raw["V"][0]), ("V₂", raw["V"][1])] + ([("T₁", temps[0][1])] if temps else []) + [("γ", _sci(g)[1])]
+        _interp_parts(res, T("compression adiabatique") if V2 < V1 else T("détente adiabatique"), given, T("réversible, gaz parfait"))
+        res.add(T("Lois de Laplace"), item(latex=r"P\,V^{\gamma} = \text{cte},\quad T\,V^{\gamma - 1} = \text{cte}" if pick("fr", "en") == "fr" else
+                                           r"P\,V^{\gamma} = \text{const},\quad T\,V^{\gamma - 1} = \text{const}",
+                                           text=pick("P V^γ = cte, T V^(γ−1) = cte", "P V^γ = const, T V^(γ−1) = const")))
+        out = []
+        if "p" in vals:
+            P1 = vals["p"][0]
+            P2 = P1 * (V1 / V2) ** g
+            W = (P2 * V2 - P1 * V1) / (g - 1)
+            out.append(_q(sp.N(P2, 15), r"\mathrm{Pa}", "Pa", caption=T("pression finale P₂ = P₁ (V₁/V₂)^γ")))
+            out.append(_q(sp.N(P2 / 10**5, 15), r"\mathrm{bar}", "bar", caption=T("pression finale")))
+        if temps:
+            T2 = temps[0][0] * (V1 / V2) ** (g - 1)
+            out.append(_q(sp.N(T2, 15), r"\mathrm{K}", "K", caption=T("température finale T₂ = T₁ (V₁/V₂)^(γ−1)")))
+        if not out:
+            raise ParseError(T("Donnez la pression ou la température initiale, par ex. « 1 bar » ou « 300 K »."))
+        res.add(T("État final"), out, primary=True)
+        if "p" in vals:
+            res.add(T("Travail"), [item(latex=r"W = \frac{P_2 V_2 - P_1 V_1}{\gamma - 1}", text="W = (P₂V₂ − P₁V₁)/(γ − 1)"),
+                                   _q(sp.N(W, 15), r"\mathrm{J}", "J", caption=T("travail reçu par le gaz (Q = 0, donc ΔU = W)"))])
+        if not mg:
+            res.add(T("Remarque"), note(T("γ = 1,4 supposé (gaz diatomique, comme l'air).")))
+        return True
+    # ---- first law
+    if re.search(r"premier\s+principe|first\s+law|\bdelta\s*u\b|Δu", low) and re.search(r"\bQ\s*=", q) and re.search(r"\bW\s*=", q):
+        mq = re.search(r"\bQ\s*=\s*" + _SIGNED + r"\s*(kJ|J)?", q)
+        mw = re.search(r"\bW\s*=\s*" + _SIGNED + r"\s*(kJ|J)?", q)
+        if not (mq and mw):
+            raise ParseError(T("Donnez Q et W, par ex. « premier principe Q = 500 J, W = -200 J »."))
+        Qv = sp.Rational(mq.group(1).replace(" ", "")) * (1000 if mq.group(2) == "kJ" else 1)
+        Wv = sp.Rational(mw.group(1).replace(" ", "")) * (1000 if mw.group(2) == "kJ" else 1)
+        dU = Qv + Wv
+        _interp_parts(res, T("premier principe"), [("Q", f"{_sci(Qv)[1]} J"), ("W", f"{_sci(Wv)[1]} J")])
+        res.add(T("Formule"), item(latex=r"\Delta U = Q + W", text="ΔU = Q + W", caption=T("Q et W comptés positivement quand le système les reçoit")))
+        res.add(T("Variation d'énergie interne"), item(latex=rf"\Delta U = {_sci(Qv)[0]} + ({_sci(Wv)[0]}) = {_sci(dU)[0]}\;\mathrm{{J}}",
+                                                     text=f"ΔU = {_sci(Qv)[1]} + ({_sci(Wv)[1]}) = {_sci(dU)[1]} J"), primary=True)
+        res.add(T("Autre convention"), item(latex=rf"\Delta U = Q - W = {_sci(Qv - Wv)[0]}\;\mathrm{{J}}", text=f"ΔU = Q − W = {_sci(Qv - Wv)[1]} J",
+                                            caption=T("si W désigne le travail fourni par le système (convention des ingénieurs)")))
+        return True
+    # ---- voltage divider
+    if re.search(r"diviseur\s+de\s+tension|pont\s+diviseur|voltage\s+divider|potential\s+divider", low):
+        Rs = vals.get("R", [])
+        if "U" not in vals or len(Rs) < 2:
+            raise ParseError(T("Donnez la tension et les deux résistances, par ex. « pont diviseur de tension 12 V, R1 = 1 kΩ, R2 = 2 kΩ »."))
+        U, R1, R2 = vals["U"][0], Rs[0], Rs[1]
+        Uout = U * R2 / (R1 + R2)
+        _interp_parts(res, T("pont diviseur de tension"), [("U", raw["U"][0]), ("R₁", raw["R"][0]), ("R₂", raw["R"][1])])
+        _phys_pods(res, T("Tension de sortie"), r"U_s = U\,\frac{R_2}{R_1 + R_2}", "Us = U R₂ / (R₁ + R₂)",
+                   rf"U_s = {_sci(U)[0]} \times \frac{{{_sci(R2)[0]}}}{{{_sci(R1)[0]} + {_sci(R2)[0]}}}", Uout, r"\mathrm{V}", "V",
+                   [_q(U * R1 / (R1 + R2), r"\mathrm{V}", "V", caption=T("tension aux bornes de R₁")),
+                    _q(U / (R1 + R2), r"\mathrm{A}", "A", caption=T("courant I = U / (R₁ + R₂)")),
+                    note(T("Sortie prise aux bornes de R₂, sans charge branchée (courant de sortie nul)."))])
+        return True
+    # ---- RC circuit: capacitor voltage at a given time
+    if re.search(r"\bcharge\b|decharge|charging|discharg", low) and re.search(r"condensateur|capacitor|\brc\b", low) \
+            and re.search(r"apres|after|au\s+bout\s+de|\bt\s*=|at\s+t\b|a\s+t\b", low):
+        mt = re.search(r"(?:\bRC|τ|\btau)\s*=\s*(\d+(?:\.\d+)?)\s*(ms|µs|μs|us|s)\b", q)
+        rest = q[:mt.start()] + " " + q[mt.end():] if mt else q
+        unit = {"ms": sp.Rational(1, 1000), "µs": sp.Rational(1, 10**6), "μs": sp.Rational(1, 10**6), "us": sp.Rational(1, 10**6), "s": 1}
+        mc = _CAPA.search(q) or re.search(r"(\d+(?:\.\d+)?)\s*(µF|μF|uF|nF|pF|mF)\b", q)
+        rv, rraw = _pv(rest)
+        if mt:
+            tau = sp.Rational(mt.group(1)) * unit[mt.group(2)]
+            tau_raw = f"{mt.group(1)} {mt.group(2)}"
+        elif mc and "R" in rv:
+            tau = rv["R"][0] * sp.Rational(mc.group(1)) * _CAPA_UNIT[mc.group(2).lower()]
+            tau_raw = None
+        else:
+            raise ParseError(T("Donnez la constante de temps (RC = 1 s) ou R et C, la durée et la tension, par ex. « charge d'un condensateur RC = 1 s après 2 s sous 5 V »."))
+        mtime = re.search(r"(?:apr[eè]s|after|au\s+bout\s+de|\bt\s*=|at\s+t\s*=?|à\s+t\s*=?)\s*(\d+(?:\.\d+)?)\s*(ms|µs|μs|us|s|min)\b", rest, re.I)
+        if not mtime:
+            raise ParseError(T("Précisez l'instant, par ex. « après 2 s »."))
+        tt = sp.Rational(mtime.group(1)) * (60 if mtime.group(2) == "min" else unit.get(mtime.group(2), 1))
+        E = rv["U"][0] if "U" in rv else None
+        dis = bool(re.search(r"decharge|discharg", low))
+        x = sp.exp(-tt / tau)
+        frac = x if dis else 1 - x
+        parts = ([("τ", tau_raw)] if tau_raw else [("R", rraw["R"][0]), ("C", f"{mc.group(1)} {mc.group(2)}")]) + [("t", f"{mtime.group(1)} {mtime.group(2)}")] \
+            + ([("E", rraw["U"][0])] if E is not None else [])
+        _interp_parts(res, T("décharge d'un condensateur") if dis else T("charge d'un condensateur"), parts)
+        res.add(T("Formule"), item(latex=r"u_C(t) = E\,e^{-t/\tau}" if dis else r"u_C(t) = E\,\left(1 - e^{-t/\tau}\right)",
+                                   text="u_C(t) = E e^(−t/τ)" if dis else "u_C(t) = E (1 − e^(−t/τ))", caption=r"τ = R C"))
+        items = [_q(sp.N(100 * frac, 15), r"\%", "%", caption=T("fraction de E"))]
+        if E is not None:
+            items.insert(0, _q(sp.N(E * frac, 15), r"\mathrm{V}", "V", caption=T("tension aux bornes du condensateur")))
+        res.add(T("Tension à t = %(t)s", t=f"{mtime.group(1)} {mtime.group(2)}"), items, primary=True)
+        res.add(T("Repères"), [note(T("t/τ = %(r)s", r=_sci(tt / tau)[1])),
+                               note(T("À t = τ : 63 % (charge) ou 37 % (décharge) ; à t = 5τ, le régime permanent est pratiquement atteint."))])
+        return True
+    # ---- series RLC impedance
+    if re.search(r"\brlc\b|\brl\b|imp[eé]dance|impedance", low) and (_CAPA.search(q) or _INDUC.search(q) or re.search(r"\bL\s*=", q)):
+        mR = re.search(r"\bR\s*=\s*(\d+(?:\.\d+)?)\s*(kΩ|Ω|kohms?|ohms?)?", q, re.I)
+        R = sp.Rational(mR.group(1)) * (1000 if mR.group(2) and mR.group(2).lower().startswith("k") else 1) if mR else (vals["R"][0] if "R" in vals else 0)
+        ml = _INDUC.search(q)
+        mc = _CAPA.search(q)
+        L = sp.Rational(ml.group(1)) * _INDUC_UNIT[ml.group(2).lower()] if ml else None
+        C = sp.Rational(mc.group(1)) * _CAPA_UNIT[mc.group(2).lower()] if mc else None
+        mw = re.search(r"(?:ω|omega)\s*=\s*(\d+(?:\.\d+)?)", q, re.I)
+        if "f" in vals:
+            w = 2 * sp.pi * vals["f"][0]
+        elif mw:
+            w = sp.Rational(mw.group(1))
+        else:
+            raise ParseError(T("Donnez la fréquence, par ex. « à 50 Hz »."))
+        if re.search(r"parall", low):
+            raise ParseError(T("Seul le circuit RLC série est pris en charge."))
+        XL = w * L if L is not None else 0
+        XC = 1 / (w * C) if C is not None else 0
+        X = XL - XC
+        Z = sp.sqrt(R ** 2 + X ** 2)
+        phi = sp.atan2(X, R)
+        parts = [("R", (mR.group(1) + " " + (mR.group(2) or "Ω")) if mR else (raw["R"][0] if "R" in vals else "0"))] \
+            + ([("L", f"{ml.group(1)} {ml.group(2)}")] if ml else []) + ([("C", f"{mc.group(1)} {mc.group(2)}")] if mc else []) \
+            + ([("f", raw["f"][0])] if "f" in vals else [("ω", f"{mw.group(1)} rad/s")])
+        _interp_parts(res, T("circuit RLC série") if L is not None and C is not None else T("circuit série"), parts)
+        res.add(T("Formule"), item(latex=r"Z = \sqrt{R^2 + \left(L\omega - \frac{1}{C\omega}\right)^2},\quad \tan\varphi = \frac{L\omega - \frac{1}{C\omega}}{R}",
+                                   text="Z = √(R² + (Lω − 1/(Cω))²), tan φ = (Lω − 1/(Cω)) / R"))
+        res.add(T("Impédance"), _q(sp.N(Z, 15), r"\Omega", "Ω"), primary=True)
+        detail = []
+        if L is not None:
+            detail.append(_q(sp.N(XL, 15), r"\Omega", "Ω", caption=T("réactance de la bobine X_L = Lω")))
+        if C is not None:
+            detail.append(_q(sp.N(XC, 15), r"\Omega", "Ω", caption=T("réactance du condensateur X_C = 1/(Cω)")))
+        detail.append(_q(_deg(phi), "°", "°", caption=T("déphasage φ de la tension sur le courant")))
+        res.add(T("Détail"), detail)
+        extra = []
+        if "U" in vals:
+            I = vals["U"][0] / Z
+            extra += [_q(sp.N(I, 15), r"\mathrm{A}", "A", caption=T("intensité efficace I = U / Z")),
+                      _q(sp.N(vals["U"][0] * I * sp.cos(phi), 15), r"\mathrm{W}", "W", caption=T("puissance active P = U I cos φ"))]
+        if L is not None and C is not None:
+            extra.append(_q(sp.N(1 / (2 * sp.pi * sp.sqrt(L * C)), 15), r"\mathrm{Hz}", "Hz", caption=T("fréquence de résonance f₀ = 1/(2π√(LC))")))
+        extra.append(note(T("Circuit inductif (la tension est en avance sur le courant).") if X > 0 else
+                          T("Circuit capacitif (la tension est en retard sur le courant).") if X < 0 else T("Résonance : Z = R.")))
+        res.add(T("Autres valeurs"), extra)
+        return True
+    # ---- moment of inertia, angular momentum, rotational kinetic energy
+    if re.search(r"moment\s+d'inertie|moment\s+of\s+inertia|rotational\s+inertia|moment\s+cinetique|angular\s+momentum|"
+                 r"energie\s+cinetique\s+de\s+rotation|rotational\s+kinetic\s+energy", low):
+        shape = next((s for s in _INERTIA if re.search(s[0], low)), None)
+        w, w_raw = _omega(q)
+        if "m" not in vals:
+            raise ParseError(T("Donnez la masse et les dimensions, par ex. « moment d'inertie d'un disque de masse 2 kg et de rayon 0.5 m »."))
+        M = vals["m"][0]
+        if shape is None and re.search(r"moment\s+cinetique|angular\s+momentum", low) and "v" in vals and "l" in vals:
+            r_, v = vals["l"][0], vals["v"][0]
+            _interp_parts(res, T("moment cinétique"), [("m", raw["m"][0]), ("v", raw["v"][0]), ("r", raw["l"][0])], T("point matériel, vitesse perpendiculaire au rayon"))
+            _phys_pods(res, T("Moment cinétique"), r"L = m\,v\,r", "L = m v r", rf"L = {_sci(M)[0]} \times {_sci(v)[0]} \times {_sci(r_)[0]}",
+                       M * v * r_, r"\mathrm{kg\,m^2/s}", "kg·m²/s")
+            return True
+        if shape is None:
+            raise ParseError(T("Précisez la forme : disque, cylindre creux, sphère pleine ou creuse, tige…"))
+        pat, k, dim, ftex, fr, en = shape
+        if dim == "R":
+            r_, r_raw = _labelled_length(q, r"rayon|radius")
+            if r_ is None:
+                d_, d_raw = _labelled_length(q, r"diam[eè]tre|diameter")
+                r_, r_raw = (d_ / 2, d_raw) if d_ is not None else (vals["l"][0], raw["l"][0]) if "l" in vals else (None, None)
+                sym = "D" if d_ is not None else "R"
+            else:
+                sym = "R"
+        else:
+            r_, r_raw = _labelled_length(q, r"longueur|length|long")
+            if r_ is None and "l" in vals:
+                r_, r_raw = vals["l"][0], raw["l"][0]
+            sym = "L"
+        if r_ is None:
+            raise ParseError(T("Il manque une donnée : %(p)s.", p=T("rayon") if dim == "R" else T("longueur")))
+        I = k * M * r_ ** 2
+        parts = [("M", raw["m"][0]), (sym, r_raw)] + ([("ω", w_raw)] if w is not None else [])
+        _interp_parts(res, pick(fr, en), parts)
+        Itex = rf"I = {ftex.replace('M R^2', 'M\\,R^2').replace('M L^2', 'M\\,L^2')}"
+        Itxt = "I = " + ftex.replace(r"\tfrac{1}{2} ", "½ ").replace(r"\tfrac{2}{3} ", "(2/3) ").replace(r"\tfrac{2}{5} ", "(2/5) ") \
+            .replace(r"\tfrac{1}{3} ", "(1/3) ").replace(r"\tfrac{1}{12} ", "(1/12) ").replace("^2", "²")
+        want_L = re.search(r"moment\s+cinetique|angular\s+momentum", low)
+        want_E = re.search(r"energie\s+cinetique|kinetic\s+energy", low)
+        if (want_L or want_E) and w is None:
+            raise ParseError(T("Donnez la vitesse angulaire, par ex. « 10 rad/s » ou « 300 tr/min »."))
+        if want_L or want_E:
+            res.add(T("Moment d'inertie"), [item(latex=Itex, text=Itxt),
+                                            _q(I, r"\mathrm{kg\,m^2}", "kg·m²")])
+            Lm, Ek = I * w, I * w ** 2 / 2
+            Lq = _q(Lm if Lm.is_Rational else sp.N(Lm, 15), r"\mathrm{kg\,m^2/s}", "kg·m²/s", caption="L = I ω")
+            Eq = _q(Ek if Ek.is_Rational else sp.N(Ek, 15), r"\mathrm{J}", "J", caption="E = ½ I ω²")
+            res.add(T("Moment cinétique") if want_L else T("Énergie cinétique de rotation"), Lq if want_L else Eq, primary=True)
+            res.add(T("Énergie cinétique de rotation") if want_L else T("Moment cinétique"), Eq if want_L else Lq)
+        else:
+            res.add(T("Formule"), item(latex=Itex, text=Itxt))
+            res.add(T("Moment d'inertie"), _q(I, r"\mathrm{kg\,m^2}", "kg·m²"), primary=True)
+            if w is not None:
+                res.add(T("Autres valeurs"), [_q(I * w if (I * w).is_Rational else sp.N(I * w, 15), r"\mathrm{kg\,m^2/s}", "kg·m²/s", caption="L = I ω")])
+        res.add(T("Remarque"), note(T("Axe de symétrie passant par le centre de masse, sauf mention contraire ; théorème de Huygens : I = I_G + M d².")))
+        return True
+    # ---- Reynolds number
+    if re.search(r"reynolds", low):
+        fl = next((k for k in sorted(_FLUIDS, key=len, reverse=True) if re.search(rf"\b{k}\b", low)), None)
+        rho, mu, fr, en = _FLUIDS[fl or "eau"]
+        D, D_raw = _labelled_length(q, r"diam[eè]tre|diameter|tuyau|pipe|conduite|tube|canalisation")
+        if D is None and "l" in vals:
+            D, D_raw = vals["l"][0], raw["l"][0]
+        if "v" not in vals or D is None:
+            raise ParseError(T("Donnez la vitesse et le diamètre, par ex. « nombre de Reynolds eau à 1 m/s dans un tuyau de 5 cm »."))
+        v = vals["v"][0]
+        Re = rho * v * D / mu
+        _interp_parts(res, T("nombre de Reynolds"), [("v", raw["v"][0]), ("D", D_raw)], pick(fr, en))
+        lt, tt, exact = _sci(Re if Re.is_Integer else sp.N(Re, 15))
+        res.add(T("Formule"), item(latex=r"Re = \frac{\rho\,v\,D}{\mu}", text="Re = ρ v D / μ"))
+        rel = "=" if exact else r"\approx"
+        res.add(T("Nombre de Reynolds"), item(latex=rf"Re = \frac{{{_sci(rho)[0]} \times {_sci(v)[0]} \times {_sci(D)[0]}}}{{{_sci(mu)[0]}}} {rel} {lt}",
+                                              text=f"Re {'=' if exact else '≈'} {tt}"), primary=True)
+        res.add(T("Autres valeurs"), [note(T("Écoulement laminaire (Re < 2000).") if Re < 2000 else T("Régime de transition (2000 < Re < 4000).") if Re < 4000
+                         else T("Écoulement turbulent (Re > 4000).")),
+                    note(T("ρ = %(r)s kg/m³, μ = %(m)s Pa·s (%(f)s, vers 20 °C).", r=_sci(rho)[1], m=_sci(mu)[1], f=pick(fr, en)))]
+                   + ([] if fl else [note(T("Fluide supposé : eau."))]))
+        return True
+    # ---- Poiseuille's law
+    if re.search(r"poiseuille", low):
+        r_, r_raw = _labelled_length(q, r"rayon|radius")
+        if r_ is None:
+            d_, d_raw = _labelled_length(q, r"diam[eè]tre|diameter")
+            r_, r_raw = (d_ / 2, d_raw) if d_ is not None else (None, None)
+        L_, L_raw = _labelled_length(q, r"longueur|length|long")
+        fl = next((k for k in sorted(_FLUIDS, key=len, reverse=True) if re.search(rf"\b{k}\b", low)), None)
+        meta = re.search(r"(?:η|eta|viscosit[eé]|viscosity|μ)\s*(?:=|:|de|of)?\s*(\d+(?:\.\d+)?(?:\s*[eE]\s*-?\d+)?)\s*(mPa\s*\.?\s*s|Pa\s*\.?\s*s)?", q, re.I)
+        eta = (sp.Rational(meta.group(1).replace(" ", "")) * (sp.Rational(1, 1000) if meta.group(2) and meta.group(2).lower().startswith("m") else 1)) if meta \
+            else (_FLUIDS[fl][1] if fl else None)
+        formula = item(latex=r"Q_V = \frac{\pi\,r^4\,\Delta P}{8\,\eta\,L}", text="Q = π r⁴ ΔP / (8 η L)",
+                       caption=T("loi de Hagen-Poiseuille : débit volumique d'un écoulement laminaire dans un tube"))
+        if r_ is None or L_ is None or "p" not in vals or eta is None:
+            res.interpretation(r"\text{" + T("loi de Poiseuille") + "}", T("loi de Poiseuille"))
+            res.add(T("Formule"), formula, primary=True)
+            res.add(T("Notations"), note(T("r : rayon du tube, L : longueur, ΔP : différence de pression, η : viscosité dynamique (Pa·s).")))
+            res.add(T("Remarques"), [note(T("Le débit varie comme r⁴ : diviser le rayon par 2 divise le débit par 16.")),
+                                     note(T("Valable pour un écoulement laminaire (Re < 2000) d'un fluide newtonien."))])
+            return True
+        dP = vals["p"][0]
+        Qv = sp.pi * r_ ** 4 * dP / (8 * eta * L_)
+        _interp_parts(res, T("loi de Poiseuille"), [("r" if "rayon" in low or "radius" in low else "D", r_raw), ("L", L_raw), ("ΔP", raw["p"][0]),
+                                                    ("η", _sci(eta)[1] + " Pa·s")])
+        res.add(T("Formule"), formula)
+        res.add(T("Débit volumique"), [_q(sp.N(Qv, 15), r"\mathrm{m^3/s}", "m³/s"), _q(sp.N(Qv * 1000, 15), r"\mathrm{L/s}", "L/s")], primary=True)
+        return True
+    # ---- diffraction grating
+    if re.search(r"reseau\s+(?:de\s+diffraction|optique)|diffraction\s+grating|\bgrating\b", low):
+        mn = re.search(r"(\d+(?:\.\d+)?)\s*(?:traits|lignes|fentes|lines|slits|rulings)\s*(?:par|/|per)\s*(mm|cm|m|µm|μm)\b", q, re.I)
+        md = re.search(r"\b(?:pas|d|spacing)\s*=?\s*(\d+(?:\.\d+)?)\s*(µm|μm|um|mm|nm)\b", q, re.I)
+        lam = next((v for v, r_ in zip(vals.get("l", []), raw.get("l", [])) if re.search(r"nm|µm|μm|um", r_) and v < sp.Rational(1, 10**5)), None)
+        if lam is None or not (mn or md):
+            raise ParseError(T("Donnez le nombre de traits par mm et la longueur d'onde, par ex. « réseau de diffraction 500 traits par mm, λ = 600 nm »."))
+        if mn:
+            per = {"mm": 1000, "cm": 100, "m": 1, "µm": 10**6, "μm": 10**6}[mn.group(2).lower()]
+            d = 1 / (sp.Rational(mn.group(1)) * per)
+        else:
+            d = sp.Rational(md.group(1)) * {"µm": sp.Rational(1, 10**6), "μm": sp.Rational(1, 10**6), "um": sp.Rational(1, 10**6),
+                                             "mm": sp.Rational(1, 1000), "nm": sp.Rational(1, 10**9)}[md.group(2).lower()]
+        kmax = int(sp.floor(d / lam)) if d / lam != int(d / lam) else int(d / lam) - 1
+        lam_raw = next(r_ for v, r_ in zip(vals["l"], raw["l"]) if v == lam)
+        _interp_parts(res, T("réseau de diffraction"), ([("N", f"{mn.group(1)} / {mn.group(2)}")] if mn else [("d", f"{md.group(1)} {md.group(2)}")]) + [("λ", lam_raw)])
+        res.add(T("Formule"), item(latex=r"d\,\sin\theta_k = k\,\lambda,\quad d = \frac{1}{N}", text="d sin θk = k λ, d = 1/N"))
+        if kmax < 1:
+            raise ParseError(T("Le pas du réseau est plus petit que la longueur d'onde : aucun ordre de diffraction."))
+        rows = [_q(_deg(sp.asin(k * lam / d)), "°", "°", caption=T("ordre %(k)s", k=k)) for k in range(1, min(kmax, 8) + 1)]
+        res.add(T("Angles de diffraction"), rows, primary=True)
+        res.add(T("Autres valeurs"), [_q(d * 10**6, r"\mathrm{\mu m}", "µm", caption=T("pas du réseau d")),
+                                      note(T("Ordre maximal : %(k)s (sin θ ≤ 1), soit %(n)s taches en comptant l'ordre 0 et les deux côtés.", k=kmax, n=2 * kmax + 1))])
+        return True
+    # ---- Young's double slits
+    if re.search(r"fentes\s+(?:de\s+)?young|young'?s?\s+(?:double|slits?|experiment|fringes?)|fentes|double[- ]slit|two[- ]slit|interfrange|fringe", low) \
+            and not re.search(r"module|modulus", low):
+        msep = re.search(r"(?<![\w.])(a|b|d)\s*=\s*(\d+(?:\.\d+)?)\s*(mm|µm|μm|um|cm|m)\b", q)
+        mdist = re.search(r"(?<![\w.])(D|L)\s*=\s*(\d+(?:\.\d+)?)\s*(m|cm|mm)\b", q)
+        lam = next((v for v, r_ in zip(vals.get("l", []), raw.get("l", [])) if re.search(r"nm", r_)), None)
+        if not (msep and mdist and lam):
+            raise ParseError(T("Donnez l'écart des fentes, la distance à l'écran et la longueur d'onde, par ex. « fentes de Young a = 0.1 mm, D = 1 m, λ = 500 nm »."))
+        f = {"mm": sp.Rational(1, 1000), "µm": sp.Rational(1, 10**6), "μm": sp.Rational(1, 10**6), "um": sp.Rational(1, 10**6), "cm": sp.Rational(1, 100), "m": 1}
+        a = sp.Rational(msep.group(2)) * f[msep.group(3).lower()]
+        D = sp.Rational(mdist.group(2)) * f[mdist.group(3).lower()]
+        i_ = lam * D / a
+        lam_raw = next(r_ for v, r_ in zip(vals["l"], raw["l"]) if v == lam)
+        s, Dn = msep.group(1), mdist.group(1)
+        _interp_parts(res, T("fentes de Young"), [(s, f"{msep.group(2)} {msep.group(3)}"), (Dn, f"{mdist.group(2)} {mdist.group(3)}"), ("λ", lam_raw)])
+        isym, isym_t = pick("i", r"\Delta y"), pick("i", "Δy")
+        _phys_pods(res, T("Interfrange"), rf"{isym} = \frac{{\lambda\,{Dn}}}{{{s}}}", f"{isym_t} = λ {Dn} / {s}",
+                   rf"{isym} = \frac{{{_sci(lam)[0]} \times {_sci(D)[0]}}}{{{_sci(a)[0]}}}", i_ * 1000, r"\mathrm{mm}", "mm",
+                   [note(T("Distance entre deux franges brillantes (ou sombres) consécutives ; valable si %(D)s est grand devant %(a)s.", D=Dn, a=s)),
+                    _q(i_ * 1000 / 2, r"\mathrm{mm}", "mm", caption=T("position de la première frange sombre"))])
         return True
     return False

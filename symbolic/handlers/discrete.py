@@ -10,7 +10,7 @@ import re
 import sympy as sp
 
 from ..i18n import T, pick
-from ..parsing import ParseError
+from ..parsing import ParseError, parse_math
 from .common import colon, item, note, tex, txt
 
 
@@ -579,4 +579,566 @@ def handle_coding(q, res):
                                  text="\n".join(f"{k}{colon()}{k:0{n}b} → {c:0{n}b}" for k, c in enumerate(codes))))
         res.add(T("Propriété"), note(T("Deux codes consécutifs (y compris le dernier et le premier) ne diffèrent que d'un bit ; g = k ⊕ (k >> 1).")))
         return True
+    return False
+
+
+# ================================================================== algorithms and computer arithmetic (round 16)
+
+def _int_list(text):
+    vals = [v for v in re.split(r"\s*[,;]\s*|\s+", text.strip().strip("[](){}")) if v]
+    try:
+        out = [float(v) for v in vals]
+    except ValueError:
+        raise ParseError(T("Une liste de nombres est attendue, par ex. « 5, 1, 4, 2, 8 »."))
+    if not 2 <= len(out) <= 16:
+        raise ParseError(T("Donnez de 2 à 16 nombres."))
+    return out
+
+
+def _fmt_list(xs, hl=()):
+    return ", ".join((rf"\mathbf{{{v:g}}}" if i in hl else f"{v:g}") for i, v in enumerate(xs))
+
+
+def _sort_steps(kind, xs):
+    """Snapshots (list, highlighted indices, caption) of bubble, selection or insertion sort; and the comparison/swap counts."""
+    a = list(xs)
+    steps, comps, swaps = [], 0, 0
+    n = len(a)
+    if kind == "bubble":
+        for p in range(n - 1):
+            changed = False
+            for i in range(n - 1 - p):
+                comps += 1
+                if a[i] > a[i + 1]:
+                    a[i], a[i + 1] = a[i + 1], a[i]
+                    swaps += 1
+                    changed = True
+            steps.append((list(a), {n - 1 - p}, T("passe %(k)s : le plus grand restant remonte en position %(p)s", k=p + 1, p=n - p)))
+            if not changed:
+                steps[-1] = (list(a), set(), T("passe %(k)s : aucun échange, la liste est triée", k=p + 1))
+                break
+    elif kind == "selection":
+        for p in range(n - 1):
+            j = min(range(p, n), key=lambda i: (a[i], i))
+            comps += n - 1 - p
+            if j != p:
+                a[p], a[j] = a[j], a[p]
+                swaps += 1
+            steps.append((list(a), {p}, T("étape %(k)s : minimum %(v)s placé en position %(p)s", k=p + 1, v=f"{a[p]:g}", p=p + 1)))
+    else:
+        for p in range(1, n):
+            key, i = a[p], p - 1
+            while i >= 0:
+                comps += 1
+                if a[i] > key:
+                    a[i + 1] = a[i]
+                    swaps += 1
+                    i -= 1
+                else:
+                    break
+            a[i + 1] = key
+            steps.append((list(a), {i + 1}, T("étape %(k)s : %(v)s inséré en position %(p)s", k=p, v=f"{key:g}", p=i + 2)))
+    return steps, comps, swaps
+
+
+def _merge_sort_steps(xs):
+    merges = []
+
+    def rec(a):
+        if len(a) <= 1:
+            return a
+        mid = len(a) // 2
+        l_, r_ = rec(a[:mid]), rec(a[mid:])
+        out, i, j = [], 0, 0
+        while i < len(l_) and j < len(r_):
+            if l_[i] <= r_[j]:
+                out.append(l_[i]); i += 1
+            else:
+                out.append(r_[j]); j += 1
+        out += l_[i:] + r_[j:]
+        merges.append((l_, r_, out))
+        return out
+
+    return rec(list(xs)), merges
+
+
+def _sorting(res, kind, xs):
+    names = {"bubble": T("tri à bulles"), "selection": T("tri par sélection"), "insertion": T("tri par insertion"), "merge": T("tri fusion")}
+    res.interpretation(rf"\text{{{names[kind]}}} : {_fmt_list(xs)}" if _fr() else rf"\text{{{names[kind]}}}: {_fmt_list(xs)}",
+                       f"{names[kind]}{colon()}{', '.join(f'{v:g}' for v in xs)}")
+    if kind == "merge":
+        out, merges = _merge_sort_steps(xs)
+        res.add(T("Liste triée"), item(latex=_fmt_list(out), text=", ".join(f"{v:g}" for v in out)), primary=True)
+        res.add(T("Fusions"), [item(latex=rf"({_fmt_list(l_)}) + ({_fmt_list(r_)}) \to ({_fmt_list(o)})", text=f"({', '.join(f'{v:g}' for v in l_)}) + ({', '.join(f'{v:g}' for v in r_)}) → ({', '.join(f'{v:g}' for v in o)})")
+                               for l_, r_, o in merges])
+        res.add(T("Complexité"), note(T("On coupe la liste en deux, on trie chaque moitié, puis on fusionne : O(n log n) comparaisons dans tous les cas.")))
+        return True
+    steps, comps, swaps = _sort_steps(kind, xs)
+    res.add(T("Liste triée"), item(latex=_fmt_list(steps[-1][0] if steps else xs), text=", ".join(f"{v:g}" for v in (steps[-1][0] if steps else xs))), primary=True)
+    res.add(T("Étapes"), [item(latex=_fmt_list(a, hl), text=", ".join(f"{v:g}" for v in a), caption=cap) for a, hl, cap in steps])
+    moves = T("décalages") if kind == "insertion" else T("échanges")
+    res.add(T("Compte"), item(latex=rf"\text{{{T('comparaisons')}}} = {comps},\quad \text{{{moves}}} = {swaps}", text=f"{T('comparaisons')} = {comps}, {moves} = {swaps}"))
+    res.add(T("Complexité"), note({"bubble": T("Tri à bulles : on compare les voisins et on les échange s'ils sont mal rangés ; O(n²) comparaisons au pire, O(n) si la liste est déjà triée (arrêt anticipé)."),
+                                   "selection": T("Tri par sélection : on place à chaque étape le minimum de la partie non triée ; toujours n(n − 1)/2 comparaisons, O(n²)."),
+                                   "insertion": T("Tri par insertion : on insère chaque élément à sa place dans la partie déjà triée ; O(n²) au pire, O(n) si la liste est presque triée.")}[kind]))
+    return True
+
+
+def _fr():
+    from .common import _lang_is_fr
+    return _lang_is_fr()
+
+
+def _binary_search(res, target, xs):
+    srt = sorted(xs)
+    notes = []
+    if srt != list(xs):
+        notes.append(note(T("La liste n'était pas triée : on la trie d'abord.")))
+    lo, hi, rows, found = 0, len(srt) - 1, [], None
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        v = srt[mid]
+        if v == target:
+            rows.append((lo, hi, mid, v, T("trouvé")))
+            found = mid
+            break
+        if v < target:
+            rows.append((lo, hi, mid, v, T("%(v)s < %(t)s : on garde la moitié droite", v=f"{v:g}", t=f"{target:g}")))
+            lo = mid + 1
+        else:
+            rows.append((lo, hi, mid, v, T("%(v)s > %(t)s : on garde la moitié gauche", v=f"{v:g}", t=f"{target:g}")))
+            hi = mid - 1
+    res.interpretation(T(r"\text{recherche de } %(t)s \text{ dans } %(l)s", t=f"{target:g}", l=_fmt_list(srt)),
+                       T("recherche de %(t)s dans %(l)s", t=f"{target:g}", l=", ".join(f"{v:g}" for v in srt)))
+    if found is not None:
+        res.add(T("Résultat"), item(latex=T(r"\text{trouvé à l'indice } %(i)s\ \text{(position %(p)s)}", i=found, p=found + 1),
+                                    text=T("trouvé à l'indice %(i)s (position %(p)s)", i=found, p=found + 1),
+                                    caption=T("%(k)s comparaisons", k=len(rows))), primary=True)
+    else:
+        res.add(T("Résultat"), item(latex=T(r"\text{absent de la liste}"), text=T("absent de la liste"), caption=T("%(k)s comparaisons", k=len(rows))), primary=True)
+    res.add(T("Étapes"), [item(latex=rf"[{a}, {b}],\ m = {m},\ t_{{{m}}} = {v:g}", text=f"[{a}, {b}], m = {m}, t[{m}] = {v:g}", caption=c) for a, b, m, v, c in rows] + notes)
+    res.add(T("Principe"), note(T("Indices à partir de 0 ; m = ⌊(début + fin)/2⌋. Chaque comparaison divise l'intervalle par deux : au plus ⌊log₂ n⌋ + 1 = %(k)s comparaisons pour n = %(n)s.",
+                                  k=int(math.floor(math.log2(len(srt)))) + 1, n=len(srt))))
+    return True
+
+
+def _master(res, a, b, f_text):
+    n = sp.Symbol("n", positive=True)
+    f = parse_math(f_text.replace("lg(", "log("))
+    if f.free_symbols - {sp.Symbol("n")}:
+        raise ParseError(T("f(n) ne doit dépendre que de n."))
+    f = f.subs(sp.Symbol("n"), n)
+    if a < 1 or b < 2:
+        raise ParseError(T("Le théorème maître demande a ≥ 1 et b ≥ 2."))
+    c = sp.nsimplify(sp.log(a) / sp.log(b))
+    c = sp.simplify(c)
+    crit = n ** c
+    cf = sp.limit(sp.log(f) / sp.log(n), n, sp.oo)
+    a_tex, a_txt = ("", "") if a == 1 else (rf"{a}\, ", f"{a} ")
+    res.interpretation(rf"T(n) = {a_tex}T(n/{b}) + {tex(f)}", f"T(n) = {a_txt}T(n/{b}) + {txt(f)}")
+    c_tex = tex(c) if c.is_Rational else rf"\log_{{{b}}} {a} \approx {float(c):.4g}"
+    c_txt = txt(c) if c.is_Rational else f"log_{b}({a}) ≈ {float(c):.4g}"
+    items = [item(latex=rf"a = {a},\ b = {b},\ f(n) = {tex(f)}", text=f"a = {a}, b = {b}, f(n) = {txt(f)}"),
+             item(latex=rf"n^{{\log_{{{b}}} {a}}} = n^{{{c_tex}}}", text=f"n^(log_{b} {a}) = n^({c_txt})")]
+    if c == 0:
+        nc = ("", "")
+    elif c == 1:
+        nc = ("n", "n")
+    elif c.is_Integer:
+        nc = (rf"n^{{{c}}}", f"n^{c}")
+    elif c.is_Rational:
+        nc = (rf"n^{{{tex(c)}}}", f"n^({txt(c)})")
+    else:
+        nc = (rf"n^{{\log_{{{b}}} {a}}}", f"n^(log_{b} {a})")
+
+    def times(left, right):
+        return (left[0] + (r"\, " if left[0] and right[0] else "") + right[0] or "1", left[1] + (" " if left[1] and right[1] else "") + right[1] or "1")
+
+    if cf < c:
+        case, result = 1, times(nc, ("", ""))
+        why = T("f(n) = O(n^(c − ε)) : f croît polynomialement moins vite que n^c")
+    elif cf == c:
+        k = sp.limit(sp.log(sp.simplify(f / crit)) / sp.log(sp.log(n)), n, sp.oo)
+        if not (k.is_number and k.is_finite):
+            raise ParseError(T("Forme de f(n) non prise en charge."))
+        k = sp.nsimplify(k)
+        if k >= 0:
+            case = 2
+            lg = (r"\log n", "log n") if k + 1 == 1 else (rf"\log^{{{tex(k + 1)}}} n", f"log^{txt(k + 1)} n")
+            result = times(nc, lg)
+            why = T("f(n) = Θ(n^c logᵏ n) avec k = %(k)s ≥ 0", k=txt(k))
+        elif k == -1:
+            case = "2b"
+            result = times(nc, (r"\log \log n", "log log n"))
+            why = T("f(n) = Θ(n^c / log n) : cas étendu (k = −1)")
+        else:
+            case = "2c"
+            result = times(nc, ("", ""))
+            why = T("f(n) = Θ(n^c logᵏ n) avec k < −1 : cas étendu")
+    else:
+        reg = sp.limit(a * f.subs(n, n / b) / f, n, sp.oo)
+        if not (reg.is_number and reg < 1):
+            raise ParseError(T("La condition de régularité a f(n/b) ≤ c f(n), c < 1, n'est pas vérifiée : le théorème maître ne s'applique pas."))
+        case = 3
+        result = (tex(f), txt(f))
+        items.append(item(latex=rf"\frac{{a\, f(n/b)}}{{f(n)}} \to {tex(reg)} < 1", text=f"a f(n/b) / f(n) → {txt(reg)} < 1", caption=T("condition de régularité vérifiée")))
+        why = T("f(n) = Ω(n^(c + ε)) : f domine n^c")
+    case_txt = {1: "1", 2: "2", 3: "3", "2b": T("2 (étendu)"), "2c": T("2 (étendu)")}[case]
+    res.add(T("Complexité"), item(latex=rf"T(n) = \Theta\!\left({result[0]}\right)", text=f"T(n) = Θ({result[1]})", caption=T("cas %(c)s du théorème maître", c=case_txt)), primary=True)
+    res.add(T("Comparaison"), items + [note(why)])
+    res.add(T("Théorème maître"), note(T("Pour T(n) = a T(n/b) + f(n), c = log_b a : cas 1, f = O(n^(c−ε)) ⇒ Θ(n^c) ; cas 2, f = Θ(n^c logᵏ n) ⇒ Θ(n^c logᵏ⁺¹ n) ; "
+                                         "cas 3, f = Ω(n^(c+ε)) et a f(n/b) ≤ c' f(n) ⇒ Θ(f(n)).")))
+    return True
+
+
+# ---- Boolean minimisation (Quine-McCluskey)
+
+def _qm_primes(ones, dc, nbits):
+    terms = {(m, 0) for m in ones | dc}       # (value bits, mask of eliminated bits)
+    primes = set()
+    while terms:
+        used, nxt = set(), set()
+        tl = sorted(terms)
+        for i, (v1, m1) in enumerate(tl):
+            for v2, m2 in tl[i + 1:]:
+                if m1 == m2:
+                    d = v1 ^ v2
+                    if d and d & (d - 1) == 0:
+                        nxt.add((v1 & ~d, m1 | d))
+                        used.add((v1, m1))
+                        used.add((v2, m2))
+        primes |= terms - used
+        terms = nxt
+    return sorted(primes, key=lambda t: (-bin(t[1]).count("1"), t[0]))
+
+
+def _covers(term, m):
+    v, mask = term
+    return (m & ~mask) == v
+
+
+def _term_tex(term, names, nbits):
+    v, mask = term
+    parts = []
+    for i in range(nbits):
+        bit = 1 << (nbits - 1 - i)
+        if mask & bit:
+            continue
+        parts.append(names[i] if v & bit else rf"\overline{{{names[i]}}}")
+    return " ".join(parts) or "1"
+
+
+def _term_txt(term, names, nbits):
+    v, mask = term
+    parts = []
+    for i in range(nbits):
+        bit = 1 << (nbits - 1 - i)
+        if mask & bit:
+            continue
+        parts.append(names[i] if v & bit else names[i] + "'")
+    return "".join(parts) or "1"
+
+
+def _karnaugh(res, ones, dc, nbits):
+    names = "ABCDEF"[:nbits]
+    primes = _qm_primes(set(ones), set(dc), nbits)
+    ones_l = sorted(ones)
+    essential = []
+    for m in ones_l:
+        cov = [p for p in primes if _covers(p, m)]
+        if len(cov) == 1 and cov[0] not in essential:
+            essential.append(cov[0])
+    # minimal covers (fewest terms, then fewest literals) by exhaustive search over the remaining primes
+    rest_min = [m for m in ones_l if not any(_covers(p, m) for p in essential)]
+    others = [p for p in primes if p not in essential]
+    best = []
+    if not rest_min:
+        best = [list(essential)]
+    else:
+        for r in range(1, len(others) + 1):
+            found = []
+            for combo in itertools.combinations(others, r):
+                if all(any(_covers(p, m) for p in combo) for m in rest_min):
+                    found.append(list(essential) + list(combo))
+            if found:
+                lits = lambda cov: sum(nbits - bin(p[1]).count("1") for p in cov)
+                lo = min(lits(c_) for c_ in found)
+                best = [c_ for c_ in found if lits(c_) == lo]
+                break
+            if r > 6:
+                break
+    if not best:
+        raise ParseError(T("Fonction trop complexe."))
+    fsym = lambda cov: " + ".join(_term_tex(p, names, nbits) for p in cov) if cov else "0"
+    ftxt = lambda cov: " + ".join(_term_txt(p, names, nbits) for p in cov) if cov else "0"
+    res.interpretation(rf"F({', '.join(names)}) = \sum m({', '.join(map(str, ones_l))})" + (rf" + \sum d({', '.join(map(str, sorted(dc)))})" if dc else ""),
+                       f"F({', '.join(names)}) = Σm({', '.join(map(str, ones_l))})" + (f" + Σd({', '.join(map(str, sorted(dc)))})" if dc else ""))
+    if not ones_l:
+        res.add(T("Forme minimale"), item(latex="F = 0", text="F = 0"), primary=True)
+        return True
+    res.add(T("Forme minimale"), [item(latex=f"F = {fsym(best[0])}", text=f"F = {ftxt(best[0])}", caption=T("somme de produits minimale"))]
+            + [item(latex=f"F = {fsym(c_)}", text=f"F = {ftxt(c_)}", caption=T("autre solution minimale")) for c_ in best[1:3]], primary=True)
+    # Karnaugh map (2 to 4 variables), rows and columns in Gray order
+    if 2 <= nbits <= 4:
+        gray = lambda k: [g ^ (g >> 1) for g in range(2 ** k)]
+        rb = nbits // 2
+        cb = nbits - rb
+        rows_, cols_ = gray(rb), gray(cb)
+        cell = lambda m: "1" if m in ones else ("-" if m in dc else "0")
+        head = names[:rb] + r"\backslash " + names[rb:]
+        lines = [head + " & " + " & ".join(f"{c:0{cb}b}" for c in cols_) + r" \\ \hline"]
+        for r_ in rows_:
+            lines.append(f"{r_:0{rb}b} & " + " & ".join(cell((r_ << cb) | c) for c in cols_) + r" \\")
+        res.add(T("Tableau de Karnaugh"), item(latex=r"\begin{array}{c|" + "c" * len(cols_) + "}" + " ".join(lines) + r"\end{array}",
+                                              text=pick(" ; ", "; ").join(f"{r_:0{rb}b}{colon()}" + " ".join(cell((r_ << cb) | c) for c in cols_) for r_ in rows_),
+                                              caption=T("lignes et colonnes dans l'ordre de Gray : deux cases voisines diffèrent d'une variable")))
+    res.add(T("Impliquants premiers"), [item(latex=_term_tex(p, names, nbits), text=_term_txt(p, names, nbits),
+                                             caption=(T("essentiel") + ", " if p in essential else "") + "m(" + ", ".join(str(m) for m in sorted(ones | set(dc)) if _covers(p, m)) + ")")
+                                        for p in primes])
+    res.add(T("Méthode"), note(T("Quine-McCluskey : on regroupe les mintermes qui ne diffèrent que d'un bit jusqu'à obtenir les impliquants premiers, "
+                                 "puis on choisit le moins de termes possible couvrant tous les 1 (les cases « - » sont facultatives).")))
+    return True
+
+
+# ---- fractions in base 2, binary addition, Huffman codes
+
+def _frac_to_base(res, fr, base, shown):
+    from fractions import Fraction
+    neg = fr < 0
+    a = abs(fr)
+    ip, frac = int(a), a - int(a)
+    digits = "0123456789ABCDEF"
+    int_part = ""
+    v = ip
+    while v:
+        int_part = digits[v % base] + int_part
+        v //= base
+    int_part = int_part or "0"
+    seen, out, rows, pos = {}, [], [], 0
+    period_start = None
+    while frac and pos < 64:
+        if frac in seen:
+            period_start = seen[frac]
+            break
+        seen[frac] = pos
+        prod = frac * base
+        d = int(prod)
+        rows.append((frac, prod, d))
+        out.append(digits[d])
+        frac = prod - d
+        pos += 1
+    base_name = {2: T("binaire"), 8: T("octal"), 16: T("hexadécimal")}.get(base, T("base %(b)s", b=base))
+    if period_start is not None:
+        pre, per = "".join(out[:period_start]), "".join(out[period_start:])
+        lat = rf"({'-' if neg else ''}{int_part}.{pre}\overline{{{per}}})_{{{base}}}"
+        tx = f"{'-' if neg else ''}{int_part}.{pre}({per}){'…'} "
+        expanded = f"{'-' if neg else ''}{int_part}.{pre}{(per * (1 + 24 // max(1, len(per))))[:max(24 - len(pre), len(per))]}…"
+        cap = T("développement périodique : le bloc %(p)s se répète", p=per)
+    else:
+        s = "".join(out)
+        lat = rf"({'-' if neg else ''}{int_part}" + (f".{s}" if s else "") + rf")_{{{base}}}"
+        tx = f"{'-' if neg else ''}{int_part}" + (f".{s}" if s else "")
+        expanded = None
+        cap = T("développement fini") if pos < 64 else T("développement tronqué à 64 chiffres")
+    res.interpretation(rf"{shown}\ \text{{{T('en')} {base_name}}}", f"{shown} {T('en')} {base_name}")
+    res.add(T("Résultat"), [item(latex=lat, text=tx.strip(), caption=cap)] + ([item(latex=expanded, text=expanded)] if expanded else []), primary=True)
+    show = rows[:min(len(rows), (period_start or 0) + 8, 12)]
+
+    def ftx(v):
+        return tex(sp.Rational(v.numerator, v.denominator))
+
+    res.add(T("Multiplications successives"), [item(latex=rf"{ftx(f0)} \times {base} = {ftx(p0)} \;\to\; {digits[d]}", text=f"{f0} × {base} = {p0} → {digits[d]}")
+                                               for f0, p0, d in show]
+            + ([note(T("on retrouve la partie fractionnaire %(f)s : la suite des chiffres se répète", f=str(rows[period_start][0])))] if period_start is not None else []))
+    res.add(T("Méthode"), note(T("Partie entière : divisions successives par %(b)s ; partie fractionnaire : on la multiplie par %(b)s, la partie entière du produit "
+                                 "donne le chiffre suivant.", b=base)))
+    if base == 2 and period_start is not None:
+        res.add(T("Conséquence"), note(T("Ce nombre n'a pas d'écriture binaire finie : en virgule flottante, il est arrondi (par ex. 0.1 + 0.2 ≠ 0.3).")))
+    return True
+
+
+def _binary_add(res, x, y, sub=False):
+    a, b = int(x, 2), int(y, 2)
+    if sub:
+        r = a - b
+        width = max(len(x), len(y))
+        res.interpretation(rf"\texttt{{{x}}}_2 - \texttt{{{y}}}_2", f"{x}₂ − {y}₂")
+        rs = format(abs(r), "b")
+        res.add(T("Résultat"), item(latex=rf"\texttt{{{x}}} - \texttt{{{y}}} = {'-' if r < 0 else ''}\texttt{{{rs}}}", text=f"{x} − {y} = {'-' if r < 0 else ''}{rs}"), primary=True)
+        res.add(T("Vérification en décimal"), item(latex=rf"{a} - {b} = {r}", text=f"{a} − {b} = {r}"))
+        comp = (~b) & ((1 << width) - 1)
+        res.add(T("Par le complément à deux"), [item(latex=rf"\texttt{{{y.zfill(width)}}} \to \texttt{{{comp:0{width}b}}} + 1 = \texttt{{{(comp + 1) & ((1 << width) - 1):0{width}b}}}",
+                                                    text=f"{y.zfill(width)} → {comp:0{width}b} + 1"),
+                                               note(T("a − b = a + (complément à deux de b), en ignorant la retenue sortante (sur %(w)s bits).", w=width))])
+        return True
+    r = a + b
+    rs = format(r, "b")
+    w = len(rs)
+    carries, c = [], 0
+    for i in range(w):
+        bi = ((a >> i) & 1) + ((b >> i) & 1) + c
+        c = bi >> 1
+        carries.append(c)
+    carry_row = "".join("1" if (i > 0 and carries[i - 1]) else " " for i in range(w))[::-1]
+    res.interpretation(rf"\texttt{{{x}}}_2 + \texttt{{{y}}}_2", f"{x}₂ + {y}₂")
+    res.add(T("Résultat"), item(latex=rf"\texttt{{{x}}} + \texttt{{{y}}} = \texttt{{{rs}}}", text=f"{x} + {y} = {rs}"), primary=True)
+    pad = lambda s: s.rjust(w)
+    sp_ = lambda s: s.replace(" ", r"\ ")
+    res.add(T("Addition posée"), item(latex=r"\begin{array}{r}" + rf"\scriptsize\texttt{{{sp_(pad(carry_row))}}} \\ \texttt{{{sp_(pad(x))}}} \\ +\ \texttt{{{sp_(pad(y))}}} \\ \hline \texttt{{{rs}}}" + r"\end{array}",
+                                      text=f"{pad(carry_row)}\n{pad(x)}\n+{pad(y)}\n{rs}", caption=T("la première ligne porte les retenues")))
+    res.add(T("Vérification en décimal"), item(latex=rf"{a} + {b} = {r}", text=f"{a} + {b} = {r}"))
+    res.add(T("Règles"), note(T("0 + 0 = 0, 0 + 1 = 1, 1 + 1 = 10 (on pose 0, on retient 1), 1 + 1 + 1 = 11 (on pose 1, on retient 1).")))
+    return True
+
+
+def _huffman(res, freqs):
+    import heapq
+    if len(freqs) < 2 or len(freqs) > 26:
+        raise ParseError(T("Donnez de 2 à 26 symboles avec leurs fréquences."))
+    heap, cnt = [], 0
+    for s, w in freqs:
+        heapq.heappush(heap, (w, cnt, {"sym": s, "w": w}))
+        cnt += 1
+    merges = []
+    while len(heap) > 1:
+        w1, _, n1 = heapq.heappop(heap)
+        w2, _, n2 = heapq.heappop(heap)
+        node = {"w": w1 + w2, "kids": (n1, n2)}
+        merges.append((n1, n2, w1 + w2))
+        heapq.heappush(heap, (w1 + w2, cnt, node))
+        cnt += 1
+    root = heap[0][2]
+    codes = {}
+
+    def walk(nd, prefix):
+        if "sym" in nd:
+            codes[nd["sym"]] = prefix or "0"
+            return
+        walk(nd["kids"][0], prefix + "0")
+        walk(nd["kids"][1], prefix + "1")
+
+    walk(root, "")
+    total = sum(w for _, w in freqs)
+    avg = sum(w * len(codes[s]) for s, w in freqs) / total
+    H = -sum(w / total * math.log2(w / total) for _, w in freqs if w > 0)
+    fixed = max(1, math.ceil(math.log2(len(freqs))))
+    label = lambda nd: nd["sym"] if "sym" in nd else "{" + ",".join(sorted(leaves(nd))) + "}"
+    label_tex = lambda nd: rf"\text{{{nd['sym']}}}" if "sym" in nd else r"\{" + ",".join(rf"\text{{{s}}}" for s in sorted(leaves(nd))) + r"\}"
+
+    def leaves(nd):
+        return [nd["sym"]] if "sym" in nd else leaves(nd["kids"][0]) + leaves(nd["kids"][1])
+
+    res.interpretation(T(r"\text{code de Huffman : } %(l)s", l=", ".join(rf"\text{{{s}}}\,({w:g})" for s, w in freqs)),
+                       T("code de Huffman : %(l)s", l=", ".join(f"{s} ({w:g})" for s, w in freqs)))
+    res.add(T("Codes"), item(latex=r"\begin{array}{c|c|c}\text{" + T("symbole") + r"} & \text{" + T("fréquence") + r"} & \text{" + T("code") + r"} \\ \hline "
+                             + r" \\ ".join(rf"\text{{{s}}} & {w:g} & \texttt{{{codes[s]}}}" for s, w in freqs) + r"\end{array}",
+                             text=pick(" ; ", "; ").join(f"{s}{colon()}{codes[s]}" for s, _ in freqs)), primary=True)
+    res.add(T("Longueur moyenne"), [item(latex=rf"\bar L = \sum p_i \ell_i \approx {avg:.4g}\ \text{{{T('bits par symbole')}}}", text=f"L̄ ≈ {avg:.4g} {T('bits par symbole')}"),
+                                    item(latex=rf"H = -\sum p_i \log_2 p_i \approx {H:.4g} \le \bar L < H + 1", text=f"H ≈ {H:.4g} ≤ L̄ < H + 1", caption=T("entropie")),
+                                    item(latex=rf"\text{{{T('code de longueur fixe')}}} : {fixed}\ \text{{bits}}", text=f"{T('code de longueur fixe')}{colon()}{fixed} bits")])
+    res.add(T("Fusions"), [item(latex=rf"{label_tex(a)}\,({a['w']:g}) + {label_tex(b)}\,({b['w']:g}) \to {w:g}", text=f"{label(a)} ({a['w']:g}) + {label(b)} ({b['w']:g}) → {w:g}")
+                           for a, b, w in merges])
+
+    def tree(nd):
+        kids = []
+        for bit, k in zip("01", nd["kids"]):
+            entry = {"label": (rf"\text{{{k['sym']}}}" if "sym" in k else f"{k['w']:g}"), "plabel": bit}
+            if "sym" in k:
+                entry["llabel"] = rf"\texttt{{{codes[k['sym']]}}}\ ({k['w']:g})"
+            else:
+                entry["children"] = tree(k)
+            kids.append(entry)
+        return kids
+
+    if len(freqs) <= 10:
+        res.add(T("Arbre de Huffman"), {"type": "tree", "aria": T("Arbre de Huffman"), "root": {"children": tree(root)}})
+    res.add(T("Méthode"), note(T("On fusionne à chaque étape les deux poids les plus faibles ; le code d'un symbole est le chemin de la racine à sa feuille (0 à gauche, 1 à droite). "
+                                 "Aucun code n'est le préfixe d'un autre.")))
+    return True
+
+
+def handle_algorithms(q, res):
+    t = q.strip().rstrip(" ?.")
+    low = t.lower().replace("’", "'")
+    # sorting
+    m = (re.match(r"^(?:le\s+)?(tri\s+[aà]\s+bulles?|tri\s+par\s+s[eé]lection|tri\s+par\s+insertion|tri\s+(?:par\s+)?fusion)\s+(?:de\s+|des\s+|du\s+|d'|sur\s+|:\s*)?(?:la\s+liste\s+)?(.+)$", low)
+         or re.match(r"^(?:the\s+)?(bubble\s+sort|selection\s+sort|insertion\s+sort|merge\s+sort)\s+(?:of\s+|on\s+|for\s+|:\s*)?(?:the\s+list\s+)?(.+)$", low))
+    if m:
+        name = m.group(1)
+        kind = "bubble" if re.search(r"bulle|bubble", name) else "selection" if re.search(r"s[eé]lection", name) else \
+            "insertion" if "insertion" in name else "merge"
+        return _sorting(res, kind, _int_list(m.group(2)))
+    # binary search
+    m = (re.match(r"^(?:la\s+)?recherche\s+(?:dichotomique|binaire)\s+(?:de\s+|du\s+nombre\s+)?(-?[\d.]+)\s+(?:dans|parmi)\s+(?:la\s+liste\s+)?(.+)$", low)
+         or re.match(r"^(?:the\s+)?binary\s+search\s+(?:for\s+)?(-?[\d.]+)\s+in\s+(?:the\s+list\s+)?(.+)$", low))
+    if m:
+        return _binary_search(res, float(m.group(1)), _int_list(m.group(2)))
+    # master theorem
+    mt = re.search(r"T\s*\(\s*n\s*\)\s*=\s*(\d*)\s*\*?\s*T\s*\(\s*n\s*/\s*(\d+)\s*\)\s*\+\s*(.+)$", t)
+    if mt and (re.search(r"ma[iî]tre|master|complexit|r[eé]currence|recurrence|solve|r[eé]soudre", low) or re.match(r"^T\s*\(\s*n\s*\)\s*=", t)):
+        a = int(mt.group(1) or 1)
+        b = int(mt.group(2))
+        ftxt = mt.group(3).strip()
+        ftxt = re.sub(r"\s+(?:par|avec|by|using)\s+(?:le\s+|the\s+)?(?:th[eé]or[eè]me\s+ma[iî]tre|master\s+theorem|master\s+method).*$", "", ftxt, flags=re.I)
+        ftxt = re.sub(r"(\d)\s*([a-z(])", r"\1*\2", ftxt)
+        ftxt = re.sub(r"\bn\s*(log|sqrt)", r"n*\1", ftxt)
+        ftxt = re.sub(r"\b(log|lg|ln)\s+n\b", r"log(n)", ftxt)
+        ftxt = re.sub(r"\)\s*(?=[a-z(])", ")*", ftxt)
+        try:
+            return _master(res, a, b, ftxt)
+        except (TypeError, ValueError):
+            raise ParseError(T("Écrivez la récurrence sous la forme T(n) = a T(n/b) + f(n), par ex. « T(n) = 2T(n/2) + n »."))
+    # Karnaugh / Quine-McCluskey
+    m = re.search(r"\bm\s*\(\s*(\d+(?:\s*,\s*\d+)*)\s*\)", t)
+    if m and re.search(r"karnaugh|quine|mccluskey|bool[eé]en|boolean|simplifi|minimi[sz]|forme\s+minimale|minimal", low):
+        ones = {int(v) for v in re.split(r"\s*,\s*", m.group(1))}
+        md = re.search(r"\b(?:d|dc|x)\s*\(\s*(\d+(?:\s*,\s*\d+)*)\s*\)", t)
+        dc = {int(v) for v in re.split(r"\s*,\s*", md.group(1))} - ones if md else set()
+        mv = re.search(r"(\d)\s+variables", low)
+        top = max(ones | dc | {1})
+        nbits = int(mv.group(1)) if mv else max(2, top.bit_length())
+        if not 2 <= nbits <= 6 or top >= 2 ** nbits:
+            raise ParseError(T("De 2 à 6 variables, mintermes entre 0 et 2ⁿ − 1."))
+        return _karnaugh(res, ones, dc, nbits)
+    # fractions to binary / another base
+    m = (re.match(r"^(-?\d*\.\d+|-?\d+/\d+)\s+(?:en|in|to|into)\s+(?:base\s+(\d+)|(binaire|binary|octal|hexad[eé]cimal|hexadecimal|hex))$", low)
+         or re.match(r"^(?:convert\s+)?(-?\d*\.\d+|-?\d+/\d+)\s+(?:en|in|to|into)\s+(?:base\s+(\d+)|(binaire|binary|octal|hexad[eé]cimal|hexadecimal|hex))$", low)
+         or re.match(r"^(?:[eé]criture|repr[eé]sentation|d[eé]veloppement)\s+(?:binaire|en\s+base\s+(?:2|\d+))\s+de\s+(-?\d*\.\d+|-?\d+/\d+)()()$", low))
+    if m:
+        from fractions import Fraction
+        fr = Fraction(m.group(1))
+        if fr.denominator == 1:
+            return False
+        word = (m.group(3) or "").lower()
+        base = int(m.group(2)) if m.group(2) else 8 if word == "octal" else 16 if word.startswith("hex") else 2
+        if not 2 <= base <= 16:
+            raise ParseError(T("Base entre 2 et 16."))
+        return _frac_to_base(res, fr, base, m.group(1))
+    # binary addition / subtraction
+    m = (re.match(r"^(?:l'\s*)?(addition|soustraction)\s+(?:binaire|en\s+binaire)\s+(?:de\s+)?([01]+)\s*([+−-]|et)\s*([01]+)$", low)
+         or re.match(r"^(?:the\s+)?binary\s+(addition|subtraction)\s+(?:of\s+)?([01]+)\s*([+−-]|and)\s*([01]+)$", low)
+         or re.match(r"^()([01]+)\s*([+−-])\s*([01]+)\s+(?:en\s+binaire|in\s+binary)$", low))
+    if m:
+        sub = m.group(1).startswith("sous") or m.group(1).startswith("sub") or m.group(3) in ("-", "−")
+        return _binary_add(res, m.group(2), m.group(4), sub)
+    # Huffman code
+    m = (re.match(r"^(?:le\s+)?code(?:age)?\s+de\s+huffman\s+(?:pour|de|des|du|:)?\s*(.+)$", low)
+         or re.match(r"^(?:the\s+)?huffman\s+(?:code|coding|tree|encoding)\s+(?:for|of|:)?\s*(.+)$", low)
+         or re.match(r"^(?:l'\s*)?arbre\s+de\s+huffman\s+(?:pour|de|des|du|:)?\s*(.+)$", low))
+    if m:
+        body = t[len(t) - len(m.group(1)):]
+        pairs = re.findall(r"([A-Za-z0-9_])\s*(?::|=)?\s*\(?(\d+(?:\.\d+)?)\s*%?\)?", body)
+        if len(pairs) >= 2 and re.fullmatch(r"(?:\s*[A-Za-z0-9_]\s*(?::|=)?\s*\(?\d+(?:\.\d+)?\s*%?\)?\s*[,;]?)+\s*", body):
+            freqs = [(s, float(w)) for s, w in pairs]
+        else:
+            text = body.strip().strip("«»\"' ")
+            if not text or len(text) > 200:
+                raise ParseError(T("Donnez des symboles et leurs fréquences, par ex. « a 45, b 13, c 12 », ou un texte entre guillemets."))
+            counts = {}
+            for ch in text:
+                counts[ch] = counts.get(ch, 0) + 1
+            freqs = [(("␣" if s == " " else s), float(w)) for s, w in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+        if len({s for s, _ in freqs}) != len(freqs) or any(w <= 0 for _, w in freqs):
+            raise ParseError(T("Symboles distincts et fréquences positives attendus."))
+        return _huffman(res, freqs)
     return False

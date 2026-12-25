@@ -508,6 +508,15 @@ def handle_loan(q, res):
     if not re.search(r"mensualit[eé]s?|pr[eê]t|emprunt|cr[eé]dit|hypoth[eè]que|loan|mortgage|monthly\s+payment|amortissement|"
                      r"amortization", q, re.I):
         return False
+    # remaining balance after k years / months / payments: « capital restant dû après 5 ans sur un prêt de … »
+    after = re.search(r"\b(?:apr[eè]s|after|au\s+bout\s+de)\s+(\d+)\s*(ans?|ann[eé]es?|years?|mois|months?|mensualit[eé]s|"
+                      r"(?:monthly\s+)?payments|[eé]ch[eé]ances)\b", q, re.I)
+    want_balance = after is not None and re.search(r"restant|remaining|outstanding|solde|balance|reste\s+[aà]\s+(?:payer|rembourser)|"
+                                                    r"still\s+owe|left\s+to\s+pay", q, re.I)
+    k_after = None
+    if want_balance:
+        k_after = int(after.group(1)) * (12 if re.match(r"an|ann|year", after.group(2), re.I) else 1)
+        q = q[:after.start()] + " " + q[after.end():]
     rate = re.search(_RATE, q, re.I)
     years = re.search(_YEARS, q, re.I)
     amt = re.search(r"(?P<a>[$€£]?\s*\d[\d\s,.]*?(?:\s*[kKM])?)\s*(?:€|\$|£|euros?|dollars?|EUR|USD|CAD)?"
@@ -527,7 +536,18 @@ def handle_loan(q, res):
     total = M * n
     res.interpretation(rf"P = {_fmt_money(P, True)},\ r = {float(r) * 100:g}\,\%,\ n = {n}" + T(r"\ \text{mois}"),
                        f"P = {_fmt_money(P)}, r = {float(r) * 100:g} %, n = {n}")
-    res.add(T("Mensualité"), item(latex=rf"M \approx {_fmt_money(M, True)}", text=f"M ≈ {_fmt_money(M)}"), primary=True)
+    if k_after is not None:
+        if not 0 < k_after < n:
+            raise ParseError(T("La date demandée doit tomber pendant la durée du prêt."))
+        g = (1 + i) ** k_after
+        B = P * g - (M * (g - 1) / i if i else M * k_after)
+        res.add(T("Capital restant dû après %(k)s mensualités", k=k_after),
+                [item(latex=rf"B_{{{k_after}}} = P (1 + i)^{{{k_after}}} - M\,\frac{{(1 + i)^{{{k_after}}} - 1}}{{i}} \approx {_fmt_money(B, True)}",
+                      text=f"B_{k_after} = P (1 + i)^{k_after} − M ((1 + i)^{k_after} − 1)/i ≈ {_fmt_money(B)}"),
+                 item(latex=rf"\approx {_fmt_money(P - B, True)}", text=f"≈ {_fmt_money(P - B)}", caption=T("capital déjà remboursé")),
+                 item(latex=rf"\approx {_fmt_money(M * k_after - (P - B), True)}", text=f"≈ {_fmt_money(M * k_after - (P - B))}",
+                      caption=T("intérêts déjà payés"))], primary=True)
+    res.add(T("Mensualité"), item(latex=rf"M \approx {_fmt_money(M, True)}", text=f"M ≈ {_fmt_money(M)}"), primary=k_after is None)
     res.add(T("Coût total"), [item(latex=rf"{T(r'\text{total remboursé}')} \approx {_fmt_money(total, True)}",
                                    text=f"{T('total remboursé')} ≈ {_fmt_money(total)}"),
                               item(latex=rf"{T(r'\text{intérêts}')} \approx {_fmt_money(total - P, True)}",

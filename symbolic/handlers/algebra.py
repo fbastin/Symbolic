@@ -334,7 +334,7 @@ def handle_polynomial_tools(q, res):
     # interpolation
     m = (re.match(r"^(?:le\s+)?(?:polyn[oô]me\s+(?:d'interpolation\s+)?(?:de\s+(?:degr[eé]\s+\d+|lagrange)\s+)?(?:passant\s+par|par)|"
                   r"interpolation\s+(?:de\s+lagrange\s+|polynomiale\s+)?(?:de\s+|des\s+points\s+)?)\s*(.+)$", q, re.I)
-         or re.match(r"^(?:the\s+)?(?:(?:interpolating\s+|lagrange\s+)?polynomial\s+(?:of\s+degree\s+\d+\s+)?(?:through|passing\s+through)|"
+         or re.match(r"^(?:the\s+)?(?:(?:lagrange\s+)?(?:interpolating\s+|interpolation\s+)?(?:lagrange\s+)?polynomial\s+(?:of\s+degree\s+\d+\s+)?(?:through|passing\s+through|for)|"
                      r"(?:lagrange|polynomial)\s+interpolation\s+(?:of\s+|for\s+|through\s+)?)\s*(.+)$", q, re.I))
     if m:
         pts = _points(m.group(1))

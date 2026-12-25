@@ -28,7 +28,7 @@ from .handlers.calculus import (handle_calculus_methods, handle_analysis_extras,
                                 handle_derivative, handle_equivalent, handle_integral, handle_limit, handle_mean_value,
                                 handle_nth_derivative, handle_radius, handle_revolution, handle_series,
                                 handle_series_convergence, handle_sum, _infinite_product, _special_function_value)
-from .handlers.chemistry import handle_chemistry_calc, handle_chemistry, handle_chemistry_lycee, handle_element, handle_solutions
+from .handlers.chemistry import handle_chemistry_kinetics, handle_chemistry_calc, handle_chemistry, handle_chemistry_lycee, handle_element, handle_solutions
 from .handlers.complex_analysis import handle_complex_analysis
 from .handlers.complex_numbers import handle_complex_forms, handle_complex_parts, handle_nth_roots
 from .handlers.dates import _fridays_13th, handle_date_extras, handle_dates
@@ -47,13 +47,15 @@ from .handlers.linear_algebra import (handle_bilinear, handle_linear_algebra_exe
                                       handle_matrix_command, handle_matrix_equation, handle_matrix_extras,
                                       handle_projection, handle_special_matrix, handle_vectors)
 from .handlers.logic_sets import handle_logic, handle_sets, handle_shortest_path
-from .handlers.discrete import handle_coding, handle_counting_principles, handle_graphs
-from .handlers.inference import handle_inference
+from .handlers.discrete import handle_algorithms, handle_coding, handle_counting_principles, handle_graphs
+from .handlers.inference import handle_inference, handle_inference_more
 from .handlers.multivariable import (handle_multiple_integral, handle_vector_calculus, handle_multivariable, handle_polar_integral, handle_multivariate_series,
                                      _line_integral)
-from .handlers.numerical import handle_linear_programming, handle_newton, handle_quadrature, split_numeric_request
+from .handlers.markets import handle_market_finance
+from .handlers.operations import handle_operations_research
+from .handlers.numerical import handle_linear_programming, handle_newton, handle_numerical_methods, handle_quadrature, split_numeric_request
 from .handlers.ode import handle_ode, handle_ode_methods, handle_ode_system
-from .handlers.physics import (handle_physics_modern, handle_constant, handle_photon, handle_physics, handle_physics_formulas, handle_physics_lycee, handle_physics_more, handle_temperature,
+from .handlers.physics import (handle_thermo_circuits, handle_physics_modern, handle_constant, handle_photon, handle_physics, handle_physics_formulas, handle_physics_lycee, handle_physics_more, handle_temperature,
                                handle_units)
 from .handlers.plots import _contour_plot, handle_curves, handle_parametric_surface, handle_plot, handle_vector_field
 from .handlers.probability import (_distribution_quantile, handle_p_value, handle_counting, handle_counting_extras, handle_dice,
@@ -96,10 +98,13 @@ HANDLERS[:] = [
     handle_everyday_more,
     handle_everyday_extras,
     handle_everyday_conversions,
+    handle_operations_research,
     handle_graphs,
     handle_counting_principles,
     handle_coding,
+    handle_algorithms,
     handle_inference,
+    handle_inference_more,
     handle_physics_modern,
     handle_chemistry_calc,
     handle_finance_more,
@@ -107,6 +112,10 @@ HANDLERS[:] = [
     handle_solids_space,
     handle_calculus_methods,
     handle_algebra_measurement,
+    handle_market_finance,
+    handle_thermo_circuits,
+    handle_chemistry_kinetics,
+    handle_numerical_methods,
     handle_p_value,
     handle_probability_extras,
     handle_math_constant,

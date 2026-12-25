@@ -2054,5 +2054,222 @@ class AppliedProblemsTests(unittest.TestCase):
         self.assertIn("1.121 %", self.first("percent error measured 9.7 actual 9.81", "en")[1])
 
 
+class OperationsResearchTests(unittest.TestCase):
+    """Operations research: simplex tableaux, knapsack, assignment and transportation, queues and inventory, Markov chains,
+    games, critical path, maximum flow, decisions under uncertainty, gradient descent, Newton, KKT and convexity (round 16)."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_linear_programming(self):
+        out, P = pods("méthode du simplexe max 3x + 5y avec x <= 4, 2y <= 12, 3x + 2y <= 18")
+        self.assertIn("max = 36", texts(P["Optimum"]))
+        self.assertEqual(len(P["Tableaux du simplexe"]["items"]), 3)
+        self.assertIn("y entre", P["Tableaux du simplexe"]["items"][0]["caption"])
+        self.assertIn("min = 9", self.first("minimiser 2x + 3y sous x + y >= 4, x + 3y >= 6, x, y >= 0")[1])
+        self.assertIn("Simplex tableaux", [p["title"] for p in answer("simplex method max z = 3x + 5y s.t. x <= 4, 2y <= 12, 3x + 2y <= 18", "en")["pods"]])
+
+    def test_combinatorial_optimisation(self):
+        self.assertIn("V = 90", self.first("problème du sac à dos capacité 10, objets (5, 10), (4, 40), (6, 30), (3, 50)")[1])
+        self.assertIn("V = 105", self.first("sac à dos fractionnaire capacité 10, objets (5, 10), (4, 40), (6, 30), (3, 50)")[1])
+        title, t = self.first("problème d'affectation [[9, 2, 7], [6, 4, 3], [5, 8, 1]]")
+        self.assertIn("min = 9", t)
+        self.assertIn("agent 1 → tâche 2", t)
+        self.assertIn("max = 24", self.first("problème d'affectation maximiser [[7, 5, 3], [2, 8, 4], [6, 1, 9]]")[1])
+        self.assertIn("worker 3 → job 3", self.first("assignment problem [[9, 2, 7], [6, 4, 3], [5, 8, 1]]", "en")[1])
+        self.assertIn("min = 465", self.first("problème de transport offres 20, 30 demandes 10, 25, 15 coûts [[8, 6, 10], [9, 12, 13]]")[1])
+
+    def test_queues_and_inventory(self):
+        t = self.first("file d'attente M/M/1 avec λ = 4 et μ = 5")[1]
+        self.assertIn("L = 4", t)
+        self.assertIn("Lq = 16/5", t)
+        t = self.first("M/M/2 queue lambda = 6, mu = 4", "en")[1]
+        self.assertIn("L = 24/7", t)
+        self.assertIn("W = L/λ = 5", self.first("loi de Little L = 10, λ = 2")[1])
+        self.assertIn("223.607", self.first("economic order quantity D = 1000, S = 50, H = 2", "en")[1])
+        self.assertIn("n'est pas stable", self.first("file M/M/1 λ = 6 μ = 5")[1])
+
+    def test_markov_chains(self):
+        self.assertIn("61/200", self.first("matrice de transition [[0.5, 0.5], [0.2, 0.8]] à la puissance 3")[1])
+        t = self.first("probabilités d'absorption de la chaîne [[1, 0, 0], [0.3, 0.4, 0.3], [0, 0, 1]]")[1]
+        self.assertIn("P(2 → 1) = 1/2", t)
+        out, P = pods("absorption probabilities of [[1, 0, 0], [0.3, 0.4, 0.3], [0, 0, 1]]")
+        self.assertIn("t2 = 5/3", texts(P["Temps moyen avant absorption"]))
+
+    def test_games(self):
+        self.assertIn("(L2, C2) → (1, 1)", self.first("équilibre de Nash du jeu [[3, 0], [5, 1]] et [[3, 5], [0, 1]]")[1])
+        self.assertIn("(Confess, Confess)", self.first("Nash equilibrium of the prisoner's dilemma", "en")[1])
+        t = self.first("équilibre de Nash de la bataille des sexes")[1]
+        self.assertIn("p = 2/3", t)
+        t = self.first("jeu à somme nulle [[3, -1], [-2, 4]] stratégie mixte")[1]
+        self.assertIn("v = 1", t)
+        self.assertIn("p = (3/5, 2/5)", t)
+        title, t = self.first("point selle de la matrice [[4, 2, 5], [3, 1, 6], [6, 3, 7]]")
+        self.assertEqual(title, "Point selle")
+        self.assertIn("(L3, C2)", t)
+
+    def test_networks_and_decisions(self):
+        t = self.first("chemin critique tâches A 3, B 2 après A, C 4 après A, D 1 après B et C")[1]
+        self.assertIn("D = 8", t)
+        self.assertIn("A → C → D", t)
+        self.assertIn("φmax = 15", self.first("max flow s-a 10, s-b 5, a-b 15, a-t 5, b-t 10", "en")[1])
+        self.assertIn("D2 (5)", self.first("critère de Wald pour la matrice de gains [[10, 2], [6, 5], [3, 8]]")[1])
+        self.assertIn("= 6/5", self.first("valeur espérée de l'information parfaite gains [[10, 2], [6, 5]] probabilités 0.6, 0.4")[1])
+
+    def test_continuous_optimisation(self):
+        t = self.first("descente de gradient sur x^2 + 2y^2 depuis (1, 1) pas 0.1")[1]
+        self.assertIn("(0, 0)", t)
+        self.assertIn("sqrt(6)/2", self.first("méthode de Newton pour minimiser x^4 - 3x^2 + 2 depuis x = 2")[1])
+        t = self.first("conditions KKT pour minimiser x^2 + y^2 sous x + y >= 1")[1]
+        self.assertIn("(1/2, 1/2), f = 1/2, μ1 = 1", t)
+        self.assertIn("Strictement convexe", self.first("la fonction x^2 + xy + y^2 est-elle convexe")[1])
+        self.assertIn("Neither convex nor concave", self.first("is x^2 - y^2 convex", "en")[1])
+        self.assertIn("x ∈ [0, ∞)", self.first("convexité de x^3 + y^2")[1])
+
+
+class SciencesFinanceTests(unittest.TestCase):
+    """Round 16, part C: market finance (bonds, options, CAPM, portfolios, perpetuities, remaining loan balance), thermodynamics,
+    AC circuits, rotation, fluids and interference, chemical kinetics, equilibria, solubility, thermochemistry, colligative properties."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_bonds_and_loans(self):
+        self.assertEqual(self.first("prix d'une obligation de nominal 1000, coupon 5 %, 10 ans, taux 6 %"), ("Prix", "P ≈ 926,40"))
+        self.assertIn("5.669 %", self.first("yield to maturity price 950 coupon 5% face 1000 10 years", "en")[1])
+        self.assertIn("D ≈ 2.861 years", self.first("Macaulay duration coupon 5% 3 years yield 4%", "en")[1])
+        title, text = self.first("capital restant dû après 5 ans sur un prêt de 200000 € à 3 % sur 20 ans")
+        self.assertEqual(title, "Capital restant dû après 60 mensualités")
+        self.assertIn("≈ 160\u202f617,53", text)
+        self.assertIn("160,617.53", self.first("remaining balance after 5 years on a 200000 loan at 3% over 20 years", "en")[1])
+
+    def test_options_and_portfolios(self):
+        self.assertEqual(self.first("Black-Scholes call S = 100, K = 100, r = 0.05, sigma = 0.2, T = 1", "en"), ("Call price", "C ≈ 10.4506"))
+        self.assertIn("5,12294", self.first("parité call-put C = 10, S = 100, K = 100, r = 5 %, T = 1")[1])
+        self.assertIn("= 9,2 %", self.first("modèle CAPM taux sans risque 2 %, bêta 1,2, rendement du marché 8 %")[1])
+        self.assertIn("σp² ≈ 0.01288", self.first("portfolio variance 60% A sd 10%, 40% B sd 20%, correlation 0.3", "en")[1])
+        self.assertIn("0.5333", self.first("Sharpe ratio return 10% risk free 2% volatility 15%", "en")[1])
+        self.assertIn("2\u202f500,00", self.first("rente perpétuelle croissante 100, croissance 2 %, taux 6 %")[1])
+        self.assertIn("40.00", self.first("Gordon growth model dividend 2 growth 3% rate 8%", "en")[1])
+
+    def test_thermodynamics(self):
+        self.assertIn("≈ 779.469 J/K", self.first("variation d'entropie pour chauffer 1 kg d'eau de 20 °C à 80 °C")[1])
+        self.assertIn("≈ 1728.94 J", self.first("work of isothermal expansion 1 mol from 10 L to 20 L at 300 K", "en")[1])
+        self.assertIn("2.63902 bar", self.first("détente adiabatique gamma = 1.4 de 1 bar, 10 L à 5 L")[1])
+        self.assertIn("= 300 J", self.first("premier principe Q = 500 J, W = -200 J")[1])
+
+    def test_circuits_rotation_waves(self):
+        self.assertEqual(self.first("pont diviseur de tension 12 V, R1 = 1 kΩ, R2 = 2 kΩ"), ("Tension de sortie", "8 V"))
+        self.assertIn("4.32332 V", self.first("charge d'un condensateur RC = 1 s après 2 s sous 5 V")[1])
+        self.assertEqual(self.first("impedance of a series RLC R = 10, L = 0.1 H, C = 100 µF at 50 Hz", "en"), ("Impedance", "≈ 10.0086 Ω"))
+        self.assertIn("5.45455 Ω", self.first("resistors in parallel 10, 20, 30 ohms", "en")[1])
+        self.assertEqual(self.first("moment d'inertie d'un disque de masse 2 kg et de rayon 0.5 m")[1], "0.25 kg·m²")
+        self.assertIn("0.04 kg·m²/s", self.first("moment cinétique d'une sphère pleine de 1 kg, rayon 0.1 m, 10 rad/s")[1])
+        self.assertIn("Re = 50000", self.first("Reynolds number water 1 m/s pipe 5 cm", "en")[1])
+        self.assertIn("36.8699°", self.first("réseau de diffraction 500 traits par mm, λ = 600 nm")[1])
+        self.assertEqual(self.first("double slit fringe spacing d = 0.1 mm, L = 1 m, 500 nm", "en"), ("Fringe spacing", "5 mm"))
+
+    def test_kinetics(self):
+        self.assertEqual(self.first("demi-vie d'une réaction d'ordre 1 avec k = 0.05 s^-1")[1], "≈ 13.8629 s")
+        self.assertEqual(self.first("second order reaction k = 0.1, [A]0 = 1 M, concentration after 10 s", "en")[1], "≈ 0.5 mol/L")
+        self.assertIn("64.23 kJ/mol", self.first("énergie d'activation k1 = 0.01 à 300 K, k2 = 0.05 à 320 K")[1])
+        self.assertIn("1.722 × 10^4", self.first("loi d'Arrhenius A = 1e13, Ea = 50 kJ/mol, T = 298 K")[1])
+
+    def test_equilibria_and_thermochemistry(self):
+        self.assertIn("≈ 0.971556 mol/L", self.first("ICE table N2 + 3 H2 = 2 NH3 K = 0.5, [N2]0 = 1, [H2]0 = 3", "en")[1])
+        self.assertIn("concentrations initiales", answer("tableau d'avancement à l'équilibre N2 + 3 H2 = 2 NH3 K = 0.5", "fr")["error"])
+        self.assertIn("1.34164 × 10^-5", self.first("solubilité de AgCl Ks = 1.8e-10")[1])
+        self.assertIn("7.13709 × 10^-7", self.first("solubility of Ca3(PO4)2 Ksp = 2.0e-29", "en")[1])
+        self.assertEqual(self.first("pH d'un acide faible 0.1 mol/L pKa = 4.75")[1], "≈ 2.8779")
+        self.assertIn("≈ -40.4 kJ/mol", self.first("Gibbs free energy ΔH = -100 kJ/mol ΔS = -200 J/K/mol at 298 K", "en")[1])
+        self.assertIn("-890.3 kJ/mol", self.first("enthalpie de réaction CH4 + 2 O2 -> CO2 + 2 H2O")[1])
+        self.assertIn("-2219.9 kJ/mol", self.first("heat of combustion of propane", "en")[1])
+
+    def test_colligative(self):
+        self.assertIn("≈ 1.024 K", self.first("élévation du point d'ébullition 1 mol de NaCl dans 1 kg d'eau")[1])
+        self.assertIn("≈ 0.93 K", self.first("freezing point depression 0.5 molal in water", "en")[1])
+        self.assertIn("2.47771 bar", self.first("pression osmotique 0.1 mol/L à 298 K")[1])
+
+
+class NumericalMethodsTests(unittest.TestCase):
+    """Round 16 (part B): numerical analysis courses (root finding, ODE schemes, linear systems, interpolation, floating point,
+    quadrature errors), nonparametric tests and estimation, algorithms and computer arithmetic."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_root_finding_and_odes(self):
+        self.assertIn("x ≈ 1.4142135623730950488", self.first("méthode de Newton pour x^2 - 2 depuis x0 = 1")[1])
+        self.assertIn("x ≈ 2.09455148154233", self.first("secant method for x^3 - 2x - 5 between 2 and 3", "en")[1])
+        self.assertIn("x* ≈ 0.739085133215", self.first("méthode du point fixe pour x = cos x depuis 1")[1])
+        self.assertIn("y(0.3) ≈ 1.34985849706", self.first("RK4 for y' = y, y(0) = 1, h = 0.1 up to 0.3", "en")[1])
+        self.assertIn("≈ 1.71381527977", self.first("méthode des rectangles pour e^x sur [0, 1] avec 4 subdivisions")[1])
+
+    def test_linear_systems(self):
+        self.assertEqual(self.first("élimination de Gauss pour x + y + z = 6, 2x - y + z = 3, x + 2y - z = 2")[1], "x = 1, y = 2, z = 3")
+        steps = texts(answer_pods("Gaussian elimination x + y + z = 6, 2x - y + z = 3, x + 2y - z = 2", "en")["Elimination (row echelon form)"])
+        self.assertIn("[[1, 1, 1, 6], [0, -3, -1, -9], [0, 0, -7/3, -7]]", steps)
+        self.assertIn("après 13 itérations", answer_pods("méthode de Gauss-Seidel pour 4x + y = 9, x + 3y = 7", "fr")["Solution approchée"]["items"][0]["caption"])
+        self.assertIn("x ≈ 1.818181818", self.first("Jacobi iteration 4x + y = 9, x + 3y = 7 from (0, 0)", "en")[1])
+        self.assertIn("λ1 ≈ 3.61803398875", self.first("méthode de la puissance pour [[2, 1], [1, 3]]")[1])
+        self.assertIn("κ_1 = 36012.0010000", self.first("conditionnement de la matrice [[1, 2], [2, 4.001]]")[1])
+
+    def test_interpolation_and_floating_point(self):
+        self.assertIn("7*x^3/6 - 5*x^2 + 35*x/6 + 1", self.first("Newton divided differences (0, 1), (1, 3), (2, 2), (3, 5)", "en")[1])
+        self.assertEqual(self.first("spline cubique naturelle par (0, 0), (1, 1), (2, 0)")[1], "S(x) = -x^3/2 + 3*x/2 | S(x) = x^3/2 - 3*x^2 + 9*x/2 - 1")
+        self.assertIn("P(x) = -3*x^2/2 + 7*x/2 + 1", self.first("Lagrange interpolating polynomial through (0, 1), (1, 3), (2, 2)", "en")[1])
+        self.assertEqual(self.first("représentation IEEE 754 simple précision de 0.1")[1], "0 01111011 10011001100110011001101 | 0x3DCCCCCD")
+        stored = texts(answer_pods("IEEE 754 double precision representation of 0.1", "en")["Stored value"])
+        self.assertIn("0.1000000000000000055511151231257827021181583404541015625", stored)
+        self.assertIn("2^-52", self.first("machine epsilon double precision", "en")[1])
+
+    def test_quadrature_and_differences(self):
+        self.assertIn("|E| ≤ 1/200", self.first("erreur de la méthode des trapèzes pour x^3 sur [0, 1] avec n = 10")[1])
+        self.assertEqual(self.first("nombre de subdivisions pour une erreur de 1e-6 avec Simpson pour e^x sur [0, 1]")[1], "n = 12")
+        self.assertEqual(self.first("2-point Gaussian quadrature of x^4 on [-1, 1]", "en")[1], "I_2 = 2/9")
+        self.assertIn("≈ 0.999999791604654", self.first("extrapolation de Richardson pour la dérivée de e^x en 0 avec h = 0.1")[1])
+        self.assertIn("≈ 0.540293300875", self.first("central difference derivative of sin x at 1 with h = 0.01", "en")[1])
+
+    def test_nonparametric_tests(self):
+        self.assertIn("p ≈ 0.125", self.first("test de Wilcoxon des rangs signés avant 10, 12, 14, 9 après 11, 14, 15, 12")[1])
+        self.assertIn("H ≈ 7.2", self.first("Kruskal-Wallis 1, 2, 3; 4, 5, 6; 7, 8, 9", "en")[1])
+        self.assertIn("p ≈ 0.4857", self.first("test exact de Fisher [[3, 1], [1, 3]]")[1])
+        self.assertIn("χ² = (b − c)²/(b + c) ≈ 3.76923", self.first("McNemar test b = 10, c = 3", "en")[1])
+        self.assertIn("p ≈ 0.1797", self.first("test du signe 7 plus et 2 moins")[1])
+        self.assertIn("1 − β ≈ 0.7054", self.first("power of a z test n = 25 effect size 0.5 alpha 0.05", "en")[1])
+        self.assertIn("χ² = (n − 1) s²/σ0² ≈ 25.3333", self.first("test du khi deux sur une variance s² = 4, n = 20, σ0² = 3")[1])
+
+    def test_estimation(self):
+        self.assertEqual(self.first("estimateur du maximum de vraisemblance de la loi exponentielle 1, 2, 3")[1], "λ̂ = 1/x̄ = 0.5")
+        self.assertEqual(self.first("méthode des moments pour la loi uniforme sur [0, θ] avec 1, 3, 5")[1], "θ̂ = 2x̄ = 6")
+        self.assertEqual(self.first("posterior Beta(1, 1) after 7 successes in 10 trials", "en")[1], "Beta(8, 4)")
+        self.assertIn("CV = σ/x̄ ≈ 0.4472 = 44.72 %", self.first("coefficient de variation de 2, 4, 6, 8")[1])
+
+    def test_algorithms(self):
+        self.assertEqual(self.first("tri à bulles de 5, 1, 4, 2, 8")[1], "1, 2, 4, 5, 8")
+        self.assertIn("IRR ≈ 8.8963 %", self.first("IRR of -1000, 300, 400, 500", "en")[1])
+        self.assertIn("TRI ≈ 8.8963 %", self.first("TRI de -1000, 300, 400, 500")[1])
+        self.assertIn("trouvé à l'indice 3", self.first("recherche dichotomique de 7 dans 1, 3, 5, 7, 9, 11")[1])
+        self.assertEqual(self.first("master theorem T(n) = 2T(n/2) + n", "en")[1], "T(n) = Θ(n log n)")
+        self.assertEqual(self.first("théorème maître T(n) = 8T(n/2) + n^2")[1], "T(n) = Θ(n^3)")
+        self.assertEqual(self.first("T(n) = 3T(n/2) + n", "en")[1], "T(n) = Θ(n^(log_2 3))")
+        self.assertIn("F = A'B' + BC' + AC", self.first("Karnaugh map minimize m(0, 1, 2, 5, 6, 7)", "en")[1])
+
+    def test_computer_arithmetic(self):
+        self.assertIn("0.0(0011)", self.first("convertir 0.1 en binaire")[1])
+        self.assertEqual(self.first("binary addition 1011 + 110", "en")[1], "1011 + 110 = 10001")
+        self.assertIn("a: 0; b: 101; c: 100; d: 111; e: 1101; f: 1100", self.first("Huffman code a 45, b 13, c 12, d 16, e 9, f 5", "en")[1])
+        self.assertIn("1010", self.first("10 en binaire")[1])
+
+
 if __name__ == "__main__":
     unittest.main()

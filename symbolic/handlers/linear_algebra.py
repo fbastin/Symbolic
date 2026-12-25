@@ -765,9 +765,11 @@ def handle_linear_algebra_more(q, res):
             Mi = M.inv()
             norm1 = lambda A: max(sum(sp.Abs(A[i, j]) for i in range(A.rows)) for j in range(A.cols))
             norminf = lambda A: max(sum(sp.Abs(A[i, j]) for j in range(A.cols)) for i in range(A.rows))
-            res.add(T("Conditionnement"), [eq_item(Symbol("κ_2"), k2, caption=T("σ_max / σ_min")),
-                                           eq_item(Symbol("κ_1"), sp.nsimplify(norm1(M) * norm1(Mi))),
-                                           eq_item(Symbol("κ_∞"), sp.nsimplify(norminf(M) * norminf(Mi)))], primary=True)
+            # a matrix with decimal entries: decimal answers (not a huge exact fraction)
+            exact_ = (lambda v: sp.Float(v, 12)) if M.has(sp.Float) else sp.nsimplify
+            res.add(T("Conditionnement"), [eq_item(Symbol("κ_2"), sp.Float(k2, 12) if M.has(sp.Float) else k2, caption=T("σ_max / σ_min")),
+                                           eq_item(Symbol("κ_1"), exact_(norm1(M) * norm1(Mi))),
+                                           eq_item(Symbol("κ_∞"), exact_(norminf(M) * norminf(Mi)))], primary=True)
             res.add(T("Signification"), note(T("Plus le conditionnement est grand, plus la résolution de A X = B est sensible aux erreurs "
                                                 "sur les données.")))
             return True

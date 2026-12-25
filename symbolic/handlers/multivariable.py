@@ -53,7 +53,7 @@ _MULTI_CMDS = [
     ("curl", r"rotationnel|curl|rot"),
     ("laplacian", r"laplacien|laplacian|Δ"),
     ("critical", r"points?\s+critiques?|critical\s+points?|extr[eé]ma|extr[eé]mums?|extremum|local\s+extrema|"
-                 r"points?\s+stationnaires?|stationary\s+points?"),
+                 r"points?\s+stationnaires?|stationary\s+points?|points?\s+(?:selles?|cols?)|saddle\s+points?"),
 ]
 
 

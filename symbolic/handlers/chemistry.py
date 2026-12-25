@@ -12,6 +12,7 @@ from ..i18n import T, pick
 from ..parsing import ParseError
 from .common import colon, item, note, _sci, tex, txt
 from .physics import _q
+from ..steps.core import transpose_array
 
 Symbol = sp.Symbol
 
@@ -1194,5 +1195,528 @@ def handle_chemistry_calc(q, res):
                                      text=f"E = E° − (RT/nF) ln Q ≈ {E:.4g} V"), primary=True)
         res.add(T("À 25 °C"), item(latex=rf"E = E^\circ - \frac{{0{{,}}0592}}{{n}} \log_{{10}} Q" if pick("fr", "en") == "fr" else r"E = E^\circ - \frac{0.0592}{n} \log_{10} Q",
                                    text=pick("E = E° − (0,0592/n) log Q", "E = E° − (0.0592/n) log Q")))
+        return True
+    return False
+
+
+# ================================================================== kinetics, equilibria, solubility, thermochemistry, colligative properties
+
+_KF_KB = {   # solvent: (Kf, Kb) in K·kg/mol, normal freezing and boiling points (°C), French and English names
+    "eau": (1.86, 0.512, 0.0, 100.0, "eau", "water"), "water": (1.86, 0.512, 0.0, 100.0, "eau", "water"),
+    "benzene": (5.12, 2.53, 5.5, 80.1, "benzène", "benzene"), "benzène": (5.12, 2.53, 5.5, 80.1, "benzène", "benzene"),
+    "ethanol": (1.99, 1.22, -114.1, 78.4, "éthanol", "ethanol"), "éthanol": (1.99, 1.22, -114.1, 78.4, "éthanol", "ethanol"),
+    "cyclohexane": (20.0, 2.79, 6.5, 80.7, "cyclohexane", "cyclohexane"),
+    "camphre": (37.7, 5.61, 179.8, 207.4, "camphre", "camphor"), "camphor": (37.7, 5.61, 179.8, 207.4, "camphre", "camphor"),
+}
+_CATIONS = [("NH4", 1), ("Ag", 1), ("Na", 1), ("K", 1), ("Li", 1), ("Cs", 1), ("Rb", 1), ("Ca", 2), ("Ba", 2), ("Mg", 2), ("Sr", 2),
+            ("Pb", 2), ("Zn", 2), ("Cu", 2), ("Ni", 2), ("Co", 2), ("Mn", 2), ("Cd", 2), ("Hg", 2), ("Sn", 2), ("Fe", 0), ("Al", 3),
+            ("Cr", 3), ("Bi", 3)]
+_ANIONS = [("CH3COO", 1), ("C2O4", 2), ("CrO4", 2), ("AsO4", 3), ("PO4", 3), ("SO4", 2), ("SO3", 2), ("CO3", 2), ("NO3", 1),
+           ("IO3", 1), ("SCN", 1), ("OH", 1), ("CN", 1), ("Cl", 1), ("Br", 1), ("F", 1), ("I", 1), ("S", 2)]
+_MOLECULAR = {"glucose": "C6H12O6", "saccharose": "C12H22O11", "sucrose": "C12H22O11", "sucre": "C12H22O11", "sugar": "C12H22O11",
+              "uree": "CH4N2O", "urée": "CH4N2O", "urea": "CH4N2O", "glycerol": "C3H8O3", "glycérol": "C3H8O3"}
+_SALT_NAMES = {"chlorure de sodium": "NaCl", "sodium chloride": "NaCl", "sel": "NaCl", "salt": "NaCl", "chlorure de calcium": "CaCl2",
+               "calcium chloride": "CaCl2", "chlorure de potassium": "KCl", "potassium chloride": "KCl", "chlorure de magnésium": "MgCl2",
+               "magnesium chloride": "MgCl2", "sulfate de sodium": "Na2SO4", "sodium sulfate": "Na2SO4",
+               "chlorure d'argent": "AgCl", "silver chloride": "AgCl", "sulfate de baryum": "BaSO4", "barium sulfate": "BaSO4",
+               "carbonate de calcium": "CaCO3", "calcium carbonate": "CaCO3", "fluorure de calcium": "CaF2", "calcium fluoride": "CaF2",
+               "iodure de plomb": "PbI2", "lead iodide": "PbI2", "lead(ii) iodide": "PbI2", "hydroxyde de magnésium": "Mg(OH)2",
+               "magnesium hydroxide": "Mg(OH)2"}
+_FORMATION_H = {   # standard enthalpies of formation, kJ/mol at 298 K
+    "H2O": -285.8, "H2O(l)": -285.8, "H2O(g)": -241.8, "CO2": -393.5, "CO": -110.5, "CH4": -74.8, "C2H6": -84.7, "C3H8": -103.8,
+    "C4H10": -125.6, "C8H18": -250.1, "C2H4": 52.3, "C2H2": 226.7, "C6H6": 49.0, "CH3OH": -238.7, "C2H5OH": -277.7, "C2H6O": -277.7,
+    "C6H12O6": -1273.3, "C12H22O11": -2226.1, "NH3": -46.1, "NO": 90.3, "NO2": 33.2, "N2O4": 9.2, "SO2": -296.8, "SO3": -395.7,
+    "H2S": -20.6, "HCl": -92.3, "HF": -273.3, "NaCl": -411.2, "CaCO3": -1206.9, "CaO": -635.1, "Ca(OH)2": -986.1, "Fe2O3": -824.2,
+    "Al2O3": -1675.7, "MgO": -601.7, "H2O2": -187.8, "O3": 142.7, "O2": 0.0, "H2": 0.0, "N2": 0.0, "C": 0.0, "Cl2": 0.0, "Fe": 0.0,
+    "Al": 0.0, "Mg": 0.0, "S": 0.0, "Na": 0.0, "Ca": 0.0, "F2": 0.0, "Br2": 0.0, "I2": 0.0,
+}
+_NUMF = r"(-?\d+(?:\.\d+)?(?:\s*(?:[eE]|[×x*]\s*10\^)\s*-?\d+)?)"
+
+
+def _flt(s):
+    return float(re.sub(r"(?:[×x*]\s*10\^|[eE])\s*(-?\d+)$", r"e\1", s.replace(" ", "")))
+
+
+def _fq(v, unit_tex, unit_txt, caption=None):
+    return _q(sp.Float(v, 15), unit_tex, unit_txt, caption)
+
+
+def _g(v, d=4):
+    s = f"{v:.{d}g}"
+    if "e" in s:
+        m, e = s.split("e")
+        return f"{m} × 10^{int(e)}"
+    return s
+
+
+def _gt(v, d=4):
+    s = f"{v:.{d}g}"
+    if "e" in s:
+        m, e = s.split("e")
+        return rf"{m} \times 10^{{{int(e)}}}"
+    return s
+
+
+def _ions(formula):
+    """« Ca3(PO4)2 » -> (('Ca', 3, 2), ('PO4', 2, 3)): (ion, count, charge) of a simple salt, or None."""
+    for cat, zc in _CATIONS:
+        mc = re.match(rf"^{cat}(\d*)(.+)$", formula)
+        if not mc:
+            continue
+        x, rest = int(mc.group(1) or 1), mc.group(2)
+        for an, za in _ANIONS:
+            ma = re.fullmatch(rf"\({an}\)(\d+)|{an}(\d*)", rest)
+            if ma:
+                y = int(ma.group(1) or ma.group(2) or 1)
+                z = zc or (y * za // x if (y * za) % x == 0 and y * za // x in (2, 3) else 0)
+                if not z or x * z != y * za:
+                    return None
+                return (cat, x, z), (an, y, za)
+    return None
+
+
+def _ion_tex(ion, z, sign):
+    body = re.sub(r"(\d+)", r"_{\1}", ion)
+    return rf"\mathrm{{{body}}}^{{{'' if z == 1 else z}{sign}}}"
+
+
+def _ion_txt(ion, z, sign):
+    sup = str.maketrans("0123456789+-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻")
+    return ion + (("" if z == 1 else str(z)) + sign).translate(sup)
+
+
+def _species_in(text):
+    """The first chemical formula of the text (« AgCl », « Ca3(PO4)2 »), or a salt / sugar name, or None."""
+    low = text.lower()
+    for name, f in sorted({**_SALT_NAMES, **_MOLECULAR}.items(), key=lambda kv: -len(kv[0])):
+        if re.search(rf"\b{re.escape(name)}\b", low):
+            return f
+    for tok in re.findall(r"(?<![\w\[])((?:[A-Z][a-z]?\d*|\([A-Za-z0-9]+\)\d*){2,})(?![\w\]])", text):
+        try:
+            chem.parse_formula(tok)
+            return tok
+        except chem.FormulaError:
+            continue
+    return None
+
+
+def _reaction(text):
+    """« N2 + 3 H2 = 2 NH3 » -> ([(1, 'N2'), (3, 'H2')], [(2, 'NH3')]), or None."""
+    term = r"\d*\s*[A-Z][A-Za-z0-9()]*(?:\((?:aq|g|l|s)\))?"
+    m = re.search(rf"({term}(?:\s*\+\s*{term})*)\s*(?:=|⇌|<=>|<->|->|→|⟶)\s*({term}(?:\s*\+\s*{term})*)", text)
+    if not m:
+        return None
+
+    def side(s):
+        out = []
+        for t_ in re.split(r"\s*\+\s*", s.strip()):
+            mt = re.match(r"^(\d*)\s*([A-Z][A-Za-z0-9()]*(?:\((?:aq|g|l|s)\))?)$", t_.strip())
+            if not mt:
+                return None
+            out.append((int(mt.group(1) or 1), mt.group(2)))
+        return out
+    left, right = side(m.group(1)), side(m.group(2))
+    return (left, right, m.span()) if left and right else None
+
+
+def _side_tex(side):
+    return " + ".join((f"{c}\\," if c > 1 else "") + chem.formula_latex(re.sub(r"\((?:aq|g|l|s)\)$", "", s)) for c, s in side)
+
+
+def _side_txt(side):
+    return " + ".join((f"{c} " if c > 1 else "") + s for c, s in side)
+
+
+def _time_s(num, unit):
+    u = (unit or "s").lower()
+    return float(num) * (60 if u.startswith("min") else 3600 if u.startswith("h") else 86400 if u.startswith(("j", "d")) else 1)
+
+
+def handle_chemistry_kinetics(q, res):
+    t = q.strip().rstrip(" ?.")
+    low = t.lower().replace("’", "'")
+    R = _R_GAS
+    temps = []
+    for mm in re.finditer(r"(?<![\w.])(-?\d+(?:\.\d+)?)\s*(?:°\s*C|K)(?![\w/])", t):
+        v = float(mm.group(1))
+        temps.append((v + 273.15 if "C" in mm.group(0) else v, mm.group(0)))
+    # ---- activation energy from two rate constants, Arrhenius law
+    if re.search(r"[eé]nergie\s+d'activation|activation\s+energy|arrhenius", low):
+        k1 = re.search(r"\bk\s*_?1\s*=\s*" + _NUMF, t)
+        k2 = re.search(r"\bk\s*_?2\s*=\s*" + _NUMF, t)
+        if k1 and k2 and len(temps) >= 2:
+            K1, K2 = _flt(k1.group(1)), _flt(k2.group(1))
+            (T1, t1), (T2, t2) = temps[0], temps[1]
+            if K1 <= 0 or K2 <= 0 or T1 == T2:
+                raise ParseError(T("Il faut deux constantes positives à deux températures différentes."))
+            Ea = R * math.log(K2 / K1) / (1 / T1 - 1 / T2)
+            A = K1 * math.exp(Ea / (R * T1))
+            res.interpretation(rf"k_1 = {_gt(K1)}\ ({t1}),\ k_2 = {_gt(K2)}\ ({t2})", f"k1 = {_g(K1)} ({t1}), k2 = {_g(K2)} ({t2})")
+            res.add(T("Formule"), item(latex=r"\ln\frac{k_2}{k_1} = \frac{E_a}{R}\left(\frac{1}{T_1} - \frac{1}{T_2}\right)", text="ln(k2/k1) = (Ea/R)(1/T1 − 1/T2)",
+                                       caption=T("loi d'Arrhenius à deux températures")))
+            res.add(T("Énergie d'activation"), [item(latex=rf"E_a = \frac{{R \ln(k_2/k_1)}}{{1/T_1 - 1/T_2}} \approx {_gt(Ea / 1000)}\ \mathrm{{kJ/mol}}",
+                                                     text=f"Ea = R ln(k2/k1) / (1/T1 − 1/T2) ≈ {_g(Ea / 1000)} kJ/mol"),
+                                                _fq(Ea, r"\mathrm{J/mol}", "J/mol")], primary=True)
+            res.add(T("Facteur préexponentiel"), item(latex=rf"A = k_1\,e^{{E_a/(R T_1)}} \approx {_gt(A)}", text=f"A = k1 e^(Ea/(R T1)) ≈ {_g(A)}",
+                                                      caption=T("même unité que k")))
+            return True
+        mA = re.search(r"\bA\s*=\s*" + _NUMF, t)
+        mE = re.search(r"\bE\s*_?a\s*=\s*" + _NUMF + r"\s*(kJ|J)?", t)
+        if mA and mE and temps:
+            A, Ea = _flt(mA.group(1)), _flt(mE.group(1)) * (1000 if (mE.group(2) or "kJ") == "kJ" else 1)
+            Tk, tt = temps[0]
+            k = A * math.exp(-Ea / (R * Tk))
+            res.interpretation(rf"A = {_gt(A)},\ E_a = {_gt(Ea / 1000)}\ \mathrm{{kJ/mol}},\ T = {tt}", f"A = {_g(A)}, Ea = {_g(Ea / 1000)} kJ/mol, T = {tt}")
+            res.add(T("Formule"), item(latex=r"k = A\,e^{-E_a/(R T)}", text="k = A e^(−Ea/(R T))", caption=T("loi d'Arrhenius")))
+            res.add(T("Constante de vitesse"), item(latex=rf"k = {_gt(A)} \times e^{{-{_gt(Ea)}/({R:.3f} \times {_g(Tk, 6)})}} \approx {_gt(k)}",
+                                                    text=f"k ≈ {_g(k)}", caption=T("même unité que A")), primary=True)
+            res.add(T("Détail"), [item(latex=rf"\frac{{E_a}}{{R T}} \approx {_gt(Ea / (R * Tk))}", text=f"Ea/(RT) ≈ {_g(Ea / (R * Tk))}"),
+                                  item(latex=rf"e^{{-E_a/(R T)}} \approx {_gt(math.exp(-Ea / (R * Tk)))}", text=f"e^(−Ea/(RT)) ≈ {_g(math.exp(-Ea / (R * Tk)))}",
+                                       caption=T("fraction des collisions assez énergétiques"))])
+            return True
+        if re.fullmatch(r"(?:la\s+|the\s+)?(?:loi\s+d'arrhenius|[eé]quation\s+d'arrhenius|arrhenius(?:'s)?\s+(?:law|equation))", low):
+            res.interpretation(r"\text{" + T("loi d'Arrhenius") + "}", T("loi d'Arrhenius"))
+            res.add(T("Formule"), [item(latex=r"k = A\,e^{-E_a/(R T)}", text="k = A e^(−Ea/(R T))"),
+                                   item(latex=r"\ln k = \ln A - \frac{E_a}{R}\cdot\frac{1}{T}", text="ln k = ln A − (Ea/R)(1/T)")], primary=True)
+            res.add(T("Notations"), note(T("k : constante de vitesse, A : facteur préexponentiel, Ea : énergie d'activation (J/mol), R = 8,314 J/(mol·K), T : température (K).")))
+            res.add(T("Remarque"), note(T("ln k est une fonction affine de 1/T : la pente du tracé d'Arrhenius vaut −Ea/R.")))
+            return True
+        if re.search(r"[eé]nergie\s+d'activation|activation\s+energy", low) or re.search(r"\bk\s*_?1\s*=|\bA\s*=", t):
+            raise ParseError(T("Donnez deux constantes de vitesse et leurs températures, par ex. « énergie d'activation k1 = 0.01 à 300 K, k2 = 0.05 à 320 K »."))
+    # ---- rate laws of order 0, 1, 2
+    mo = re.search(r"(?:ordre|order)\s*(?:=\s*)?([012])\b|\b(z[eé]ro|zeroth|first|second|premier|deuxi[eè]me|un|deux)[- ](?:ordre|order)|"
+                   r"d'ordre\s+(z[eé]ro|un|deux)|(premier|second|deuxi[eè]me)\s+ordre|ordre\s+(z[eé]ro|un|deux)", low)
+    mk = re.search(r"\bk\s*=\s*" + _NUMF + r"\s*((?:(?:L|M|mol)[^\s,]*\s*)?(?:s|min|h)\s*(?:\^?\s*-\s*1|⁻¹)?|(?:s|min|h)\s*(?:\^?\s*-\s*1|⁻¹))?", t)
+    if mo and mk and re.search(r"r[eé]action|cin[eé]tique|kinetic|demi[- ]vie|half[- ]life|concentration|\[a\]|constante\s+de\s+vitesse|loi\s+de\s+vitesse|rate\s+(?:constant|law)", low):
+        word = next(g for g in mo.groups() if g)
+        order = {"0": 0, "1": 1, "2": 2, "zero": 0, "zéro": 0, "zeroth": 0, "first": 1, "premier": 1, "un": 1, "second": 2, "deuxième": 2,
+                 "deuxieme": 2, "deux": 2}[word]
+        k = _flt(mk.group(1))
+        unit = mk.group(2) or ""
+        k_per = "min" if re.search(r"min", unit) else "h" if re.search(r"\bh\b|h\s*(?:\^|⁻|-)", unit) else "s"
+        scale = {"s": 1, "min": 60, "h": 3600}[k_per]
+        k_s = k / scale
+        m0 = re.search(r"\[\s*A\s*\]\s*_?\s*0\s*=\s*" + _NUMF, t) or re.search(r"(?:concentration\s+initiale|initial\s+concentration|c\s*_?0)\s*(?:=|:|de|of)?\s*" + _NUMF, t, re.I)
+        A0 = _flt(m0.group(1)) if m0 else None
+        mt = re.search(r"(?:apr[eè]s|after|au\s+bout\s+de|\bt\s*=|at\s+t\s*=?)\s*(\d+(?:\.\d+)?)\s*(s|min|h|secondes?|seconds?|minutes?|heures?|hours?)\b", t, re.I)
+        tt = _time_s(mt.group(1), mt.group(2)) if mt else None
+        if k <= 0:
+            raise ParseError(T("La constante de vitesse doit être positive."))
+        parts = [f"k = {_g(k, 6)}" + (f" {unit.strip()}" if unit.strip() else "")] + ([f"[A]₀ = {_g(A0, 6)} mol/L"] if A0 is not None else []) \
+            + ([f"t = {mt.group(1)} {mt.group(2)}"] if mt else [])
+        res.interpretation(r"\text{" + T("réaction d'ordre %(n)s", n=order) + r"}\colon\ " + r",\ ".join(r"\text{" + p + "}" for p in parts),
+                           T("réaction d'ordre %(n)s", n=order) + colon() + ", ".join(parts))
+        law = {0: (r"[\mathrm{A}] = [\mathrm{A}]_0 - k\,t", "[A] = [A]₀ − k t", r"t_{1/2} = \frac{[\mathrm{A}]_0}{2k}", "t½ = [A]₀ / (2k)"),
+               1: (r"[\mathrm{A}] = [\mathrm{A}]_0\,e^{-k t}", "[A] = [A]₀ e^(−k t)", r"t_{1/2} = \frac{\ln 2}{k}", "t½ = ln 2 / k"),
+               2: (r"\frac{1}{[\mathrm{A}]} = \frac{1}{[\mathrm{A}]_0} + k\,t", "1/[A] = 1/[A]₀ + k t", r"t_{1/2} = \frac{1}{k\,[\mathrm{A}]_0}", "t½ = 1 / (k [A]₀)")}[order]
+        res.add(T("Lois de vitesse"), [item(latex=law[0], text=law[1], caption=T("loi intégrée")), item(latex=law[2], text=law[3], caption=T("temps de demi-réaction"))])
+        half = math.log(2) / k_s if order == 1 else (1 / (k_s * A0) if order == 2 and A0 else A0 / (2 * k_s) if order == 0 and A0 else None)
+        conc = None
+        if tt is not None and A0 is not None:
+            conc = A0 * math.exp(-k_s * tt) if order == 1 else 1 / (1 / A0 + k_s * tt) if order == 2 else max(A0 - k_s * tt, 0.0)
+        want_conc = conc is not None and re.search(r"concentration|\[A\]\s*(?:\(|après|after|à|at)|reste|remaining|left", low)
+        half_item = _fq(half / (scale if k_per != "s" else 1), r"\mathrm{" + k_per + "}", k_per) if half is not None else None
+        if want_conc or (conc is not None and half is None):
+            res.add(T("Concentration à t = %(t)s", t=f"{mt.group(1)} {mt.group(2)}"), _fq(conc, r"\mathrm{mol/L}", "mol/L"), primary=True)
+            if half_item:
+                res.add(T("Temps de demi-réaction"), half_item)
+        elif half_item:
+            res.add(T("Temps de demi-réaction"), half_item, primary=True)
+            if conc is not None:
+                res.add(T("Concentration à t = %(t)s", t=f"{mt.group(1)} {mt.group(2)}"), _fq(conc, r"\mathrm{mol/L}", "mol/L"))
+        else:
+            raise ParseError(T("Donnez la concentration initiale [A]0, par ex. « [A]0 = 1 mol/L »."))
+        notes = [note(T("Ordre 1 : t½ ne dépend pas de la concentration initiale.") if order == 1 else
+                      T("Ordre 2 : t½ double à chaque demi-réaction (il dépend de [A]₀).") if order == 2 else
+                      T("Ordre 0 : la concentration baisse linéairement jusqu'à épuisement."))]
+        if conc is not None and order == 0 and conc == 0:
+            notes.append(note(T("Le réactif est épuisé avant cet instant.")))
+        res.add(T("Remarque"), notes)
+        return True
+    # ---- equilibrium: ICE table
+    mK = re.search(r"\bK\s*_?c?\s*=\s*" + _NUMF, t)
+    if mK and re.search(r"tableau\s+d'avancement|tableau\s+ice|\bice\b|[eé]quilibre|equilibrium", low) and _reaction(t):
+        left, right, span = _reaction(re.sub(r"\[[^\]]*\]\s*_?\s*0?\s*=\s*" + _NUMF, " ", t[:mK.start()] + " " + t[mK.end():]))
+        K = _flt(mK.group(1))
+        c0 = {}
+        for mm in re.finditer(r"\[\s*([^\]]+?)\s*\]\s*_?\s*(?:0|ini|i)\s*=\s*" + _NUMF, t):
+            c0[mm.group(1).strip()] = _flt(mm.group(2))
+        for mm in re.finditer(r"(\d+(?:\.\d+)?)\s*(?:mol\s*/\s*L|M)\s+(?:de\s+|d'|of\s+)?([A-Z][A-Za-z0-9()]*)", t):
+            c0.setdefault(mm.group(2), float(mm.group(1)))
+        species = [s for _, s in left + right]
+        if not c0:
+            raise ParseError(T("Donnez les concentrations initiales, par ex. « N2 + 3 H2 = 2 NH3, K = 0.5, [N2]0 = 1, [H2]0 = 3 »."))
+        miss = [s for _, s in left if s not in c0]
+        if miss and all(s not in c0 for _, s in right):
+            raise ParseError(T("Il manque la concentration initiale de %(s)s.", s=miss[0]))
+        if K <= 0:
+            raise ParseError(T("K doit être positive."))
+        cr = [(nu, s, c0.get(s, 0.0)) for nu, s in left]
+        cp = [(nu, s, c0.get(s, 0.0)) for nu, s in right]
+        hi = min(c / nu for nu, _, c in cr)
+        lo = -min(c / nu for nu, _, c in cp)
+        if hi - lo <= 0:
+            raise ParseError(T("Aucune évolution possible avec ces concentrations initiales."))
+
+        def g(x):
+            return sum(nu * math.log(c + nu * x) for nu, _, c in cp) - sum(nu * math.log(c - nu * x) for nu, _, c in cr) - math.log(K)
+        a, b = lo, hi
+        for _ in range(300):
+            mid = (a + b) / 2
+            if mid in (a, b):
+                break
+            try:
+                gv = g(mid)
+            except ValueError:
+                gv = -math.inf if mid - lo < hi - mid else math.inf
+            if gv > 0:
+                b = mid
+            else:
+                a = mid
+        x = (a + b) / 2
+        eq = {s: c - nu * x for nu, s, c in cr}
+        eq.update({s: c + nu * x for nu, s, c in cp})
+        res.interpretation(_side_tex(left) + r" \rightleftharpoons " + _side_tex(right) + rf",\quad K = {_gt(K)}",
+                           _side_txt(left) + " ⇌ " + _side_txt(right) + f", K = {_g(K)}")
+        Kexpr = (r"K = \frac{" + r"\,".join(rf"[\mathrm{{{s}}}]" + (f"^{{{nu}}}" if nu > 1 else "") for nu, s, _ in cp) + "}{"
+                 + r"\,".join(rf"[\mathrm{{{s}}}]" + (f"^{{{nu}}}" if nu > 1 else "") for nu, s, _ in cr) + "}")
+        res.add(T("Équation"), item(latex=Kexpr + " = " + _gt(K), text=f"K = {_g(K)}", caption=T("concentrations à l'équilibre en mol/L")))
+
+        def table(full, short=False):
+            cols = [s for _, s in left + right]
+            lab = (lambda t, short_t: short_t if short else r"\text{" + t + "}")
+            head = r"\begin{array}{l|" + "c" * len(cols) + "}" + " & ".join([""] + [chem.formula_latex(re.sub(r"\((?:aq|g|l|s)\)$", "", s)) for s in cols]) + r" \\ \hline "
+            def ch(nu, sign):
+                return (f"{sign}{nu}x" if nu > 1 else f"{sign}x")
+            rows = [lab(T("initial"), "t_0") + " & " + " & ".join(_g(c0.get(s, 0.0), 4) for s in cols),
+                    lab(T("variation"), r"\Delta") + " & " + " & ".join([ch(nu, "-") for nu, _, _ in cr] + [ch(nu, "+") for nu, _, _ in cp]),
+                    lab(T("équilibre"), r"\text{" + pick("éq.", "eq.") + "}") + " & " + " & ".join(_g(eq[s], 4 if full else 3) for s in cols)]
+            return head + r" \\ ".join(rows) + r"\end{array}"
+        tab = item(latex=table(True), text=pick(" ; ", "; ").join(f"[{s}]{colon()}{_g(c0.get(s, 0.0))} → {_g(eq[s])}" for s in species))
+        # narrow screens: one row per species beyond three species, short row labels otherwise
+        tab["narrow"] = transpose_array(table(False)) if len(species) > 3 else table(False, short=True)
+        res.add(T("Tableau d'avancement"), tab)
+        res.add(T("Concentrations à l'équilibre"), [item(latex=rf"x \approx {_gt(x, 5)}\ \mathrm{{mol/L}}", text=f"x ≈ {_g(x, 5)} mol/L")]
+                + [_fq(eq[s], r"\mathrm{mol/L}", "mol/L", caption=f"[{s}]") for s in species], primary=True)
+        if any(c == 0 for _, _, c in cp):
+            msg = T("Évolution dans le sens direct (pas de produit au départ).")
+        else:
+            msg = T("Sens direct : le quotient initial est inférieur à K.") if x > 1e-12 else T("Sens inverse : le quotient initial dépasse K.") \
+                if x < -1e-12 else T("Le mélange initial est déjà à l'équilibre.")
+        res.add(T("Remarque"), note(msg))
+        return True
+    # ---- molar solubility from Ksp
+    mks = re.search(r"\b(p?)K\s*_?s(?:p)?\s*=\s*" + _NUMF, t)
+    if mks and re.search(r"solubilit|soluble|dissol", low):
+        sp_ = _species_in(t[:mks.start()] + " " + t[mks.end():])
+        ions = _ions(sp_) if sp_ else None
+        if not ions:
+            raise ParseError(T("Donnez un sel ionique simple, par ex. « solubilité de AgCl Ks = 1.8e-10 »."))
+        (cat, x, zc), (an, y, za) = ions
+        v = _flt(mks.group(2))
+        Ksp = 10 ** (-v) if mks.group(1) else v
+        s = (Ksp / (x ** x * y ** y)) ** (1 / (x + y))
+        M = chem.molar_mass(chem.parse_formula(sp_))
+        eq_tex = chem.formula_latex(sp_) + r" \rightleftharpoons " + (f"{x}\\," if x > 1 else "") + _ion_tex(cat, zc, "+") + " + " + (f"{y}\\," if y > 1 else "") + _ion_tex(an, za, "-")
+        eq_txt = f"{sp_} ⇌ " + (f"{x} " if x > 1 else "") + _ion_txt(cat, zc, "+") + " + " + (f"{y} " if y > 1 else "") + _ion_txt(an, za, "-")
+        ks_tex, ks_txt = pick("K_s", "K_{sp}"), pick("Ks", "Ksp")
+        res.interpretation(eq_tex + rf",\quad {ks_tex} = {_gt(Ksp)}", eq_txt + f", {ks_txt} = {_g(Ksp)}")
+        prod = (f"({x}s)^{{{x}}}" if x > 1 else "s") + r"\," + (f"({y}s)^{{{y}}}" if y > 1 else "s")
+        sup = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+        coef = x ** x * y ** y
+        res.add(T("Formule"), item(latex=(rf"{ks_tex} = [{_ion_tex(cat, zc, '+')}]^{{{x}}}\,[{_ion_tex(an, za, '-')}]^{{{y}}} = {prod} = " + (rf"{coef}\," if coef > 1 else "")
+                                          + rf"s^{{{x + y}}}").replace("]^{1}", "]"),
+                                   text=f"{ks_txt} = [{_ion_txt(cat, zc, '+')}]{str(x).translate(sup) if x > 1 else ''}[{_ion_txt(an, za, '-')}]{str(y).translate(sup) if y > 1 else ''} = "
+                                        + (f"{coef} " if coef > 1 else "") + "s" + str(x + y).translate(sup)))
+        res.add(T("Solubilité molaire"), _fq(s, r"\mathrm{mol/L}", "mol/L"), primary=True)
+        res.add(T("Autres valeurs"), [_fq(s * M, r"\mathrm{g/L}", "g/L", caption=T("solubilité massique (M = %(m)s g/mol)", m=f"{M:.2f}")),
+                                      _fq(x * s, r"\mathrm{mol/L}", "mol/L", caption=f"[{_ion_txt(cat, zc, '+')}]"),
+                                      _fq(y * s, r"\mathrm{mol/L}", "mol/L", caption=f"[{_ion_txt(an, za, '-')}]")])
+        res.add(T("Remarque"), note(T("Dans l'eau pure à 25 °C ; un ion commun déjà présent diminue la solubilité.")))
+        return True
+    # ---- pH of a weak acid or base from Ka / pKa
+    mka = re.search(r"\b(p?)K\s*_?([ab])\s*(?:=|:|de|of)?\s*" + _NUMF, t)
+    mc = re.search(r"(\d+(?:\.\d+)?(?:\s*(?:[eE]|[×x*]\s*10\^)\s*-?\d+)?)\s*(mol\s*/\s*L|mol\s*\.\s*L\s*\^?\s*-1|mmol\s*/\s*L|M)(?![\w/])", t)
+    if re.search(r"\bph\b", low) and mka and mc and not re.search(r"tampon|buffer|\[a-?\]|\[ah\]|m[eé]lange|mixture|titrage|titration", low):
+        v = _flt(mka.group(3))
+        Kx = 10 ** (-v) if mka.group(1) else v
+        c = _flt(mc.group(1)) / (1000 if mc.group(2).lower().startswith("mmol") else 1)
+        base = bool(re.search(r"\bbase\b|basique|ammoniac|ammonia|amine", low)) or mka.group(2) == "b"
+        if c <= 0 or Kx <= 0:
+            raise ParseError(T("La concentration et la constante doivent être positives."))
+        Kw = 1e-14
+        K = (Kw / Kx if mka.group(2) == "a" else Kx) if base else (Kx if mka.group(2) == "a" else Kw / Kx)
+        x = (-K + math.sqrt(K * K + 4 * K * c)) / 2
+        pH = 14 + math.log10(x) if base else -math.log10(x)
+        pKa = -math.log10(Kw / K) if base else -math.log10(K)
+        what = T("base faible") if base else T("acide faible")
+        res.interpretation(rf"\text{{{what}}}\colon\ c = {_gt(c)}\ \mathrm{{mol/L}},\ " + (rf"\mathrm{{p}}K_{mka.group(2)} = {_gt(v)}" if mka.group(1) else rf"K_{mka.group(2)} = {_gt(v)}"),
+                           f"{what}{colon()}c = {_g(c)} mol/L, " + (f"pK{mka.group(2)} = {_g(v)}" if mka.group(1) else f"K{mka.group(2)} = {_g(v)}"))
+        res.add(T("Formule"), item(latex=(r"K_b = \frac{x^2}{c - x},\quad x = [\mathrm{OH^-}],\quad \mathrm{pH} = 14 + \log_{10} x" if base else
+                                          r"K_a = \frac{x^2}{c - x},\quad x = [\mathrm{H_3O^+}],\quad \mathrm{pH} = -\log_{10} x"),
+                                   text="Kb = x²/(c − x), pH = 14 + log₁₀ x" if base else "Ka = x²/(c − x), pH = −log₁₀ x"))
+        res.add(T("pH"), _fq(pH, "", ""), primary=True)
+        approx = 7 + (pKa + math.log10(c)) / 2 if base else (pKa - math.log10(c)) / 2
+        alpha = x / c
+        res.add(T("Détail"), [_fq(x, r"\mathrm{mol/L}", "mol/L", caption="[OH⁻]" if base else "[H₃O⁺]"),
+                              _fq(100 * alpha, r"\%", "%", caption=T("taux de dissociation")),
+                              item(latex=(r"\mathrm{pH} \approx 7 + \tfrac{1}{2}(\mathrm{p}K_a + \log_{10} c)" if base else r"\mathrm{pH} \approx \tfrac{1}{2}(\mathrm{p}K_a - \log_{10} c)")
+                                   + rf" = {_gt(approx)}", text=(f"pH ≈ 7 + ½(pKa + log c) = {_g(approx)}" if base else f"pH ≈ ½(pKa − log c) = {_g(approx)}"),
+                                   caption=T("approximation de la faible dissociation") + (pick(" (valable ici)", " (valid here)") if alpha < 0.05 else pick(" (médiocre ici)", " (poor here)")))])
+        return True
+    # ---- Gibbs free energy
+    mh = re.search(r"(?:Δ\s*r?\s*H\s*°?|delta\s*H|enthalpie(?!\s+libre)|enthalpy)\s*(?:=|:|de|of)?\s*" + _NUMF + r"\s*(kJ|J)?", t, re.I)
+    ms = re.search(r"(?:Δ\s*r?\s*S\s*°?|delta\s*S|entropie|entropy)\s*(?:=|:|de|of)?\s*" + _NUMF + r"\s*(kJ|J)?", t, re.I)
+    if re.search(r"enthalpie\s+libre|free\s+energy|Δ\s*g\b|delta\s*g\b", low) or (re.search(r"gibbs|spontan", low) and mh and ms):
+        if not (mh and ms):
+            raise ParseError(T("Donnez ΔH et ΔS, par ex. « enthalpie libre ΔH = -100 kJ/mol, ΔS = -200 J/K/mol à 298 K »."))
+        dH = _flt(mh.group(1)) * (1 if (mh.group(2) or "kJ") == "kJ" else 1e-3)
+        dS = _flt(ms.group(1)) * (1e-3 if (ms.group(2) or "J") == "J" else 1)
+        Tk, tt = temps[0] if temps else (298.15, None)
+        dG = dH - Tk * dS
+        res.interpretation(rf"\Delta H = {_gt(dH)}\ \mathrm{{kJ/mol}},\ \Delta S = {_gt(dS * 1000)}\ \mathrm{{J\,K^{{-1}}\,mol^{{-1}}}},\ T = {_gt(Tk, 6)}\ \mathrm{{K}}",
+                           f"ΔH = {_g(dH)} kJ/mol, ΔS = {_g(dS * 1000)} J/(K·mol), T = {_g(Tk, 6)} K")
+        res.add(T("Formule"), item(latex=r"\Delta G = \Delta H - T\,\Delta S", text="ΔG = ΔH − T ΔS"))
+        res.add(T("Enthalpie libre"), item(latex=rf"\Delta G = {_gt(dH)} - {_gt(Tk, 6)} \times ({_gt(dS, 4)}) \approx {_gt(dG)}\ \mathrm{{kJ/mol}}",
+                                           text=f"ΔG = {_g(dH)} − {_g(Tk, 6)} × ({_g(dS, 4)}) ≈ {_g(dG)} kJ/mol"), primary=True)
+        notes = [note(T("ΔG < 0 : réaction spontanée (thermodynamiquement favorisée) à cette température.") if dG < 0 else
+                      T("ΔG > 0 : réaction non spontanée à cette température.") if dG > 0 else T("ΔG = 0 : équilibre."))]
+        if dS != 0 and dH / dS > 0:
+            Tc = dH / dS
+            notes.append(note(T("Changement de signe à T = ΔH/ΔS ≈ %(t)s K : spontanée en dessous.", t=_g(Tc, 4)) if dH < 0 else
+                              T("Changement de signe à T = ΔH/ΔS ≈ %(t)s K : spontanée au-dessus.", t=_g(Tc, 4))))
+        elif dH < 0 and dS > 0:
+            notes.append(note(T("ΔH < 0 et ΔS > 0 : spontanée à toute température.")))
+        elif dH > 0 and dS < 0:
+            notes.append(note(T("ΔH > 0 et ΔS < 0 : jamais spontanée.")))
+        res.add(T("Spontanéité"), notes)
+        Kc = -dG * 1000 / (R * Tk)
+        res.add(T("Constante d'équilibre"), item(latex=rf"K = e^{{-\Delta G/(R T)}} \approx {_gt(math.exp(Kc)) if Kc < 700 else r'e^{' + _gt(Kc) + '}'}",
+                                                 text=f"K = e^(−ΔG/RT) ≈ {_g(math.exp(Kc)) if Kc < 700 else 'e^' + _g(Kc)}"))
+        if tt is None:
+            res.add(T("Remarque"), note(T("Température non précisée : 298,15 K (25 °C).")))
+        return True
+    # ---- Hess's law, reaction enthalpy from enthalpies of formation
+    if re.search(r"\bhess\b|enthalpie\s+(?:standard\s+)?(?:de\s+)?(?:la\s+)?(?:r[eé]action|combustion)|enthalpy\s+of\s+(?:the\s+)?(?:reaction|combustion)|"
+                 r"(?:reaction|combustion)\s+enthalpy|heat\s+of\s+(?:reaction|combustion)|Δ\s*r\s*H", low):
+        rx = _reaction(t)
+        mcomb = re.search(r"combustion\s+(?:de\s+(?:l'|la\s+)?|du\s+|d'|of\s+(?:the\s+)?)?([A-Z][A-Za-z0-9()]*|[a-zéè]+)", t)
+        if not rx and mcomb:
+            fuel = mcomb.group(1)
+            fuel = {"méthane": "CH4", "methane": "CH4", "éthane": "C2H6", "ethane": "C2H6", "propane": "C3H8", "butane": "C4H10",
+                    "octane": "C8H18", "éthanol": "C2H5OH", "ethanol": "C2H5OH", "méthanol": "CH3OH", "methanol": "CH3OH",
+                    "glucose": "C6H12O6", "hydrogène": "H2", "hydrogen": "H2", "carbone": "C", "carbon": "C", "benzène": "C6H6",
+                    "benzene": "C6H6", "acétylène": "C2H2", "acetylene": "C2H2", "éthylène": "C2H4", "ethylene": "C2H4"}.get(fuel.lower(), fuel)
+            try:
+                cnt = chem.parse_formula(fuel)
+            except chem.FormulaError:
+                cnt = None
+            if cnt and set(cnt) <= {"C", "H", "O"}:
+                prods = (["CO2"] if cnt.get("C") else []) + (["H2O"] if cnt.get("H") else [])
+                coeffs, _ = chem.balance([fuel, "O2"], prods)
+                if coeffs:
+                    left = [(coeffs[0], fuel), (coeffs[1], "O2")]
+                    right = [(c_, s_) for c_, s_ in zip(coeffs[2:], prods)]
+                    rx = (left, right, None)
+        if not rx:
+            res.interpretation(r"\text{" + T("loi de Hess") + "}", T("loi de Hess"))
+            res.add(T("Énoncé"), note(T("L'enthalpie de réaction ne dépend que des états initial et final, pas du chemin suivi : on peut additionner les équations (et leurs ΔH) d'un cycle.")), primary=True)
+            res.add(T("Formule"), item(latex=r"\Delta_r H^\circ = \sum \nu_i\,\Delta_f H^\circ(\text{" + T("produits") + r"}) - \sum \nu_j\,\Delta_f H^\circ(\text{" + T("réactifs") + "})",
+                                       text=T("ΔrH° = Σ ν ΔfH°(produits) − Σ ν ΔfH°(réactifs)")))
+            res.add(T("Règles"), note(T("Inverser une équation change le signe de ΔH ; multiplier une équation multiplie ΔH ; ΔfH° = 0 pour un corps simple dans son état standard.")))
+            res.add(T("Exemple"), note(T("« enthalpie de réaction CH4 + 2 O2 -> CO2 + 2 H2O » ou « enthalpie de combustion du propane »")))
+            return True
+        left, right, _ = rx
+        user = {mm.group(1): _flt(mm.group(2)) for mm in re.finditer(r"Δ\s*f\s*H\s*°?\s*\(?\s*([A-Z][A-Za-z0-9()]*?)\s*\)?\s*=\s*" + _NUMF, t)}
+        def dfh(s):
+            key = s if s in user else re.sub(r"\((?:aq|l|s)\)$", "", s)
+            v = user.get(s, user.get(key, _FORMATION_H.get(s, _FORMATION_H.get(key))))
+            if v is None:
+                raise ParseError(T("Enthalpie de formation inconnue pour %(s)s : donnez-la, par ex. « ΔfH(%(s)s) = -100 ».", s=s))
+            return v
+        try:
+            if chem.balance([s for _, s in left], [s for _, s in right])[0] is None:
+                pass
+        except chem.FormulaError:
+            return False
+        sp_ = sum(c_ * dfh(s_) for c_, s_ in right)
+        sr = sum(c_ * dfh(s_) for c_, s_ in left)
+        dH = sp_ - sr
+        res.interpretation(_side_tex(left) + r" \longrightarrow " + _side_tex(right), _side_txt(left) + " → " + _side_txt(right))
+        res.add(T("Formule"), item(latex=r"\Delta_r H^\circ = \sum \nu\,\Delta_f H^\circ(\text{" + T("produits") + r"}) - \sum \nu\,\Delta_f H^\circ(\text{" + T("réactifs") + "})",
+                                   text=T("ΔrH° = Σ ν ΔfH°(produits) − Σ ν ΔfH°(réactifs)"), caption=T("loi de Hess")))
+        def terms(side):
+            return " + ".join((f"{c_} \\times " if c_ > 1 else "") + f"({dfh(s_):g})" for c_, s_ in side)
+        res.add(T("Enthalpie de réaction"), item(latex=rf"\Delta_r H^\circ = [{terms(right)}] - [{terms(left)}] \approx {dH:.1f}\ \mathrm{{kJ/mol}}",
+                                                 text=f"ΔrH° = [{terms(right).replace(chr(92) + 'times', '×')}] − [{terms(left).replace(chr(92) + 'times', '×')}] ≈ {dH:.1f} kJ/mol"),
+                primary=True)
+        res.add(T("Données"), item(latex=r",\; ".join(rf"{chem.formula_latex(re.sub(r'[(](?:aq|g|l|s)[)]$', '', s_))} : {dfh(s_):g}" for s_ in dict.fromkeys(s for _, s in left + right)),
+                                   text=", ".join(f"{s_}{colon()}{dfh(s_):g}" for s_ in dict.fromkeys(s for _, s in left + right)),
+                                   caption=T("ΔfH° en kJ/mol à 298 K (eau liquide)")))
+        res.add(T("Remarque"), note(T("Réaction exothermique (ΔrH° < 0).") if dH < 0 else T("Réaction endothermique (ΔrH° > 0).")))
+        return True
+    # ---- colligative properties
+    kind = "eb" if re.search(r"[eé]bullio|point\s+d'[eé]bullition|boiling[- ]point|temp[eé]rature\s+d'[eé]bullition", low) else \
+        "cr" if re.search(r"cryoscop|point\s+de\s+(?:cong[eé]lation|fusion)|freezing[- ]point|temp[eé]rature\s+de\s+cong[eé]lation", low) else \
+        "os" if re.search(r"osmoti|osmose", low) else None
+    if kind and re.search(r"[eé]l[eé]vation|abaissement|depression|elevation|lowering|raising|osmoti|osmose|cryoscop|[eé]bullioscop|\bmol", low):
+        solv_key = next((k for k in sorted(_KF_KB, key=len, reverse=True) if re.search(rf"\b{k}\b", low) and k not in ("ethanol", "éthanol") or
+                         re.search(rf"(?:dans|in)\s+(?:\d+(?:\.\d+)?\s*k?g\s+(?:de\s+|d'|of\s+)?)?(?:l')?{k}\b", low)), None)
+        Kf, Kb, Tf0, Tb0, sfr, sen = _KF_KB[solv_key or "eau"]
+        solute = _species_in(re.sub(r"\b(?:eau|water)\b", " ", t))
+        mi = re.search(r"\bi\s*=\s*(\d+(?:\.\d+)?)", t)
+        if mi:
+            i_, i_src = float(mi.group(1)), None
+        elif solute and _ions(solute):
+            (cat, x, _), (an, y, _) = _ions(solute)
+            i_, i_src = x + y, T("%(s)s se dissocie en %(n)s ions (i = %(n)s).", s=solute, n=x + y)
+        else:
+            i_, i_src = 1.0, (T("Soluté moléculaire, non dissocié (i = 1).") if solute else T("Soluté non dissocié supposé (i = 1)."))
+        Rl = 0.082057
+        if kind == "os":
+            mcm = re.search(_NUMF + r"\s*(mol\s*/\s*L|mol\s*\.\s*L\s*\^?\s*-1|mmol\s*/\s*L|M)(?![\w/])", t)
+            if not mcm:
+                raise ParseError(T("Donnez la concentration, par ex. « pression osmotique 0.1 mol/L à 298 K »."))
+            c = _flt(mcm.group(1)) / (1000 if mcm.group(2).lower().startswith("mmol") else 1)
+            Tk, tt = temps[0] if temps else (298.15, None)
+            pi_ = i_ * c * 1000 * R * Tk
+            res.interpretation(rf"\text{{{T('pression osmotique')}}}\colon\ c = {_gt(c)}\ \mathrm{{mol/L}},\ T = {_gt(Tk, 6)}\ \mathrm{{K}},\ i = {_g(i_)}",
+                               f"{T('pression osmotique')}{colon()}c = {_g(c)} mol/L, T = {_g(Tk, 6)} K, i = {_g(i_)}")
+            res.add(T("Formule"), item(latex=r"\Pi = i\,c\,R\,T", text="Π = i c R T", caption=T("loi de van 't Hoff, c en mol/m³")))
+            res.add(T("Pression osmotique"), [_fq(pi_, r"\mathrm{Pa}", "Pa"), _fq(pi_ / 1e5, r"\mathrm{bar}", "bar"), _fq(pi_ / 101325, r"\mathrm{atm}", "atm")], primary=True)
+            res.add(T("Remarques"), ([note(i_src)] if i_src else []) + ([note(T("Température non précisée : 298,15 K (25 °C)."))] if tt is None else []))
+            return True
+        mb = re.search(_NUMF + r"\s*(?:mol\s*/\s*kg|mol\s*\.\s*kg\s*\^?\s*-1|molal|m\b)", t)
+        if mb:
+            b = _flt(mb.group(1))
+            b_raw = f"b = {_g(b)} mol/kg"
+        else:
+            mn = re.search(_NUMF + r"\s*(mol|mmol|g)\b", t)
+            mk_ = re.search(r"(?:dans|in|pour|for)\s+" + _NUMF + r"\s*(kg|g)\b", t)
+            if not (mn and mk_):
+                raise ParseError(T("Donnez la molalité (mol/kg) ou la quantité de soluté et la masse de solvant, par ex. « 1 mol de NaCl dans 1 kg d'eau »."))
+            n_ = _flt(mn.group(1))
+            if mn.group(2) == "g":
+                if not solute:
+                    raise ParseError(T("Précisez le soluté pour convertir sa masse en moles."))
+                n_ /= chem.molar_mass(chem.parse_formula(solute))
+            elif mn.group(2) == "mmol":
+                n_ /= 1000
+            mass = _flt(mk_.group(1)) / (1000 if mk_.group(2) == "g" else 1)
+            b = n_ / mass
+            b_raw = f"b = {_g(n_)} mol / {_g(mass)} kg = {_g(b)} mol/kg"
+        Kc = Kb if kind == "eb" else Kf
+        dT = i_ * Kc * b
+        label = T("élévation du point d'ébullition") if kind == "eb" else T("abaissement du point de congélation")
+        res.interpretation(rf"\text{{{label}}}\colon\ \text{{{b_raw}}},\ i = {_g(i_)}\ (\text{{{pick(sfr, sen)}}})",
+                           f"{label}{colon()}{b_raw}, i = {_g(i_)} ({pick(sfr, sen)})")
+        res.add(T("Formule"), item(latex=(r"\Delta T_{eb} = i\,K_{eb}\,b" if kind == "eb" else r"\Delta T_{f} = i\,K_{f}\,b") if pick("fr", "en") == "fr" else
+                                   (r"\Delta T_b = i\,K_b\,b" if kind == "eb" else r"\Delta T_f = i\,K_f\,b"),
+                                   text="ΔT = i K b", caption=T("b : molalité (mol de soluté par kg de solvant)")))
+        res.add(T("Variation de température"), item(latex=rf"\Delta T = {_g(i_)} \times {Kc:g} \times {_gt(b)} \approx {_gt(dT)}\ \mathrm{{K}}",
+                                                    text=f"ΔT = {_g(i_)} × {Kc:g} × {_g(b)} ≈ {_g(dT)} K"), primary=True)
+        newT = Tb0 + dT if kind == "eb" else Tf0 - dT
+        res.add(T("Nouvelle température"), [_fq(newT, r"^\circ\mathrm{C}", "°C", caption=T("ébullition commençante") if kind == "eb" else T("début de congélation")),
+                                            note(T("K = %(k)s K·kg/mol (%(s)s).", k=f"{Kc:g}", s=pick(sfr, sen)))] + ([note(i_src)] if i_src else []))
         return True
     return False
