@@ -478,18 +478,20 @@ def handle_counting_principles(q, res):
         res.add(T("Principe"), note(T("Si n objets sont rangés dans k tiroirs, l'un des tiroirs en contient au moins ⌈n/k⌉.")))
         return True
     # words with at least one vowel
-    m = (re.match(r"^(?:le\s+)?nombre\s+de\s+mots\s+de\s+(\d+)\s+lettres\s+(?:contenant|avec|ayant|comportant)\s+au\s+moins\s+une\s+(voyelle|consonne)$", low)
-         or re.match(r"^(?:the\s+)?number\s+of\s+(\d+)[- ]letter\s+words\s+(?:with|containing|having)\s+at\s+least\s+one\s+(vowel|consonant)$", low)
-         or re.match(r"^how\s+many\s+(\d+)[- ]letter\s+words\s+(?:have|contain)\s+at\s+least\s+one\s+(vowel|consonant)$", low))
+    m = (re.match(r"^(?:le\s+)?(?:nombre\s+de|combien\s+(?:y\s+a-t-il\s+)?de)\s+mots\s+de\s+(\d+)\s+lettres\s+"
+                  r"(?:contenant|contiennent|avec|ayant|ont|comportant|comportent)\s+au\s+moins\s+une\s+(?P<w>voyelle|consonne)$", low)
+         or re.match(r"^(?:(?:the\s+)?number\s+of|how\s+many)\s+(?:(\d+)[- ]letter\s+words|words\s+of\s+(\d+)\s+letters)\s+"
+                     r"(?:with|containing|having|have|contain)\s+at\s+least\s+one\s+(?P<w>vowel|consonant)$", low))
     if m:
-        n = int(m.group(1))
+        n = int(m.group(1) or m.group(2))       # English: "5-letter words" or "words of 5 letters"
+        is_vowel = m.group("w").startswith(("voy", "vow"))
         if not 1 <= n <= 50:
             raise ParseError(T("Un entier entre %(a)s et %(b)s est attendu.", a=1, b=50))
         vowels = pick(6, 5)
-        other = 26 - vowels if m.group(2).startswith(("voy", "vow")) else vowels
+        other = 26 - vowels if is_vowel else vowels
         total, without = sp.Integer(26) ** n, sp.Integer(other) ** n
-        res.interpretation(T(r"\text{mots de %(n)s lettres avec au moins une %(w)s}", n=n, w=T("voyelle") if m.group(2).startswith(("voy", "vow")) else T("consonne")),
-                           T("mots de %(n)s lettres avec au moins une %(w)s", n=n, w=T("voyelle") if m.group(2).startswith(("voy", "vow")) else T("consonne")))
+        res.interpretation(T(r"\text{mots de %(n)s lettres avec au moins une %(w)s}", n=n, w=T("voyelle") if is_vowel else T("consonne")),
+                           T("mots de %(n)s lettres avec au moins une %(w)s", n=n, w=T("voyelle") if is_vowel else T("consonne")))
         res.add(T("Résultat"), item(latex=rf"26^{{{n}}} - {other}^{{{n}}} = {tex(total)} - {tex(without)} = {tex(total - without)}",
                                     text=f"26^{n} − {other}^{n} = {total - without}"), primary=True)
         res.add(T("Méthode"), note(T("On passe par le complémentaire : tous les mots, moins ceux qui n'en contiennent aucune.")))

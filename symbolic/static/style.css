@@ -101,6 +101,8 @@ kbd {
 
 .recent { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 18px; align-items: center; }
 .recent span.label { font-size: 13px; color: var(--text-secondary); margin-right: 4px; }
+/* a long query (an 81-character sudoku grid) stays on one line, cut with an ellipsis; the full text is its tooltip */
+.recent .chip { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .chip {
   border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);

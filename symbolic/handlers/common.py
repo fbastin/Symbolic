@@ -309,7 +309,22 @@ class Result:
             pod["steps"] = st.flatten(tree)
 
     def interpretation(self, latex, text=None):
-        self.add(T("Interprétation"), item(latex=latex, text=text or latex))
+        self.add(T("Interprétation"), item(latex=_text_powers(latex), text=text or latex))
+
+
+_SUP = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+_SUP_TEXT = re.compile(r"(?<=[A-Za-zµΩ°)])\^\(?(-?\d+)\)?")
+
+
+def _sup(m):
+    return m.group(1).translate(_SUP)
+
+
+def _text_powers(latex):
+    """« \\text{200 cm^3} » is a KaTeX error (no ^ in text mode): typed units with powers become « 200 cm³ »."""
+    if "^" not in latex or r"\text{" not in latex:
+        return latex
+    return re.sub(r"\\text\{([^{}]*\^[^{}]*)\}", lambda m: r"\text{" + _SUP_TEXT.sub(_sup, m.group(1)) + "}", latex)
 
 
 # ================================================================== query cleanup
@@ -412,8 +427,8 @@ def clean_query(q: str) -> str:
     q = q.strip().replace("’", "'").replace("œ", "oe").replace("Œ", "Oe").replace("æ", "ae").replace("Æ", "Ae")
     q = re.sub(r"\s+", " ", q)
     q = normalize_numbers(q)
-    if re.search(r"morse", q, re.I):
-        q = re.sub(r"\s*\?+$", "", q)          # Morse ends with dots: keep them
+    if re.search(r"morse|sudoku", q, re.I):
+        q = re.sub(r"\s*\?+$", "", q)          # Morse code and sudoku grids end with dots: keep them
     elif not re.search(r"\d\s*(?:\.\.\.|…)$", q):
         q = re.sub(r"[?.!]+$", lambda m: "" if "!" not in m.group(0) else m.group(0), q).strip()
     prev = None

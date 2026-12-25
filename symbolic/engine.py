@@ -32,6 +32,9 @@ from .handlers.chemistry import handle_chemistry_kinetics, handle_chemistry_calc
 from .handlers.complex_analysis import handle_complex_analysis
 from .handlers.complex_numbers import handle_complex_forms, handle_complex_parts, handle_nth_roots
 from .handlers.computing import handle_computing
+from .handlers.checkdigits import handle_check_digits
+from .handlers.voting import handle_voting
+from .handlers.puzzles import handle_puzzles
 from .handlers.dates import _fridays_13th, handle_date_extras, handle_dates
 from .handlers.everyday import (handle_word_problems, handle_finance_more, handle_angle_conversion, handle_compound_interest, handle_everyday_conversions, handle_everyday_extras,
                                 handle_everyday_more, handle_everyday_phrasings, handle_fraction_of, handle_greeting,
@@ -112,7 +115,10 @@ HANDLERS[:] = [
     handle_everyday_conversions,
     handle_operations_research,
     handle_signals_electronics,
+    handle_check_digits,
     handle_computing,
+    handle_voting,
+    handle_puzzles,
     handle_graphs,
     handle_counting_principles,
     handle_coding,
@@ -393,6 +399,9 @@ _EXERCISE_RULES = [
     (r"^ant[ée]c[ée]dents?\s+de\s+(.+?)\s+par\s+(?:la\s+fonction\s+)?(?:[a-z]\s*\(\s*x\s*\)\s*=\s*)?(.+)$", r"résoudre \2 = \1"),
     (r"^valeur\s+approch[ée]e\s+(?:de\s+la\s+solution|des\s+solutions|de\s+la\s+racine)\s+(?:de\s+|d')(.+?=.+?)"
      r"(?:\s+(?:à|a)\s+.+?\s+pr[èe]s)?$", r"résoudre numériquement \1"),
+    # « valeur de pi », « valeur numérique de e », "value of pi", "numerical value of sqrt(2)": the bare quantity
+    (r"^valeurs?\s+(?:num[ée]riques?\s+|d[ée]cimales?\s+|approch[ée]es?\s+|exactes?\s+)?(?:de\s+|d')(?!.*=)", ""),
+    (r"^(?:numerical\s+|decimal\s+|approximate\s+|exact\s+)?values?\s+of\s+(?!.*=)", ""),
     (r"^(?:à|a)\s+partir\s+de\s+quel(?:le)?\s+(?:rang|entier|valeur\s+de\s+n|n)\s*(?:n\s*)?,?\s*(?:a-t-on\s+)?(.+)$", r"résoudre \1"),
     (r"^(?:solutions?|roots?|zeros?)\s+of\s+(.+)$", r"solve \1"),
     (r"^(?:une\s+)?repr[ée]sentation\s+param[ée]trique\s+(?:de\s+la\s+|d'une\s+)droite\b", "droite"),

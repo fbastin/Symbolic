@@ -79,6 +79,7 @@ FRENCH = re.compile(r"[éèàçêùôûîâëïœÉÈÀÇ]|\b(?:le|la|les|des|du
                     r"\b[^\W\d_]{2,}[ \u00a0]:(?:\s|$)", re.I)      # « Indicateur : », French spacing before a colon
 # What English keeps as it is: proper names, Latin.
 ALLOWED = re.compile(r"\bet al\.|\b[lL]['’]H[oô]pital|\bH[oô]pital|\bB[ée]zout|\bd['’]Alembert|\bde (?:Moivre|Morgan|Broglie)\b"
+                     r"|\bD['’]Hondt\b|\bSainte-Lagu[eë]\b"
                      r"|\bdu(?=\s*(?:$|[=+\-,;)]))")     # the differential du (∫ … du = …), never the article before a noun
 # Signs of English: function words and common mathematical words that French does not share ...
 ENGLISH = re.compile(r"\b(?:the|of|and|with|is|are|not|which|from|this|that|these|when|where|into|then|thus|using|has|"

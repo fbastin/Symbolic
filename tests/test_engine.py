@@ -1,5 +1,6 @@
 """End-to-end tests of the query engine (run: python3 -m unittest -v)."""
 
+import re
 import unittest
 
 from symbolic.engine import answer
@@ -2680,6 +2681,221 @@ class EverydayScienceTests(unittest.TestCase):
         self.assertEqual(self.first("fréquence cardiaque maximale à 40 ans")[0], "Fréquence cardiaque maximale")
         self.assertNotIn("Notes", [p["title"] for p in answer("intervalle de confiance à 95 % moyenne 10 écart-type 2 n = 25", "fr").get("pods", [])])
         self.assertEqual(self.first("décalage horaire entre Paris et Tokyo")[0], "Décalage horaire")
+
+
+class SmallGapsTests(unittest.TestCase):
+    """Round 19 (point 1): « valeur de pi », elided apostrophes, float residues in ODEs, word-counting phrasings."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_value_of(self):
+        self.assertTrue(self.first("valeur de pi")[1].startswith("≈ 3.14159265358979"))
+        self.assertTrue(self.first("value of pi", "en")[1].startswith("≈ 3.14159265358979"))
+        self.assertTrue(self.first("numerical value of sqrt(2)", "en")[1].startswith("≈ 1.41421356"))
+        self.assertIn("6.62607015", self.first("valeur de la constante de Planck")[1])
+
+    def test_elided_apostrophe_is_not_a_derivative(self):
+        out = answer("répartition des sièges D'Hondt 10 sièges A 40000 B 30000 C 20000")
+        self.assertNotIn("Dd1", out.get("error", "") + str(out.get("pods")))
+        self.assertEqual(self.first("règle de L'Hôpital pour sin(x)/x en 0")[1], "1")
+        self.assertIn("exp(x)", self.first("y' = y")[1])
+
+    def test_float_coefficients_in_odes(self):
+        self.assertEqual(self.first("P' = 0.1 P (1 - P/100)", "en")[1], "P(x) = 100/(1 - exp(C1/10 - x/10))")
+        self.assertIn("sqrt(11)", self.first("y'' + 0.4 y' + 4 y = 0")[1])
+        self.assertEqual(self.first("y' = 1e-12 y")[1], "y(x) = C1*exp(x/1000000000000)")
+
+    def test_word_counting(self):
+        self.assertEqual(self.first("nombre de mots de 5 lettres")[1], "11881376")
+        self.assertEqual(self.first("number of words of 5 letters", "en")[1], "11881376")
+        self.assertEqual(self.first("how many 5-letter words with distinct letters are there", "en")[1], "7893600")
+        self.assertIn("8681376", self.first("combien de mots de 5 lettres contiennent au moins une voyelle")[1])
+        self.assertIn("7797275", self.first("number of words of 5 letters with at least one vowel", "en")[1])
+        self.assertEqual(self.first("nombre de mots dans « le chat dort »")[1], "3")
+
+    def test_katex_safe_interpretations(self):
+        """No ^ inside \\text{} (a KaTeX error), no stray backslash at the end."""
+        for q, lang in (("density of 500 g in 200 cm^3", "en"), ("half-life first order k = 0.05 s^-1", "en"),
+                        ("force pour accélérer 10 kg à 2 m/s^2", "fr"), ("intersection des plans x + y = 1 et y + z = 2", "fr")):
+            latex = answer(q, lang)["pods"][0]["items"][0]["latex"]
+            self.assertIsNone(re.search(r"\\text\{[^{}]*\^", latex), q)
+            self.assertFalse(latex.endswith("\\"), q)
+
+
+class CheckDigitTests(unittest.TestCase):
+    """Round 19 (part A): Luhn, ISBN, ISSN, EAN/UPC, IBAN, RIB, NIR, VAT number, VIN."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_luhn(self):
+        self.assertEqual(self.first("algorithme de Luhn 79927398713"), ("Validité", "valide : le chiffre de contrôle 3 est correct"))
+        self.assertEqual(self.first("chiffre de contrôle Luhn de 7992739871")[1], "3")
+        self.assertEqual(self.first("is the credit card number 4111 1111 1111 1112 valid", "en")[1], "invalid: check digit 2, 1 expected")
+        out = answer("credit card number 3782 822463 10005", "en")
+        self.assertEqual(texts(next(p for p in out["pods"] if p["title"] == "Network")), "American Express")
+        self.assertIn("valid", self.first("IMEI 490154203237518", "en")[1])
+        self.assertIn("valide", self.first("SIRET 732 829 320 00074")[1])
+        self.assertIn("valid", self.first("Canadian social insurance number 046 454 286", "en")[1])
+
+    def test_books_and_barcodes(self):
+        self.assertIn("correct", self.first("vérifier l'ISBN 978-0-306-40615-7")[1])
+        self.assertEqual(self.first("ISBN check digit 978030640615", "en")[1], "7")
+        self.assertEqual(self.first("convert ISBN 0-306-40615-2 to ISBN-13", "en"), ("ISBN-13", "9780306406157"))
+        self.assertEqual(self.first("clé de l'ISBN 030640615")[1], "2")
+        self.assertIn("correct", self.first("ISSN 0317-8471", "en")[1])
+        self.assertIn("correct", self.first("vérifier le code EAN-13 4006381333931")[1])
+        self.assertEqual(self.first("UPC check digit 03600029145", "en")[1], "2")
+
+    def test_bank_and_french_identifiers(self):
+        self.assertEqual(self.first("vérifier l'IBAN FR76 3000 6000 0112 3456 7890 189")[1], "valide : la clé 76 est correcte")
+        self.assertEqual(self.first("IBAN DE89 3704 0044 0532 0130 01", "en")[1], "invalid: check key 89, 62 expected")
+        self.assertEqual(self.first("clé IBAN de FR?? 3000 6000 0112 3456 7890 189")[1], "76")
+        self.assertEqual(self.first("clé RIB banque 30006 guichet 00001 compte 12345678901")[1], "89")
+        self.assertEqual(self.first("clé du numéro de sécurité sociale 2 55 08 14 168 025")[1], "38")
+        self.assertEqual(self.first("numéro de TVA intracommunautaire du SIREN 404833048")[1], "FR83404833048")
+        self.assertIn("valid", self.first("VIN check digit 1M8GDM9AXKP042788", "en")[1])
+        self.assertIn("X attendu", self.first("vérifier le VIN 1M8GDM9A1KP042788")[1])
+
+    def test_false_positives(self):
+        for q, lang in (("17 mod 10", "fr"), ("sin(30)", "en"), ("TVA 20 % sur 100 €", "fr"), ("vin rouge 13 %", "fr"),
+                        ("is 79927398713 prime", "en"), ("CRC32 de 123456789", "fr")):
+            out = answer(q, lang)
+            self.assertFalse(any(p["title"] in ("Validité", "Validity", "Chiffre de contrôle", "Check digit") for p in out.get("pods", [])), q)
+
+
+class VotingTests(unittest.TestCase):
+    """Round 19 (part B): seat apportionment, preference voting, Banzhaf and Shapley-Shubik indices."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_divisor_methods(self):
+        self.assertEqual(self.first("méthode d'Hondt 8 sièges : A 100000, B 80000, C 30000, D 20000"),
+                         ("Répartition des sièges", "A : 4 ; B : 3 ; C : 1 ; D : 0"))
+        self.assertEqual(self.first("Sainte-Lague 8 seats A 100000, B 80000, C 30000, D 20000", "en"),
+                         ("Seat allocation", "A: 3; B: 3; C: 1; D: 1"))
+        self.assertEqual(self.first("Huntington-Hill 10 sièges A 4500000 B 2100000 C 900000 D 500000")[1], "A : 5 ; B : 3 ; C : 1 ; D : 1")
+        self.assertEqual(self.first("méthode d'Adams 6 sièges A 500 B 300 C 200")[1], "A : 3 ; B : 2 ; C : 1")
+        out = answer("répartir 6 sièges entre la liste A (12000 voix), la liste B (8000 voix) et la liste C (3000 voix) selon la méthode D'Hondt")
+        self.assertIn("Égalité", [p["title"] for p in out["pods"]])
+        out = answer("méthode D'Hondt 7 sièges avec un seuil de 5 % : A 52000, B 31000, C 12000, D 4000")
+        self.assertIn("D (4.04 %)", texts(next(p for p in out["pods"] if p["title"] == "Seuil électoral")))
+
+    def test_largest_remainder(self):
+        q = " 10 sièges Jaunes 47000, Blancs 16000, Rouges 15800, Verts 12000, Bleus 6100, Roses 3100"
+        self.assertEqual(self.first("plus forts restes quota de Hare" + q)[1],
+                         "Jaunes : 5 ; Blancs : 2 ; Rouges : 1 ; Verts : 1 ; Bleus : 1 ; Roses : 0")
+        self.assertEqual(self.first("quota de Droop" + q)[1], "Jaunes : 5 ; Blancs : 2 ; Rouges : 2 ; Verts : 1 ; Bleus : 0 ; Roses : 0")
+        title, text = self.first("répartition de" + q)
+        self.assertEqual(title, "Comparaison des méthodes")
+        self.assertIn("Sainte-Laguë : Jaunes 4, Blancs 2, Rouges 2, Verts 1, Bleus 1, Roses 0", text)
+
+    def test_preference_voting(self):
+        self.assertEqual(self.first("Borda 5 votants A>B>C, 3 votants B>C>A, 2 votants C>A>B"), ("Vainqueur", "A (12 points)"))
+        self.assertEqual(self.first("Condorcet winner 4: A>B>C, 3: B>C>A, 2: C>A>B", "en")[1], "none: cycle A > B > C > A")
+        self.assertEqual(self.first("vainqueur de Condorcet 23 : A>B>C, 19 : B>C>A, 16 : C>B>A, 2 : C>A>B")[1], "B")
+        self.assertEqual(self.first("instant runoff 8: A>B>C, 7: B>C>A, 5: C>B>A", "en")[1], "B")
+        self.assertEqual(self.first("scrutin majoritaire à un tour 8 : A>B>C, 7 : B>C>A, 5 : C>B>A")[1], "A")
+        self.assertEqual(self.first("méthode de Copeland 4 : A>B>C>D, 3 : B>C>D>A, 2 : D>C>A>B")[1], "égalité entre B, C")
+        self.assertIn("instant-runoff voting: B", self.first("who wins the election 8: A>B>C, 7: B>C>A, 5: C>B>A", "en")[1])
+
+    def test_power_indices(self):
+        self.assertEqual(self.first("indice de Banzhaf [6; 4, 3, 2]"),
+                         ("Indice de Banzhaf", "A : 3/5 (60 %) ; B : 1/5 (20 %) ; C : 1/5 (20 %)"))
+        self.assertEqual(self.first("Shapley-Shubik index [6; 4, 3, 2]", "en")[1], "A: 2/3 (66.7%); B: 1/6 (16.7%); C: 1/6 (16.7%)")
+        self.assertEqual(self.first("pouvoir de vote quota 8 poids 5, 3, 2, 2")[1],
+                         "A : 1/2 (50 %) ; B : 3/10 (30 %) ; C : 1/10 (10 %) ; D : 1/10 (10 %)")
+        out = answer("indice de Banzhaf [6; 4, 3, 2]")
+        self.assertIn("{A, B} ; {A, C}", texts(next(p for p in out["pods"] if p["title"] == "Coalitions gagnantes minimales")))
+
+    def test_not_stolen(self):
+        for q, lang in (("circuit hamiltonien du graphe K4", "fr"), ("Adams-Bashforth method y' = y, h = 0.1", "en"),
+                        ("fraction continue [2; 1, 2, 1]", "fr"), ("Hill cipher of HELP with key [[3, 3], [2, 5]]", "en"),
+                        ("reste de 17 divisé par 5", "fr"), ("majorité absolue de 577 députés", "fr")):
+            out = answer(q, lang)
+            titles = [p["title"] for p in out.get("pods", [])]
+            self.assertFalse({"Répartition des sièges", "Seat allocation", "Comparaison des méthodes", "Vainqueur",
+                              "Indice de Banzhaf"} & set(titles), q)
+        self.assertNotIn("Duels", str(answer("préférences A>B")))
+
+
+class PuzzleTests(unittest.TestCase):
+    """Round 19 (part C): sudoku, N queens, magic and Latin squares, Tower of Hanoi, cryptarithms, Josephus, sliding puzzles."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def pod(self, query, title, lang="fr"):
+        out = answer(query, lang)
+        return texts(next(p for p in out["pods"] if p["title"] == title))
+
+    def test_sudoku(self):
+        grid = "530070000600195000098000060800060003400803001700020006060000280000419005000080079"
+        self.assertEqual(self.first("résoudre le sudoku " + grid),
+                         ("Solution", "534678912 / 672195348 / 198342567 / 859761423 / 426853791 / 713924856 / 961537284 / 287419635 / 345286179"))
+        self.assertEqual(self.pod("sudoku " + grid, "Unicité"), "Solution unique.")
+        dots = "53..7....6..195....98....6.8...6...34..8.3..17...2...6.6....28....419..5....8..79"
+        self.assertTrue(self.first("solve sudoku " + dots, "en")[1].startswith("534678912"))
+        hard = "800000000003600000070090200050007000000045700000100030001000068008500010090000400"
+        self.assertTrue(self.first("sudoku " + hard)[1].startswith("812753649 / 943682175"))
+        self.assertIn("Several solutions", self.pod("sudoku " + "0" * 81, "Uniqueness", "en"))
+        self.assertIn("deux fois", answer("sudoku 11" + "0" * 79)["error"])
+        self.assertIn("6670903752021072936960", self.first("nombre de grilles de sudoku")[1])
+
+    def test_queens(self):
+        self.assertEqual(self.first("problème des 8 reines"), ("Nombre de solutions", "92"))
+        self.assertEqual(self.first("problème des huit reines")[1], "92")
+        self.assertEqual(self.first("how many ways to place 6 queens on a 6x6 board", "en")[1], "4")
+        self.assertEqual(self.first("number of solutions to the 10 queens problem", "en")[1], "724")
+        self.assertEqual(self.pod("8 queens", "Chess notation", "en"), "a1, b5, c8, d6, e3, f7, g2, h4")
+        self.assertEqual(self.first("27 queens", "en")[1], "234907967154122528")
+
+    def test_magic_and_latin_squares(self):
+        self.assertEqual(self.first("carré magique d'ordre 3"), ("Carré magique", "8 1 6 / 3 5 7 / 4 9 2"))
+        for n, m in ((4, 34), (6, 111), (10, 505)):
+            self.assertIn(f"= {m}", self.pod(f"magic square of order {n}", "Magic constant", "en"))
+            self.assertIn(f"sum to {m}", self.pod(f"magic square of order {n}", "Check", "en"))
+        self.assertIn("= 34", self.first("constante magique d'ordre 4")[1])
+        self.assertTrue(self.first("[[2,7,6],[9,5,1],[4,3,8]] est-il un carré magique")[1].startswith("Oui"))
+        self.assertTrue(self.first("carré magique [[1,2,3],[4,5,6],[7,8,9]]")[1].startswith("Non"))
+        self.assertEqual(self.first("number of latin squares of order 5", "en")[1], "161280")
+        self.assertEqual(self.first("carré latin d'ordre 4")[1], "1 2 3 4 / 2 3 4 1 / 3 4 1 2 / 4 1 2 3")
+
+    def test_hanoi_josephus_sliding(self):
+        self.assertEqual(self.first("tours de Hanoï avec 4 disques")[1], "2^4 − 1 = 15")
+        self.assertIn("7. disk 1: A → C", self.pod("tower of hanoi with 3 disks", "Moves", "en"))
+        self.assertEqual(self.first("problème de Josèphe avec 41 personnes, une sur 3")[1], "J(41, 3) = 31")
+        self.assertEqual(self.first("Josephus problem with 100 people", "en")[1], "J(100, 2) = 73")
+        self.assertTrue(self.first("taquin 1 2 3 4 5 6 7 8 9 10 11 12 13 15 14 0")[1].startswith("Non"))
+        self.assertTrue(self.pod("taquin 3x3 8 6 7 2 5 4 3 0 1", "Solution optimale").startswith("31 coups"))
+
+    def test_cryptarithms(self):
+        self.assertEqual(self.first("SEND + MORE = MONEY"), ("Solution", "9567 + 1085 = 10652"))
+        self.assertEqual(self.first("solve the cryptarithm TO + GO = OUT", "en")[1], "21 + 81 = 102")
+        self.assertEqual(self.first("cryptarithme : un + un + neuf = onze")[1], "81 + 81 + 1987 = 2149")
+        self.assertEqual(self.first("cryptarithm AB * CD = EFGH", "en")[0], "One solution")
+
+    def test_no_false_positives(self):
+        self.assertIn("Vrai", self.first("9567 + 1085 = 10652")[1])
+        self.assertIn("A = -B + C", self.first("A + B = C")[1])
+        self.assertNotIn("Solution", [p["title"] for p in answer("AB + BC = AC")["pods"]])
+        self.assertIn("1/221", self.first("probabilité de tirer 2 reines")[1])
+        self.assertEqual(self.first("déterminant de [[2,7,6],[9,5,1],[4,3,8]]")[1], "-360")
+        self.assertNotIn("Nombre minimal de déplacements", str(answer("heure à Hanoï")))
 
 
 if __name__ == "__main__":

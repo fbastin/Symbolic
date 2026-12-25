@@ -383,13 +383,20 @@ def _ex_counting(q, low, res):
                                    caption=T("%(k)s cartes parmi les %(K)s voulues, les autres parmi les %(R)s restantes", k=k_, K=kind, R=deck - kind)))
         res.add(T("Probabilité"), eq_item(Symbol("P"), ways / total, caption=T("sur %(t)s mains possibles", t=total)))
         return True
-    m = (re.match(r"^(?:le\s+)?nombre\s+de\s+mots\s+de\s+(\d+)\s+lettres(\s+distinctes)?\s+(?:avec|sur|form[ée]s\s+avec|[àa]\s+partir\s+de|dans)\s+"
-                  r"(?:l'|un\s+)?alphabet\s+(?:de\s+|à\s+)?(\d+)\s+lettres(\s+sans\s+r[ée]p[ée]tition)?$", low)
-         or re.match(r"^(?:the\s+)?number\s+of\s+(\d+)[- ]letter\s+words(\s+with\s+distinct\s+letters)?\s+(?:from|over|with|using)\s+(?:an?\s+|the\s+)?"
-                     r"(\d+)[- ]letter\s+alphabet(\s+without\s+repetition)?$", low))
+    # « nombre de mots de 5 lettres (distinctes) (sur un alphabet de 10 lettres) », "how many 5-letter words can be formed":
+    # without an alphabet, the 26 Latin letters
+    m = (re.match(r"^(?:le\s+)?(?:nombre\s+de|combien\s+(?:y\s+a-t-il\s+)?de)\s+mots\s+de\s+(?P<k>\d+)\s+lettres"
+                  r"(?P<d1>\s+(?:distinctes|toutes\s+diff[ée]rentes))?(?:\s+(?:avec|sur|form[ée]s\s+avec|[àa]\s+partir\s+de|dans)\s+"
+                  r"(?:l'|un\s+)?alphabet\s+(?:de\s+|à\s+)?(?P<n>\d+)\s+lettres)?(?P<d2>\s+sans\s+r[ée]p[ée]tition)?"
+                  r"(?:\s+(?:peut-on\s+(?:former|[ée]crire)|existe-t-il|y\s+a-t-il|possibles?))?$", low)
+         or re.match(r"^(?:(?:the\s+)?number\s+of|how\s+many)\s+(?:(?P<k>\d+)[- ]letter\s+words|words\s+of\s+(?P<k2>\d+)\s+letters)"
+                     r"(?P<d1>\s+with\s+(?:distinct|different)\s+letters)?(?:\s+(?:from|over|with|using)\s+(?:an?\s+|the\s+)?"
+                     r"(?P<n>\d+)[- ]letter\s+alphabet)?(?P<d2>\s+without\s+repetition)?"
+                     r"(?:\s+(?:can\s+(?:be\s+(?:formed|made|written)|you\s+(?:form|make|write))|are\s+there|are\s+possible|exist))?$", low))
     if m:
-        k_, n_ = int(m.group(1)), int(m.group(3))
-        distinct = bool(m.group(2) or m.group(4))
+        g = m.groupdict()
+        k_, n_ = int(g["k"] or g.get("k2")), int(g["n"] or 26)
+        distinct = bool(g["d1"] or g["d2"])
         if k_ > 1000 or (distinct and k_ > n_):
             return False
         v = sp.ff(n_, k_) if distinct else sp.Integer(n_) ** k_
@@ -400,6 +407,8 @@ def _ex_counting(q, low, res):
                                    text=f"{n_}!/{n_ - k_}! = {v}" if distinct else f"{n_}^{k_} = {v}",
                                    caption=T("lettres toutes différentes : arrangements") if distinct else
                                    T("chaque lettre se choisit librement : %(n)s possibilités par position", n=n_)))
+        if not g["n"]:
+            res.add(T("Convention"), note(T("Un mot est ici une suite quelconque de lettres de l'alphabet latin (26 lettres), qu'elle ait un sens ou non.")))
         return True
     m = (re.match(r"^(?:le\s+)?nombre\s+de\s+fa[cç]ons\s+(?:de\s+ranger|d'ordonner|de\s+placer|d'aligner|d'asseoir|de\s+disposer)\s+(\d+)\s+(\w+)"
                   r"(\s+(?:sur\s+une\s+[ée]tag[èe]re|en\s+ligne|c[oô]te\s+[àa]\s+c[oô]te|dans\s+une\s+file|sur\s+un\s+banc|"

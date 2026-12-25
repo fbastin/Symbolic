@@ -984,7 +984,7 @@ def _planes_intersection(low, res):
     X = [Symbol(v) for v in "xyz"]
     eqs = [sum(nv[i] * X[i] for i in range(3)) - d for nv, d in planes]
     shown = [tex(make_relation(parse_display(split_relation(p)[0]), "=", parse_display(split_relation(p)[2]))) for p in parts]
-    res.interpretation(r"\cap\ ".join(rf"\{{{s_}\}}\ " for s_ in shown).strip(), " ∩ ".join(parts))
+    res.interpretation(r"\ \cap\ ".join(rf"\{{{s_}\}}" for s_ in shown), " ∩ ".join(parts))
     sol = sp.linsolve(eqs, X)
     if sol == sp.EmptySet:
         res.add(T("Intersection"), note(T("Les plans n'ont aucun point commun (des plans parallèles distincts, ou trois plans sans point commun).")),

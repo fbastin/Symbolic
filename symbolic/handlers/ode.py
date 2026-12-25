@@ -17,7 +17,17 @@ from .numerical import _numeric_ode, _ode_numeric_pods
 
 # ------------------------------------------------------------------ ODE
 
-_ODE_TRIGGER = re.compile(r"(?<![A-Za-z_])[yfA-Z]\s*'|\bd[yA-Z]\s*/\s*d[xt]|\bd\^?2\s*y\s*/\s*d[xt]\^?2")
+_ODE_TRIGGER = re.compile(r"(?<![A-Za-z_])[yfA-Z]\s*'(?![A-Za-zÀ-ÿ])|\bd[yA-Z]\s*/\s*d[xt]|\bd\^?2\s*y\s*/\s*d[xt]\^?2")
+
+
+def _is_linear(eq, Y, x):
+    """Linear in y and its derivatives (any coefficients in x)?"""
+    expr = (eq.lhs - eq.rhs) if isinstance(eq, Eq) else eq
+    gens = [Y(x)] + [Derivative(Y(x), (x, k)) for k in range(1, 5)]
+    try:
+        return sp.Poly(expr, *gens).total_degree() <= 1
+    except (sp.PolynomialError, sp.GeneratorsNeeded, ValueError, TypeError):
+        return False
 
 
 def _expanded_solution(sol):
@@ -46,7 +56,7 @@ def handle_ode(q, res):
     body, _, range_lo, range_hi = extract_range(body)
     xrange_ = (parse_math(range_lo), parse_math(range_hi)) if range_lo else None
     parts = split_top(body, (",", ";", " and ", " et "))
-    mfn = re.search(r"(?<![A-Za-z_])d([A-Z])\s*/\s*d[xt]\b|(?<![A-Za-z_])([A-Z])\s*'", body)
+    mfn = re.search(r"(?<![A-Za-z_])d([A-Z])\s*/\s*d[xt]\b|(?<![A-Za-z_])([A-Z])\s*'(?![A-Za-zÀ-ÿ])", body)
     fname = (mfn.group(1) or mfn.group(2)) if mfn else "f" if re.search(r"(?<![A-Za-z_])f\s*'", body) else "y"
     indep = "t" if (re.search(r"\bt\b|\bd[A-Za-z]\s*/\s*dt\b", body) and not re.search(r"\bx\b|/\s*dx\b", body)) else "x"
     x = Symbol(indep)
@@ -130,9 +140,26 @@ def handle_ode(q, res):
         sols = None
         try:
             with time_limit(6):
-                sol = sp.dsolve(eq, Y(x), ics=ics or None)
-            if eq.atoms(sp.Float):              # 0.1 y (1 - y/1000): -1000.0/(-1.0 - 9.0 e^(-0.1x)) -> 1000/(1 + 9 e^(-x/10))
-                exact = lambda e: sp.simplify(e.xreplace({f_: sp.nsimplify(f_, rational=True) for f_ in e.atoms(sp.Float)}))   # noqa: E731
+                sol = None
+                floats = eq.atoms(sp.Float)
+                if floats and _is_linear(eq, Y, x):     # exact coefficients first: y'' + 0.4 y' + 4 y = 0 -> sin(3√11 x/5);
+                    # not for a non-linear equation (logistic): slow, and implicit
+                    rat = lambda e: e.xreplace({f_: sp.nsimplify(f_, rational=True) for f_ in e.atoms(sp.Float)})   # noqa: E731
+                    try:
+                        sol_e = sp.dsolve(rat(eq), Y(x), ics={rat(k): rat(sp.sympify(v)) for k, v in ics.items()} or None)
+                        if isinstance(sol_e, Eq) and sol_e.lhs == Y(x):
+                            sol = sol_e         # one explicit solution; else (logistic: implicit or two branches) the
+                                                # floating-point route reads better
+                    except Exception:
+                        pass
+                if sol is None:
+                    sol = sp.dsolve(eq, Y(x), ics=ics or None)
+            if any(s_.atoms(sp.Float) for s_ in (sol if isinstance(sol, list) else [sol])):
+                # 0.1 y (1 - y/1000): -1000.0/(-1.0 - 9.0 e^(-0.1x)) -> 1000/(1 + 9 e^(-x/10)); a residue far below every
+                # coefficient (7.1e-15 for P/100) is rounding noise, not a term
+                noise = 1e-9 * min(abs(f_) for f_ in floats)
+                exact = lambda e: sp.simplify(e.xreplace({f_: S.Zero if abs(f_) < noise else sp.nsimplify(f_, rational=True)   # noqa: E731
+                                                          for f_ in e.atoms(sp.Float)}))
                 sol = [exact(s_) for s_ in sol] if isinstance(sol, list) else exact(sol)
             sols = list(dict.fromkeys(_expanded_solution(s) for s in (sol if isinstance(sol, list) else [sol])))
         except Exception:                       # NotImplementedError, and SymPy's own bugs (Riccati: TypeError)

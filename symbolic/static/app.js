@@ -258,7 +258,7 @@
     const label = document.createElement("span");
     label.className = "label";
     label.textContent = t("recent");
-    recentBox.append(label, ...list.map((q) => chip(q)));
+    recentBox.append(label, ...list.map((q) => { const c = chip(q); if (q.length > 40) c.title = q; return c; }));
     recentBox.hidden = false;
   }
 
