@@ -190,10 +190,6 @@ EN = {
     "rangs fixes": "fixed tiers",
     "Espérance positive seulement si le gros lot dépasse environ %(b)s %(c)s (avant impôts et sans partage).":
         "Positive expectation only if the jackpot exceeds about %(b)s %(c)s (before taxes and without sharing).",
-    "Le gros lot seul ne rembourse la mise en moyenne qu'au-delà d'environ %(b)s %(c)s (mise × %(n)s), sans partage ; les "
-    "autres rangs dépendent des mises et des gagnants.":
-        "The jackpot alone pays back the stake on average only above about %(b)s %(c)s (stake × %(n)s), without sharing; "
-        "the other tiers depend on sales and winners.",
     "espérance de gain net par billet, avant impôts et sans partage du gros lot":
         "expected net gain per ticket, before taxes and without jackpot sharing",
     "gros lot seul ; les autres rangs, à répartition, ajoutent un peu ; sans partage du gros lot":
@@ -325,4 +321,13 @@ EN = {
     "estimation de la complexité de l'arbre du jeu d'échecs (Shannon, 1950)": "estimate of the game-tree complexity of chess (Shannon, 1950)",
     "environ 10^3 suites possibles pour un coup de chaque joueur, sur une partie typique de 40 coups":
         "about 10^3 possibilities for a move by each player, over a typical game of 40 moves",
+    "Taux de retour entre 0 et 100 %.": "Payout rate between 0 and 100%.",
+    "Les gains sont à répartition : la loterie reverse aux gagnants une part des mises, de l'ordre de la moitié pour les grandes "
+    "loteries (précisez « taux de retour 52 %% » pour une autre valeur). Chaque grille perd donc en moyenne environ %(p)s de sa mise.":
+        "Prizes are pari-mutuel: the lottery pays a share of the stakes back to the winners, about half for the big lotteries "
+        "(give “payout 52%%” for another value). Each ticket therefore loses on average about %(p)s of its price.",
+    "Le gros lot seul ne rembourse la mise en moyenne qu'au-delà d'environ %(b)s %(c)s (mise × %(n)s), sans partage.":
+        "The jackpot alone pays the ticket back on average only above about %(b)s %(c)s (price × %(n)s), without sharing.",
+    "en moyenne sur les tirages, avec un taux de retour aux joueurs r = %(r)s": "on average over the draws, with a payout rate r = %(r)s",
+    "mise": "price",
 }

@@ -3085,7 +3085,7 @@ class GamblingTests(unittest.TestCase):
         self.assertIn("21.55", self.first("probabilité d'une répartition 4-4-3-2 au bridge")[1])
 
     def test_lotteries(self):
-        self.assertIn("1/19068840", self.first("espérance du gain au loto")[1])
+        self.assertIn("1/19068840", self.first("grille de loto")[1])
         self.assertIn("1/139838160", self.first("probabilité de gagner à l'euromillions")[1])
         self.assertIn("1/292201338", self.first("probability of winning powerball", "en")[1])
         self.assertIn("1/290472336", self.first("mega millions odds", "en")[1])
@@ -3135,6 +3135,31 @@ class GamblingTests(unittest.TestCase):
         self.assertNotIn("Kelly", str(answer("odds ratio 2x2 table [[10, 20], [30, 40]]", "en")))
         self.assertNotIn("bridge", str(answer("Wheatstone bridge R1 = 100 R2 = 200 R3 = 150", "en")).lower().replace("wheatstone bridge", ""))
         self.assertNotIn("roulette", str(answer("martingale processus stochastique")).lower())
+
+
+    def test_lottery_expected_value(self):
+        """Asked for the expected value: it is the main answer; pari-mutuel games use the payout rate (default 50 %)."""
+        out = answer("espérance du gain au loto")
+        main = next(p for p in out["pods"] if p.get("primary"))
+        self.assertEqual(main["title"], "Espérance de gain")
+        self.assertIn("≈ -1.1 €", texts(main))
+        self.assertIn("≈ -1.59 $", texts(next(p for p in answer("lotto 6/49 expected value payout 47%", "en")["pods"] if p.get("primary"))))
+        self.assertEqual(next(p for p in answer("probabilité de gagner à l'euromillions")["pods"] if p.get("primary"))["title"],
+                         "Probabilité de gagner le gros lot")
+
+class TimeScaleTests(unittest.TestCase):
+    """SYMBOLIC_TIME_SCALE multiplies the wall-clock limits (tools/run_tests.py: 3); unset, bad or out of range: clamped."""
+
+    def test_scale(self):
+        import os
+        from unittest import mock
+        from symbolic.handlers.common import _time_scale
+        for value, expected in ((None, 1.0), ("3", 3.0), ("abc", 1.0), ("0.2", 1.0), ("50", 10.0)):
+            env = {k: v for k, v in os.environ.items() if k != "SYMBOLIC_TIME_SCALE"}
+            if value is not None:
+                env["SYMBOLIC_TIME_SCALE"] = value
+            with mock.patch.dict(os.environ, env, clear=True):
+                self.assertEqual(_time_scale(), expected, value)
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ and small parsing helpers.
 
 from __future__ import annotations
 
+import os
 import re
 import signal
 import threading
@@ -31,6 +32,15 @@ class Timeout(BaseException):  # not caught by generic "except Exception"
 _deadlines: list[float] = []
 
 
+def _time_scale():
+    """SYMBOLIC_TIME_SCALE (1 to 10, default 1) multiplies every time limit. The limits are wall-clock ones: tools/run_tests.py
+    sets 3, as its parallel test classes slow each other down; the server and the reference answers keep 1."""
+    try:
+        return min(max(float(os.environ.get("SYMBOLIC_TIME_SCALE", "1")), 1.0), 10.0)
+    except ValueError:
+        return 1.0
+
+
 def _arm():
     if not _deadlines:
         signal.setitimer(signal.ITIMER_REAL, 0)
@@ -50,7 +60,7 @@ def time_limit(seconds: float):
         return
     if signal.getsignal(signal.SIGALRM) is not _on_alarm:
         signal.signal(signal.SIGALRM, _on_alarm)
-    deadline = time.monotonic() + seconds
+    deadline = time.monotonic() + seconds * _time_scale()
     if _deadlines:
         deadline = min(deadline, _deadlines[-1])
     _deadlines.append(deadline)
@@ -278,7 +288,7 @@ class Result:
 
     def pod(self, title, fn, budget=4.0, primary=False):
         """Compute a pod under a time budget; silently skip it on failure."""
-        if time.monotonic() - self.start > TOTAL_BUDGET - 1:
+        if time.monotonic() - self.start > (TOTAL_BUDGET - 1) * _time_scale():
             return None
         try:
             with time_limit(budget):
@@ -296,7 +306,7 @@ class Result:
 
     def attach_steps(self, pod, fn, budget=5.0):
         """Compute a step-by-step solution for ``pod`` (silently skipped on failure)."""
-        if not pod or time.monotonic() - self.start > TOTAL_BUDGET - 2:
+        if not pod or time.monotonic() - self.start > (TOTAL_BUDGET - 2) * _time_scale():
             return
         try:
             with time_limit(budget):

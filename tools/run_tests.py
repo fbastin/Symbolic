@@ -4,8 +4,9 @@
     python3 tools/run_tests.py tests.test_i18n    # some modules only
 
 Same tests as ``python3 -m unittest``, in a fraction of the time: each class runs in its own forked process
-(setUpClass and the classes' state stay separate, as in a sequential run). A class that fails is run again alone, as
-the step-by-step methods have time limits that a loaded machine can exceed; only a failure there counts. Prints the
+(setUpClass and the classes' state stay separate, as in a sequential run). The engine's time limits are wall-clock
+ones, which parallel classes would exceed: they are tripled (SYMBOLIC_TIME_SCALE=3, unless already set). A class that
+still fails is run again alone; only a failure there counts. Prints the
 failures and the usual summary; exit status 1 on any failure or error.
 """
 
@@ -84,6 +85,8 @@ def main(modules):
     except (OSError, ValueError):
         known = {}
     found.sort(key=lambda kv: -known.get(kv[0], 1e9))     # longest first (unknown: first), for an even spread
+    # the time limits are wall-clock ones: classes running side by side slow each other down (unless set by the caller)
+    os.environ.setdefault("SYMBOLIC_TIME_SCALE", "3")
     import symbolic.engine                                # noqa: F401 - imported once, before forking
     t0 = time.monotonic()
     ran = skipped = 0

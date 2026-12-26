@@ -757,9 +757,11 @@ def _lottery(q, low, res):
     jack = probs[0]
     any_prize = sum(probs)
     res.interpretation(rf"\text{{{g['name']}}}", g["name"])
+    esp_q = bool(re.search(r"esp[ée]rance|expected\s+(?:value|gain|return)|\bev\b|gain\s+moyen|rentab|worth\s+(?:it|playing)|"
+                           r"average\s+(?:win|return|gain)|taux\s+de\s+retour|payout", low))
     res.add(T("Probabilité de gagner le gros lot"), item(latex=rf"P = \frac{{1}}{{{jack.denominator}}} \approx {_num(jack)[0]}",
                                                          text=f"P = 1/{jack.denominator} ≈ {_num(jack)[1]}",
-                                                         caption=T("une chance sur %(n)s par grille", n=jack.denominator)), primary=True)
+                                                         caption=T("une chance sur %(n)s par grille", n=jack.denominator)), primary=not esp_q)
 
     def combo(a, c):
         if g["bonus"] is None:
@@ -796,17 +798,31 @@ def _lottery(q, low, res):
             be = (price - float(fixed)) * jack.denominator
             bl, bt = _num(be, 4)
             lines.append(note(T("Espérance positive seulement si le gros lot dépasse environ %(b)s %(c)s (avant impôts et sans partage).", b=bt, c=cur)))
-        res.add(T("Espérance de gain"), lines)
+        res.add(T("Espérance de gain"), lines, primary=esp_q)
     elif J:
         E = J * float(jack) - price
         el, et = _num(E, 4)
         res.add(T("Espérance de gain"), item(latex=rf"E \geq \frac{{{_num(J)[0]}}}{{{jack.denominator}}} - {_num(price)[0]} \approx {el}\ {cur_tex}",
                                              text=f"E ≥ {_num(J)[1]}/{jack.denominator} − {_num(price)[1]} ≈ {et} {cur}",
-                                             caption=T("gros lot seul ; les autres rangs, à répartition, ajoutent un peu ; sans partage du gros lot")))
+                                             caption=T("gros lot seul ; les autres rangs, à répartition, ajoutent un peu ; sans partage du gros lot")),
+                primary=esp_q)
     else:
-        res.add(T("Espérance de gain"), note(T("Le gros lot seul ne rembourse la mise en moyenne qu'au-delà d'environ %(b)s %(c)s "
-                                               "(mise × %(n)s), sans partage ; les autres rangs dépendent des mises et des gagnants.",
-                                               b=bt, c=cur, n=jack.denominator)))
+        mr = re.search(r"(?:taux\s+de\s+retour|payout(?:\s+rate)?|trj)\s*(?:de\s+|of\s+|=\s*)?(\d+(?:[.,]\d+)?)\s*%", low)
+        rate = float(mr.group(1).replace(",", ".")) / 100 if mr else 0.5
+        if not 0 < rate <= 1:
+            raise ParseError(T("Taux de retour entre 0 et 100 %."))
+        E = (rate - 1) * price
+        el, et = _num(E, 4)
+        rl, rt = _pct(rate)
+        res.add(T("Espérance de gain"), [
+            item(latex=rf"E = r \times \text{{{T('mise')}}} - \text{{{T('mise')}}} = ({_num(rate)[0]} - 1) \times {_num(price)[0]} \approx {el}\ {cur_tex}",
+                 text=f"E = r × {T('mise')} − {T('mise')} = ({_num(rate)[1]} − 1) × {_num(price)[1]} ≈ {et} {cur}",
+                 caption=T("en moyenne sur les tirages, avec un taux de retour aux joueurs r = %(r)s", r=rt)),
+            note(T("Les gains sont à répartition : la loterie reverse aux gagnants une part des mises, de l'ordre de la moitié "
+                   "pour les grandes loteries (précisez « taux de retour 52 %% » pour une autre valeur). Chaque grille perd donc en "
+                   "moyenne environ %(p)s de sa mise.", p=_pct(1 - rate)[1])),
+            note(T("Le gros lot seul ne rembourse la mise en moyenne qu'au-delà d'environ %(b)s %(c)s (mise × %(n)s), sans partage.",
+                   b=bt, c=cur, n=jack.denominator))], primary=esp_q)
     res.add(T("Règles utilisées"), note(g["rule"]))
     return True
 
