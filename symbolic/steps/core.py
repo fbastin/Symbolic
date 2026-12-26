@@ -25,6 +25,25 @@ def tex(e) -> str:
     return re.sub(r"(?<![\w.}^_])1 \\cdot ", "", out)
 
 
+def tidy_floats(e):
+    """Floating-point rounding noise out of an expression, for display: a Float far below the largest one (7.1e-15
+    beside 100.0) is dropped, and a whole Float is shown as an integer (1.0 P - 100.0 -> P - 100). Other decimals stay
+    as written (0.1 is not turned into 1/10)."""
+    if isinstance(e, str) or not isinstance(e, sp.Basic):
+        return e
+    floats = e.atoms(sp.Float)
+    if not floats:
+        return e
+    big = max(abs(f) for f in floats)
+    rep = {}
+    for f in floats:
+        if abs(f) < 1e-13 * big:
+            rep[f] = sp.S.Zero
+        elif abs(f) < 1e15 and f == int(f):
+            rep[f] = sp.Integer(int(f))
+    return e.xreplace(rep) if rep else e
+
+
 def m(e) -> str:
     """Inline math for step texts."""
     return r"\(" + tex(e) + r"\)"

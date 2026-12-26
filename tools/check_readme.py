@@ -44,37 +44,40 @@ def check(example):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         from symbolic.engine import answer
-        from test_i18n import _NAMES, english_in, french_in, prose_texts
         try:
             out = answer(q, lang)
         except Exception as e:          # noqa: BLE001 - report it, whatever it is
             return [f"{q!r}: exception {e!r}"]
+    return problems(lang, q, out)
+
+
+def problems(lang, q, out):
+    """What is wrong with the answer ``out`` to the example ``q`` (also used by tools/golden.py, which computes the
+    README examples anyway)."""
+    from test_i18n import _NAMES, english_in, french_in, prose_texts
     if out.get("error"):
         return [f"{q!r}: {out['error']}"]
-    problems = []
+    found = []
     pods = out.get("pods", [])
     if len(pods) < 2:
-        problems.append(f"{q!r}: no result")
+        found.append(f"{q!r}: no result")
     if out.get("timed_out"):
-        problems.append(f"{q!r}: cut short ({', '.join(out['timed_out'])})")
+        found.append(f"{q!r}: cut short ({', '.join(out['timed_out'])})")
     if out.get("warning"):
-        problems.append(f"{q!r}: {out['warning']}")
+        found.append(f"{q!r}: {out['warning']}")
     if STEPS.search(q) and not any(p.get("steps") for p in pods):
-        problems.append(f"{q!r}: no steps")
+        found.append(f"{q!r}: no steps")
     leak = (lambda t: french_in(t, _NAMES)) if lang == "en" else (lambda t: english_in(t, q))
     for text in prose_texts(out):
         word = text and leak(text)
         if word:
-            problems.append(f"{q!r}: {word!r} in {text.strip()[:80]!r}")
+            found.append(f"{q!r}: {word!r} in {text.strip()[:80]!r}")
             break
-    return problems
+    return found
 
 
-def main(paths):
-    queries = [e for p in paths for e in examples(p)]
-    print(f"{len(queries)} examples in {', '.join(p.name for p in paths)}")
-    with multiprocessing.get_context("fork").Pool(min(6, os.cpu_count() or 1)) as pool:
-        results = list(pool.imap(check, queries, chunksize=2))
+def report(queries, results):
+    """Print the problems (``results[i]`` for ``queries[i]``), after trying again alone the examples cut short."""
     again = [i for i, lines in enumerate(results) if any(": cut short (" in line for line in lines)]
     if again:
         print(f"{len(again)} example(s) cut short, tried again alone")
@@ -85,6 +88,14 @@ def main(paths):
         print("✗", line)
     print(f"{len(found)} problem(s)")
     return 1 if found else 0
+
+
+def main(paths):
+    queries = [e for p in paths for e in examples(p)]
+    print(f"{len(queries)} examples in {', '.join(p.name for p in paths)}")
+    with multiprocessing.get_context("fork").Pool(min(6, os.cpu_count() or 1)) as pool:
+        results = list(pool.imap(check, queries, chunksize=2))
+    return report(queries, results)
 
 
 if __name__ == "__main__":

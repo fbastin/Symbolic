@@ -15,7 +15,28 @@ import re
 import sympy as sp
 
 from ..i18n import T
-from .core import NoSteps, Step, m, paren, pm, tex
+from .core import NoSteps, Step, tidy_floats
+from .core import paren as _paren
+from .core import pm as _pm
+from .core import tex as _tex
+
+
+def tex(e) -> str:
+    """LaTeX without floating-point noise (float coefficients: 1.0 P + 7.1e-15 -> P)."""
+    return _tex(tidy_floats(e))
+
+
+def m(e) -> str:
+    return r"\(" + tex(e) + r"\)"
+
+
+def paren(e) -> str:
+    return _paren(tidy_floats(sp.sympify(e)))
+
+
+def pm(e) -> str:
+    return _pm(tidy_floats(sp.sympify(e)))
+
 
 _R = sp.Symbol("r")
 _LETTERS = "abcdfghk"          # unknown coefficients of a particular solution (no e)

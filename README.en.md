@@ -38,7 +38,9 @@ Tests: `python3 -m unittest -v`; the README examples: `python3 tools/check_readm
 answers: `python3 tools/golden.py check`, which reports any changed answer among more than 2,000 queries
 (`tests/golden.json`; `python3 tools/golden.py update` records a wanted change). GitHub runs all three on
 every push to `main`, with Ubuntu 24.04's packages (`.github/workflows/tests.yml`), and
-`deploy/deploy_slashbin.sh` publishes nothing if one of them fails.
+`deploy/deploy_slashbin.sh` publishes nothing if one of them fails. Faster on a multi-core machine:
+`python3 tools/run_tests.py` (the same tests, one class per process) and `python3 tools/golden.py check --readme`
+(the reference answers and the README examples in one pass); this is what the deployment runs.
 
 ## What it can do
 
@@ -207,6 +209,7 @@ symbolic/
 tests/          end-to-end tests of the engine, the confinement and the translations
 tools/          check_readme.py: runs every example of both READMEs through the engine;
                 golden.py: compares the answers with those of tests/golden.json;
+                run_tests.py: the unit tests on every core;
                 phone_audit.py: shows every example at phone width and reports what sticks out
 docs/           README screenshots
 deploy/         hosting on slashbin.net (systemd service, script), synchronization with Earth

@@ -16,7 +16,8 @@ from dataclasses import dataclass, field
 import sympy as sp
 
 from ..i18n import T
-from .core import NoSteps, Step, m, tex
+from .core import NoSteps, Step
+from .ode import m, tex
 from .ode import (_bernoulli, _check, _constant_coeff, _first_linear, _initial, _linear, _plain, _separable,
                   _separable_ics)
 

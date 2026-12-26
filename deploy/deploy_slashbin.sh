@@ -15,14 +15,13 @@ TARGET="${SYMBOLIC_TARGET:-/var/www/slashbin.net/symbolic}"
 
 echo "=== Tests ==="
 cd "$SOURCE"
-python3 -W ignore -m unittest tests.test_engine tests.test_server tests.test_i18n 2>&1 | tail -3
+# Une classe de tests par processus, sur tous les cœurs (python3 -m unittest : les mêmes, l'une après l'autre).
+python3 -W ignore tools/run_tests.py 2>&1 | tail -40
 
-echo "=== Exemples des README ==="
-python3 -W ignore tools/check_readme.py 2>&1 | tail -20
-
-echo "=== Réponses de référence (tests/golden.json) ==="
+echo "=== Réponses de référence (tests/golden.json) et exemples des README ==="
 # Toute réponse changée arrête la publication : si le changement est voulu, tools/golden.py update.
-python3 -W ignore tools/golden.py check 2>&1 | tail -60
+# --readme : les contrôles de tools/check_readme.py, sur les mêmes réponses (chaque exemple n'est calculé qu'une fois).
+python3 -W ignore tools/golden.py check --readme 2>&1 | tail -60
 
 echo "=== Données d'Earth ==="
 python3 deploy/sync_earth.py --check "${EARTH_DIR:-$HOME/Earth}" \

@@ -3,6 +3,8 @@
     python3 tools/golden.py check              # compare with tests/golden.json; exit status 1 on any change
     python3 tools/golden.py update             # record the current answers (after checking the changes are wanted)
     python3 tools/golden.py add fr 'query' ... # add queries to the reference set
+    python3 tools/golden.py check --readme     # also the checks of tools/check_readme.py, on the same answers
+
 
 The reference set holds the queries of tests/golden.json, plus every example of the web interface
 (static/i18n.js) and of the READMEs: a new example without a reference answer fails the check. Each answer
@@ -49,17 +51,24 @@ def digest(out):
     return d
 
 
-def _run(lang, q, conn):
+def _run(lang, q, conn, readme=False):
     warnings.simplefilter("ignore")
     try:
         from symbolic.engine import answer
-        conn.send(digest(answer(q, lang)))
+        out = answer(q, lang)
     except Exception as e:              # noqa: BLE001 - recorded as the answer
-        conn.send({"error": f"exception {type(e).__name__}", "pods": []})
+        conn.send(({"error": f"exception {type(e).__name__}", "pods": []}, [f"{q!r}: exception {e!r}"]))
+        return
+    if readme:
+        from check_readme import problems
+        conn.send((digest(out), problems(lang, q, out)))
+    else:
+        conn.send((digest(out), []))
 
 
-def compute(queries):
-    """{"lang|query": digest}, each query in its own forked process (a crash or a hang stays there)."""
+def compute(queries, readme=(), problems=None):
+    """{"lang|query": digest}, each query in its own forked process (a crash or a hang stays there). For the queries
+    in ``readme``, the problems found by tools/check_readme.py go to ``problems`` ({(lang, query): [lines]})."""
     from symbolic import engine         # noqa: F401 - imported once, before forking
     ctx = multiprocessing.get_context("fork")
     out, running, todo = {}, [], list(queries)
@@ -68,26 +77,33 @@ def compute(queries):
         while todo and len(running) < width:
             lang, q = todo.pop(0)
             a, b = ctx.Pipe(False)
-            p = ctx.Process(target=_run, args=(lang, q, b))
+            p = ctx.Process(target=_run, args=(lang, q, b, (lang, q) in readme))
             p.start()
             b.close()
-            running.append((f"{lang}|{q}", p, a, time.monotonic()))
+            running.append(((lang, q), p, a, time.monotonic()))
         time.sleep(0.02)
         still = []
-        for key, p, a, t0 in running:
+        for lq, p, a, t0 in running:
+            key, failed = f"{lq[0]}|{lq[1]}", None
             if a.poll():
                 try:
-                    out[key] = a.recv()
+                    out[key], found = a.recv()
+                    if found and problems is not None:
+                        problems[lq] = found
                 except EOFError:
-                    out[key] = {"error": "crash", "pods": []}
+                    failed = "crash"
             elif not p.is_alive():
-                out[key] = {"error": "crash", "pods": []}
+                failed = "crash"
             elif time.monotonic() - t0 > TIMEOUT:
                 p.kill()
-                out[key] = {"error": "timeout", "pods": []}
+                failed = "timeout"
             else:
-                still.append((key, p, a, t0))
+                still.append((lq, p, a, t0))
                 continue
+            if failed:
+                out[key] = {"error": failed, "pods": []}
+                if lq in readme and problems is not None:
+                    problems[lq] = [f"{lq[1]!r}: {failed}"]
             p.join(1)
             if p.is_alive():
                 p.kill()
@@ -142,12 +158,18 @@ def main(argv):
             print(("✗ " if d.get("error") else "✓ ") + key + (f": {d['error']}" if d.get("error") else ""))
         save({**golden, **new})
         return 0
-    if command not in ("check", "update"):
+    with_readme = "--readme" in argv[1:]
+    if command not in ("check", "update") or any(a != "--readme" for a in argv[1:]):
         sys.exit(__doc__)
     keys = [tuple(k.split("|", 1)) for k in golden]
     queries = list(dict.fromkeys(keys + examples()))
+    readme, problems = [], {}
+    if with_readme:
+        from check_readme import SECTIONS
+        from check_readme import examples as readme_examples
+        readme = [e for name in SECTIONS for e in readme_examples(ROOT / name)]
     t0 = time.monotonic()
-    current = compute(queries)
+    current = compute(queries, set(readme), problems)
     changed = differences(golden, current)
     missing = [k for k in current if k not in golden]
     for line in changed:
@@ -155,6 +177,11 @@ def main(argv):
     for key in missing:
         print("+", key, "(no reference answer)")
     print(f"{len(current)} queries in {time.monotonic() - t0:.0f} s: {len(changed)} changed, {len(missing)} without reference")
+    bad_readme = 0
+    if with_readme:
+        from check_readme import report
+        print(f"README examples: {len(readme)}")
+        bad_readme = report(readme, [problems.get(e, []) for e in readme])
     if command == "update":
         save(current)
         print(f"{GOLDEN.relative_to(ROOT)} updated")
@@ -162,7 +189,7 @@ def main(argv):
     if changed or missing:
         print("If these changes are wanted: python3 tools/golden.py update")
         return 1
-    return 0
+    return bad_readme
 
 
 if __name__ == "__main__":

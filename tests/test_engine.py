@@ -2709,6 +2709,16 @@ class SmallGapsTests(unittest.TestCase):
         self.assertIn("sqrt(11)", self.first("y'' + 0.4 y' + 4 y = 0")[1])
         self.assertEqual(self.first("y' = 1e-12 y")[1], "y(x) = C1*exp(x/1000000000000)")
 
+    def test_float_noise_in_ode_steps(self):
+        """Steps of a float-coefficient equation: no 7.1e-15 residue, no 1.0 P - 100.0; small coefficients kept."""
+        def steps(q):
+            return " ".join(s["latex"] or "" for p in answer(q, "fr")["pods"] for s in p.get("steps") or [])
+        logistic = steps("P' = 0.1 P (1 - P/100)")
+        self.assertNotIn("10^{-15}", logistic)
+        self.assertIn(r"10 \ln{\left(P - 100 \right)}", logistic)
+        self.assertIn(r"4 \cdot 1 \cdot 4 =", steps("y'' + 0.4 y' + 4 y = 0"))
+        self.assertIn(r"10^{-12}", steps("y' = 1e-12 y"))
+
     def test_word_counting(self):
         self.assertEqual(self.first("nombre de mots de 5 lettres")[1], "11881376")
         self.assertEqual(self.first("number of words of 5 letters", "en")[1], "11881376")

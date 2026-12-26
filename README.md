@@ -39,7 +39,9 @@ Tests : `python3 -m unittest -v` ; exemples des README : `python3 tools/check_re
 référence : `python3 tools/golden.py check`, qui signale toute réponse changée parmi plus de 2 000 requêtes
 (`tests/golden.json` ; `python3 tools/golden.py update` enregistre un changement voulu). GitHub lance les
 trois à chaque envoi sur `main`, avec les paquets d'Ubuntu 24.04 (`.github/workflows/tests.yml`), et
-`deploy/deploy_slashbin.sh` ne publie rien si l'un d'eux échoue.
+`deploy/deploy_slashbin.sh` ne publie rien si l'un d'eux échoue. Plus rapides sur une machine à plusieurs cœurs :
+`python3 tools/run_tests.py` (les mêmes tests, une classe par processus) et `python3 tools/golden.py check --readme`
+(les réponses de référence et les exemples des README en un seul passage) ; c'est ce que lance la publication.
 
 ## Ce qu'il sait faire
 
@@ -214,6 +216,7 @@ symbolic/
 tests/          tests de bout en bout du moteur, du confinement et des traductions
 tools/          check_readme.py : passe chaque exemple des deux README au moteur ;
                 golden.py : compare les réponses à celles de tests/golden.json ;
+                run_tests.py : les tests unitaires sur tous les cœurs ;
                 phone_audit.py : affiche chaque exemple à la largeur d'un téléphone et signale ce qui dépasse
 docs/           captures d'écran des README
 deploy/         publication sur slashbin.net (service systemd, script), synchronisation avec Earth
