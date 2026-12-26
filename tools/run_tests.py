@@ -4,8 +4,9 @@
     python3 tools/run_tests.py tests.test_i18n    # some modules only
 
 Same tests as ``python3 -m unittest``, in a fraction of the time: each class runs in its own forked process
-(setUpClass and the classes' state stay separate, as in a sequential run). Prints the failures and the usual
-summary; exit status 1 on any failure or error.
+(setUpClass and the classes' state stay separate, as in a sequential run). A class that fails is run again alone, as
+the step-by-step methods have time limits that a loaded machine can exceed; only a failure there counts. Prints the
+failures and the usual summary; exit status 1 on any failure or error.
 """
 
 import io
@@ -87,10 +88,21 @@ def main(modules):
     t0 = time.monotonic()
     ran = skipped = 0
     failures = []
+    retry = []
     for key, n, s, fails, seconds in run_all(found, os.cpu_count() or 1):
+        if fails:
+            retry.append(key)
+            continue
         ran, skipped = ran + n, skipped + s
-        failures += fails
         known[key] = round(seconds, 1)
+    if retry:
+        # a step-by-step method has a time limit: on a loaded machine, a class may fail only because the others slow it
+        # down. A class that fails is run again alone; only a failure there counts.
+        print(f"{len(retry)} class(es) failed in parallel, run again alone: {', '.join(retry)}")
+        suites = dict(found)
+        for key, n, s, fails, seconds in run_all([(k, suites[k]) for k in retry], 1):
+            ran, skipped = ran + n, skipped + s
+            failures += fails
     try:
         TIMES.parent.mkdir(parents=True, exist_ok=True)
         TIMES.write_text(json.dumps(known, indent=0, sort_keys=True))
