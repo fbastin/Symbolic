@@ -546,8 +546,8 @@ def handle_coding(q, res):
         res.add(T("Principe"), note(T("Chiffrer : c = m^e mod n ; déchiffrer : m = c^d mod n, car e d ≡ 1 (mod φ(n)). La sécurité repose sur la "
                                       "difficulté de factoriser n.")))
         return True
-    m = (re.match(r"^(?:la\s+)?distance\s+de\s+hamming\s+(?:entre\s+)?(\S+)\s+(?:et|,)\s+(\S+)$", low)
-         or re.match(r"^(?:the\s+)?hamming\s+distance\s+(?:between\s+|of\s+)?(\S+)\s+(?:and|,)\s+(\S+)$", low))
+    m = (re.match(r"^(?:la\s+)?distance\s+de\s+hamming\s+(?:entre\s+)?(\S+?),?\s+(?:(?:et|,)\s+)?(\S+)$", low)
+         or re.match(r"^(?:the\s+)?hamming\s+distance\s+(?:between\s+|of\s+)?(\S+?),?\s+(?:(?:and|,)\s+)?(\S+)$", low))
     if m:
         a, b = m.group(1).strip("\"'«» ,"), m.group(2).strip("\"'«» ,")
         if len(a) != len(b):

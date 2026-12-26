@@ -291,8 +291,11 @@ def handle_date_extras(q, res):
         nxt = next(k for k in range(y + 1, y + 9) if calendar.isleap(k))
         res.add(T("Prochaine année bissextile"), note(str(nxt)))
         return True
-    m = (re.fullmatch(r"(?:quel\s+est\s+l')?age\s+(?:d'une\s+personne\s+|de\s+quelqu'un\s+)?ne(?:e)?\s+(?:le\s+|en\s+)?(.+)", low)
-         or re.fullmatch(r"(?:how\s+old\s+is\s+|age\s+of\s+)(?:someone|somebody|a\s+person|a\s+child)\s+born\s+(?:on\s+|in\s+)?(.+)", low))
+    m = (re.fullmatch(r"(?:quel\s+est\s+l')?age\s+(?:d'une\s+personne\s+|de\s+quelqu'un\s+|si\s+(?:je\s+suis\s+|on\s+est\s+)?|"
+                      r"pour\s+(?:une\s+personne\s+|quelqu'un\s+)?)?nee?\s+(?:le\s+|en\s+)?(.+)", low)
+         or re.fullmatch(r"(?:quel\s+age\s+(?:ai-je|j'ai|a-t-on|aurais-je)|j'ai\s+quel\s+age)\s+(?:si\s+)?(?:je\s+suis\s+|on\s+est\s+)?nee?\s+(?:le\s+)?(.+)", low)
+         or re.fullmatch(r"(?:how\s+old\s+(?:is|am\s+i\s+if\s+(?:i\s+was\s+)?|are\s+you\s+if\s+(?:you\s+were\s+)?)\s*|age\s+(?:of\s+|if\s+(?:i\s+was\s+)?)?)"
+                         r"(?:someone\s+|somebody\s+|a\s+person\s+|a\s+child\s+)?born\s+(?:on\s+|in\s+)?(.+)", low))
     if m:
         d = _parse_date(m.group(1), res)
         if d is None:

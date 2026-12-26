@@ -35,6 +35,9 @@ from .handlers.computing import handle_computing
 from .handlers.checkdigits import handle_check_digits
 from .handlers.voting import handle_voting
 from .handlers.puzzles import handle_puzzles
+from .handlers.calendars import handle_calendars
+from .handlers.gambling import handle_gambling
+from .handlers.wordplay import handle_wordplay
 from .handlers.dates import _fridays_13th, handle_date_extras, handle_dates
 from .handlers.everyday import (handle_word_problems, handle_finance_more, handle_angle_conversion, handle_compound_interest, handle_everyday_conversions, handle_everyday_extras,
                                 handle_everyday_more, handle_everyday_phrasings, handle_fraction_of, handle_greeting,
@@ -119,6 +122,8 @@ HANDLERS[:] = [
     handle_computing,
     handle_voting,
     handle_puzzles,
+    handle_gambling,
+    handle_wordplay,
     handle_graphs,
     handle_counting_principles,
     handle_coding,
@@ -165,6 +170,7 @@ HANDLERS[:] = [
     handle_sets,
     handle_repeating,
     handle_number_conversions,
+    handle_calendars,
     handle_date_extras,
     handle_dates,
     handle_geometry_radii,

@@ -707,7 +707,7 @@ class FifthRoundTests(unittest.TestCase):
         self.assertEqual(texts(p["Résultat"]), "11 + 10*I")
         self.assertNotIn("Approximation décimale", p)
         self.assertEqual(texts(pods("résoudre x^2 - 2x + 5 = 0")[1]["Solutions"]), "x = 1 - 2*I | x = 1 + 2*I")
-        self.assertEqual(texts(pods("1234 en lettres")[1]["En toutes lettres"]), "mille-deux-cent-trente-quatre")
+        self.assertEqual(texts(pods("1234 en lettres")[1]["En toutes lettres"]), "mille-deux-cent-trente-quatre | mille deux cent trente-quatre")
         self.assertEqual(texts(pods("log base 2 de 64")[1]["Résultat"]), "6")
         self.assertIn("ε_0 =", texts(pods("permittivité du vide")[1]["Valeur"]))
 
@@ -2906,6 +2906,235 @@ class PuzzleTests(unittest.TestCase):
         self.assertIn("1/221", self.first("probabilité de tirer 2 reines")[1])
         self.assertEqual(self.first("déterminant de [[2,7,6],[9,5,1],[4,3,8]]")[1], "-360")
         self.assertNotIn("Nombre minimal de déplacements", str(answer("heure à Hanoï")))
+
+
+class CalendarTests(unittest.TestCase):
+    """Round 20 (part A): business days, public holidays, other calendars, religious feasts, clocks."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_business_days(self):
+        self.assertEqual(self.first("nombre de jours ouvrés entre le 1er mars 2027 et le 30 avril 2027")[1], "44")   # lundi de Pâques
+        self.assertEqual(self.first("jours ouvrés entre le 1er mai 2027 et le 31 mai 2027 au Québec")[1], "20")     # patriotes
+        self.assertEqual(self.first("jours ouvrables du 1er mai 2027 au 31 mai 2027")[1], "22")
+        self.assertEqual(self.first("business days between 2027-01-01 and 2027-03-31", "en")[1], "64")             # no country
+        self.assertEqual(self.first("business days between January 1 2027 and March 31 2027 in the US", "en")[1], "61")
+        self.assertEqual(self.first("working days from 2027-12-20 to 2028-01-05 in the UK", "en")[1], "10")          # substitutes
+
+    def test_public_holidays(self):
+        fr = self.first("jours fériés en France en 2027")[1]
+        self.assertEqual(fr.count(" | "), 10)
+        self.assertIn("lun. 17 mai 2027", fr)
+        self.assertIn("lun. 24 mai 2027", self.first("jours fériés au Québec 2027")[1])
+        self.assertIn("Thu, Nov 25, 2027", self.first("public holidays in the US 2027", "en")[1])
+        self.assertIn("Tue, Dec 28, 2027", self.first("bank holidays 2027 in the UK", "en")[1])
+
+    def test_other_calendars(self):
+        self.assertEqual(self.first("1er janvier 2000 en calendrier julien")[1], "samedi 19 décembre 1999")
+        self.assertEqual(self.first("4 octobre 1582 julien en grégorien")[1], "jeudi 14 octobre 1582")
+        self.assertEqual(self.first("December 25 2026 in the Hebrew calendar", "en")[1], "15 Tevet 5787")
+        self.assertEqual(self.first("15 nissan 5786")[1], "jeudi 2 avril 2026")
+        self.assertEqual(self.first("1 Tishrei 5787", "en")[1], "Saturday, September 12, 2026")
+        self.assertEqual(self.first("calendrier musulman 1er janvier 2027")[1], "22 rajab 1448")
+        self.assertEqual(self.first("14 juillet 1794 en calendrier républicain")[1], "sextidi 26 messidor an II")
+        self.assertEqual(self.first("18 brumaire an VIII")[1], "samedi 9 novembre 1799")
+        self.assertEqual(self.first("9 thermidor an II en grégorien")[1], "dimanche 27 juillet 1794")
+        self.assertIn("Thursday, June 23, 1776", self.first("July 4 1776 in other calendars", "en")[1])
+
+    def test_chinese_year(self):
+        self.assertEqual(self.first("année chinoise 2027")[1], "Chèvre de feu")
+        self.assertEqual(self.first("chinese zodiac 1990", "en")[1], "Metal Horse")
+        self.assertEqual(self.first("signe chinois du 20 janvier 1990")[1], "Serpent de terre")      # before 27 January 1990
+        self.assertEqual(self.first("Chinese new year 2028", "en")[1], "Wednesday, January 26, 2028")
+        self.assertEqual(self.first("nouvel an chinois 2034")[1], "dimanche 19 février 2034")       # the 2033 leap month
+
+    def test_feasts(self):
+        self.assertEqual(self.first("Pâques orthodoxe 2027")[1], "dimanche 2 mai 2027")
+        self.assertEqual(self.first("mercredi des cendres 2027")[1], "mercredi 10 février 2027")
+        self.assertEqual(self.first("Roch Hachana 2027")[1], "samedi 2 octobre 2027")
+        self.assertEqual(self.first("Yom Kippur 2026", "en")[1], "Monday, September 21, 2026")
+        self.assertEqual(self.first("Passover 2027", "en")[1], "Thursday, April 22, 2027")
+        self.assertTrue(self.first("ramadan 2027")[1].startswith("lundi 8 février 2027"))
+        self.assertEqual(self.first("premier dimanche de l'Avent 2026")[1], "dimanche 29 novembre 2026")
+
+    def test_clocks(self):
+        out = answer("heure à New York")
+        self.assertTrue(out.get("volatile"))
+        self.assertIn("America/New_York", str(out))
+        zone = next(p for p in answer("fuseau horaire de New York")["pods"] if p.get("primary"))
+        self.assertEqual(zone["items"][0]["latex"], r"\text{America/New\_York}")          # escaped for KaTeX
+        self.assertEqual(self.first("quand il est 9 h à Tokyo, quelle heure est-il à Singapour")[1], "08:00")   # no summer time
+        self.assertEqual(self.first("9 am in Tokyo to Singapore", "en")[1], "08:00")
+        self.assertIsNotNone(re.fullmatch(r"\d\d:\d\d.*", self.first("time in London", "en")[1]))
+
+    def test_age_phrasings(self):
+        self.assertIn("ans,", self.first("âge si né le 3 mai 1980")[1])
+        self.assertIn("years,", self.first("how old am I if born on May 3 1980", "en")[1])
+
+
+class WordplayTests(unittest.TestCase):
+    """Round 20 (part C): numbers in words, Roman numerals, Scrabble, NATO alphabet, pangrams, letter sums, LCS."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return texts(pod)
+
+    def test_french_spellings(self):
+        from symbolic.numbers import french_ordinal, french_words
+        self.assertEqual(french_words(2300000), "deux millions trois-cent-mille")
+        self.assertEqual(french_words(2300000, reform=False), "deux millions trois cent mille")
+        self.assertEqual(french_words(280000, reform=False), "deux cent quatre-vingt mille")
+        self.assertEqual(french_words(1971, reform=False), "mille neuf cent soixante et onze")
+        self.assertEqual(french_words(200000000), "deux-cents millions")
+        self.assertEqual(french_words(81, variant="ch"), "huitante-et-un")
+        self.assertEqual(french_words(80, variant="be"), "quatre-vingts")
+        self.assertEqual(french_words(97, variant="be"), "nonante-sept")
+        self.assertEqual(french_ordinal(21), "vingt-et-unième")
+        self.assertEqual(french_ordinal(80), "quatre-vingtième")
+        self.assertEqual(french_ordinal(1, feminine=True), "première")
+
+    def test_numbers_in_words(self):
+        self.assertIn("trois virgule soixante-quinze", self.first("écrire 3,75 en toutes lettres"))
+        self.assertIn("trois virgule zéro cinq", self.first("3,05 en lettres"))
+        self.assertEqual(self.first("1 234,56 € en lettres"), "mille-deux-cent-trente-quatre euros et cinquante-six centimes")
+        self.assertEqual(self.first("1 000 000 € en lettres"), "un million d'euros")
+        self.assertEqual(self.first("21,01 £ en lettres"), "vingt-et-une livres et un penny")
+        self.assertEqual(self.first("21e en lettres"), "vingt-et-unième")
+        self.assertEqual(self.first("91 en lettres (suisse)"), "nonante-et-un")
+        self.assertEqual(self.first("1971 en lettres orthographe traditionnelle"), "mille neuf cent soixante et onze")
+        self.assertIn("mille neuf cent quatre-vingt-quatre", self.first("nombre en lettres 1984"))
+        self.assertEqual(self.first("septante-cinq en chiffres"), "75")
+        self.assertIn("three point seven five", self.first("3.75 in words", "en"))
+        self.assertEqual(self.first("$1,234.56 in words", "en"), "one thousand two hundred thirty-four dollars and fifty-six cents")
+        self.assertEqual(self.first("21st in words", "en"), "twenty-first")
+
+    def test_roman_numerals(self):
+        self.assertEqual(self.first("chiffres romains 1994"), "MCMXCIV")
+        self.assertEqual(self.first("roman numerals for 2026", "en"), "MMXXVI")
+        self.assertEqual(self.first("XIV + XXVIII"), "XLII")
+        self.assertEqual(self.first("C / VII"), "XIV reste II")
+
+    def test_letter_games(self):
+        self.assertIn("36 points", self.first("score au scrabble de whisky"))
+        self.assertIn("26 points", self.first("scrabble score of quixotic", "en"))
+        self.assertIn("66 points", self.first("score au scrabble de kiwi, mot compte triple"))
+        self.assertEqual(self.first("NATO alphabet for hello", "en"), "Hotel Echo Lima Lima Oscar")
+        self.assertIn("Yes", self.first('is "the quick brown fox jumps over the lazy dog" a pangram', "en"))
+        self.assertIn("Non", self.first("pangramme : bonjour tout le monde"))
+        self.assertEqual(self.first("somme des lettres de bonjour"), "95")
+        self.assertEqual(self.first("longest common subsequence of ABCBDAB and BDCABA", "en"), "4")
+        self.assertEqual(self.first("plus longue sous-chaîne commune de bonjour et jourdain"), "4")
+        self.assertIn("SOS", self.first("morse code ... --- ...", "en"))
+        self.assertIn("3", self.first("levenshtein distance kitten sitting", "en"))
+        self.assertIn("3", self.first("hamming distance karolin kathrin", "en"))
+
+    def test_no_false_positives(self):
+        self.assertNotIn("pangramme ?", str(answer("pangramme")))
+        self.assertIn("A + B", str(answer("A + B")))
+        self.assertNotIn("Scrabble", str(answer("score of 3 dice", "en")))
+        self.assertIn("MMXXVI", str(answer("MMXXVI")))
+
+
+class GamblingTests(unittest.TestCase):
+    """Round 20 (part B): games and chance."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_monty_hall_and_petersburg(self):
+        self.assertIn("P = 2/3", self.first("problème de Monty Hall")[1])
+        self.assertIn("99/100", self.first("Monty Hall problem with 100 doors", "en")[1])
+        self.assertIn("9/80", self.first("Monty Hall 10 portes le présentateur ouvre 1 porte")[1])
+        self.assertIn("+∞", self.first("paradoxe de Saint-Pétersbourg")[1])
+        self.assertIn("30.86", self.first("St Petersburg paradox with a bank of 1 billion", "en")[1])
+
+    def test_gamblers_ruin(self):
+        self.assertIn("1/2", self.first("ruine du joueur p = 0,5 mise 10 objectif 20")[1])
+        self.assertIn("0.231219", self.first("ruine du joueur p = 0,47 capital 10 objectif 20")[1])
+        self.assertIn("0.119175", self.first("gambler's ruin p = 0.49 start 50 goal 100", "en")[1])
+
+    def test_odds_and_kelly(self):
+        self.assertIn("p = 2/7", self.first("cote 5/2 en probabilité")[1])
+        self.assertIn("p = 1/4", self.first("convert odds 3:1 to probability", "en")[1])
+        self.assertIn("p = 3/4", self.first("odds 3:1 in favor", "en")[1])
+        self.assertIn("p = 2/3", self.first("american odds -200", "en")[1])
+        self.assertIn("p = 2/5", self.first("cote décimale 2,5")[1])
+        self.assertEqual(self.first("probabilité 0,25 en cote")[1], "c = 1/p = 4")
+        self.assertIn("4.809", self.first("marge du bookmaker cotes 2,10 3,40 3,60")[1])
+        self.assertIn("= 1/5 (20 %)", self.first("critère de Kelly p = 0,6 cote 2")[1])
+        self.assertIn("101/1820", self.first("kelly criterion p = 0.55 odds 1.91", "en")[1])
+        self.assertIn("≤ 0", self.first("critère de Kelly p = 0,4 cote 2")[1])
+
+    def test_dice_and_cards(self):
+        self.assertIn("244/495", self.first("probabilité de gagner au craps")[1])
+        self.assertIn("949/1980", self.first("craps don't pass probability", "en")[1])
+        self.assertIn("347897/7558272", self.first("probabilité d'un yahtzee")[1])     # = 2783176/6^10
+        self.assertIn("1/1296", self.first("probability of a yahtzee in one roll", "en")[1])
+        self.assertIn("25/648", self.first("probabilité d'un full au yams")[1])
+        self.assertIn("635013559600", self.first("nombre de mains possibles au bridge")[1])
+        self.assertIn("53644737765488792839237440000", self.first("number of bridge deals", "en")[1])
+        self.assertIn("21.55", self.first("probabilité d'une répartition 4-4-3-2 au bridge")[1])
+
+    def test_lotteries(self):
+        self.assertIn("1/19068840", self.first("espérance du gain au loto")[1])
+        self.assertIn("1/139838160", self.first("probabilité de gagner à l'euromillions")[1])
+        self.assertIn("1/292201338", self.first("probability of winning powerball", "en")[1])
+        self.assertIn("1/290472336", self.first("mega millions odds", "en")[1])
+        self.assertIn("1/13983816", self.first("lotto 6/49 odds", "en")[1])
+        out = answer("powerball expected value jackpot 500 million", "en")
+        self.assertIn("0.03102", str(out))
+        self.assertIn("C(49, 6) = 13983816", self.first("probabilité de gagner au loto 6 parmi 49")[1])   # unchanged
+        self.assertIn("C(49, 6)", str(answer("lottery odds 6 of 49", "en")["pods"][0]))
+
+    def test_roulette_and_martingale(self):
+        self.assertIn("1/37", self.first("roulette européenne")[1])
+        self.assertIn("P = 9/19", self.first("american roulette red", "en")[1])
+        self.assertIn("(19/37)^10", self.first("martingale roulette")[1])
+        self.assertIn("21.01", self.first("martingale roulette mise 1 capital 1000 sur 200 tours")[1])
+
+    def test_elo_nim_and_games(self):
+        self.assertIn("0.7597", self.first("elo rating expected score 1600 vs 1400", "en")[1])
+        self.assertIn("1524.3", self.first("classement elo 1500 contre 1700 victoire k = 32")[1])
+        self.assertEqual(self.first("nim tas 3 4 5")[1], "retirer 2 du tas 1 (3 → 1)")
+        self.assertEqual(self.first("nim heaps 3 4 5 winning move", "en")[1], "take 2 from heap 1 (3 → 1)")
+        self.assertEqual(self.first("nim 1 1 2 misère")[1], "retirer 1 du tas 3 (2 → 1)")
+        self.assertIn("Position perdante", self.first("jeu de Marienbad")[1])
+        self.assertIn("(Avouer, Avouer)", self.first("dilemme du prisonnier")[1])
+        self.assertIn("43252003274489856000", self.first("nombre de combinaisons du rubik's cube")[1])
+        self.assertEqual(self.first("number of positions of a 2x2 rubik's cube", "en")[1], "3674160")
+        self.assertIn("7401196841564901869874093974498574336000000000", self.first("4x4 rubik's cube positions", "en")[1])
+        self.assertIn("10^120", self.first("échecs nombre de Shannon")[1])
+
+    def test_nim_against_brute_force(self):
+        from functools import lru_cache
+        from itertools import product
+
+        from symbolic.handlers.gambling import _nim_losing
+
+        @lru_cache(None)
+        def losing(h, misere):
+            if not any(h):
+                return not misere
+            return all(not losing(tuple(sorted(h[:i] + (s,) + h[i + 1:])), misere) for i, x in enumerate(h) for s in range(x))
+        for h in product(range(5), repeat=3):
+            if any(h):
+                for misere in (False, True):
+                    self.assertEqual(losing(tuple(sorted(h)), misere), _nim_losing(list(h), misere), (h, misere))
+
+    def test_no_false_positives(self):
+        self.assertIn("error", answer("Monty Python"))
+        self.assertNotIn("Kelly", str(answer("odds ratio 2x2 table [[10, 20], [30, 40]]", "en")))
+        self.assertNotIn("bridge", str(answer("Wheatstone bridge R1 = 100 R2 = 200 R3 = 150", "en")).lower().replace("wheatstone bridge", ""))
+        self.assertNotIn("roulette", str(answer("martingale processus stochastique")).lower())
 
 
 if __name__ == "__main__":

@@ -351,8 +351,12 @@ def _integer_pods(n, res, primary):
                                          + " + ".join(str(v) for _, v in parts),
                                          text=" + ".join(sym for sym, _ in parts) + " = " + " + ".join(str(v) for _, v in parts)))
         primary = "bases"
-    if primary == "words" and abs(n_int) < 10**15:
-        res.add(T("En toutes lettres"), note(pick(french_words(n_int), english_words(n_int))), primary=True)
+    if primary == "words" and abs(n_int) < 10**18:
+        words = [note(pick(french_words(n_int), english_words(n_int)))]
+        trad = french_words(n_int, reform=False)
+        if pick("fr", "en") == "fr" and trad != words[0]["text"]:      # 1990 spelling first, then the traditional one
+            words = [words[0] | {"caption": T("orthographe rectifiée (1990)")}, note(trad) | {"caption": T("orthographe traditionnelle")}]
+        res.add(T("En toutes lettres"), words, primary=True)
         primary = "bases"
     order = [("factor", T("Décomposition en facteurs premiers"), factorization, 4),
              ("prime", T("Primalité"), primality, 3),

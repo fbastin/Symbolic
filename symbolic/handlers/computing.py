@@ -1038,7 +1038,10 @@ def _levenshtein(q, low, res):
     s = q.strip().rstrip(" ?")
     m = (re.match(r"^(?:la\s+)?distance\s+(?:de\s+levenshtein|d'[eé]dition|de\s+l'[eé]dition)\s+(?:entre\s+)?(.+?)\s+(?:et|,)\s+(.+)$", s, re.I)
          or re.match(r"^(?:the\s+)?(?:levenshtein|edit)\s+distance\s+(?:between\s+|of\s+|from\s+)?(.+?)\s+(?:and|to|,)\s+(.+)$", s, re.I)
-         or re.match(r"^levenshtein\s*\(\s*(.+?)\s*,\s*(.+?)\s*\)$", s, re.I))
+         or re.match(r"^levenshtein\s*\(\s*(.+?)\s*,\s*(.+?)\s*\)$", s, re.I)
+         # two bare words: "levenshtein distance kitten sitting", « distance de Levenshtein chien niche »
+         or re.match(r"^(?:la\s+)?distance\s+(?:de\s+levenshtein|d'[eé]dition)\s+(?:entre\s+)?([^\s,]+),?\s+([^\s,]+)$", s, re.I)
+         or re.match(r"^(?:the\s+)?(?:levenshtein|edit)\s+distance\s+(?:between\s+|of\s+)?([^\s,]+),?\s+([^\s,]+)$", s, re.I))
     if not m:
         return False
     a, b = _payload(m.group(1)), _payload(m.group(2))
@@ -1119,7 +1122,9 @@ def _morse(q, low, res):
         return False
     s = q.strip()
     dec = (re.match(r"^(?:d[eé]coder|traduire|lire|decode|translate)\s+(?:le\s+|du\s+|the\s+|this\s+)?(?:code\s+)?morse(?:\s+code)?\s*:?\s*(.+)$", s, re.I)
-           or re.match(r"^(?:le\s+)?(?:code\s+)?morse\s+(?:vers\s+(?:le\s+)?texte|to\s+text|en\s+texte|decode|d[eé]cod[eé])\s*:?\s*(.+)$", s, re.I))
+           or re.match(r"^(?:le\s+)?(?:code\s+)?morse\s+(?:vers\s+(?:le\s+)?texte|to\s+text|en\s+texte|decode|d[eé]cod[eé])\s*:?\s*(.+)$", s, re.I)
+           # "morse code ... --- ...", « code morse : -.-. »: only dots, dashes and separators follow
+           or re.match(r"^(?:the\s+|le\s+)?(?:code\s+)?morse(?:\s+code)?\s*:?\s*([.\-·•−–—_/|][.\-·•−–—_/|\s]*)$", s, re.I))
     enc = (re.match(r"^(?:le\s+)?(?:code\s+)?morse\s+(?:de|du\s+mot|du\s+texte|d'|pour)\s*(.+)$", s, re.I)
            or re.match(r"^(?:the\s+)?morse(?:\s+code)?\s+(?:for|of)\s+(?:the\s+word\s+)?(.+)$", s, re.I)
            or re.match(r"^(?:traduire|[eé]crire|coder|encoder|translate|convert|write|encode)?\s*(.+?)\s+(?:en|in|into|to)\s+(?:code\s+)?morse(?:\s+code)?$", s, re.I))
