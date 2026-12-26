@@ -1422,3 +1422,42 @@ def handle_solids_space(q, res):
                                        caption=T("le gradient est normal à la courbe")))
             return True
     return False
+
+
+# ================================================================== golden rectangle
+
+def handle_golden_rectangle(q, res):
+    """« rectangle d'or de largeur 10 cm », "golden ratio rectangle 10 cm", "golden rectangle with length 16"."""
+    low = q.lower().replace("’", "'").strip().rstrip(" ?.")
+    if not re.search(r"rectangle\s+d'or|golden\s+(?:ratio\s+)?rectangle|rectangle\s+(?:au\s+|du\s+)?nombre\s+d'or|golden\s+ratio\s+(?:of|for)\s+(?:a\s+)?rectangle", low):
+        return False
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(mm|cm|dm|km|m|in|ft|px|pouces?|inches)?\b", low)
+    if not m:
+        return False
+    v = float(m.group(1))
+    if v <= 0:
+        return False
+    unit = m.group(2) or ""
+    long_given = bool(re.search(r"longueur|length|long\s+side|c[ôo]t[ée]\s+long|grand\s+c[ôo]t[ée]|longest", low))
+    phi = (1 + math.sqrt(5)) / 2
+    short, long_ = (v / phi, v) if long_given else (v, v * phi)
+    u = rf"\ \text{{{unit}}}" if unit else ""
+    ut = f" {unit}" if unit else ""
+    f = lambda x: f"{x:.6g}"
+    res.interpretation(rf"\text{{{T('rectangle d’or')}}},\ " + (rf"L = {f(v)}{u}" if long_given else rf"\ell = {f(v)}{u}"),
+                       f"{T('rectangle d’or')}, " + (f"L = {f(v)}{ut}" if long_given else f"ℓ = {f(v)}{ut}"))
+    if long_given:
+        main = item(latex=rf"\ell = \frac{{L}}{{\varphi}} = \frac{{{f(v)}}}{{1.618034}} \approx {f(short)}{u}", text=f"ℓ = L/φ ≈ {f(short)}{ut}")
+    else:
+        main = item(latex=rf"L = \ell\,\varphi = {f(v)} \times 1.618034 \approx {f(long_)}{u}", text=f"L = ℓ φ ≈ {f(long_)}{ut}")
+    res.add(T("Dimensions"), [main, item(latex=rf"{f(short)}{u} \times {f(long_)}{u}", text=f"{f(short)}{ut} × {f(long_)}{ut}")], primary=True)
+    res.add(T("Nombre d'or"), item(latex=r"\varphi = \frac{1 + \sqrt{5}}{2} \approx 1.6180340", text="φ = (1 + √5)/2 ≈ 1.6180340",
+                                   caption=T("L/ℓ = (L + ℓ)/L = φ")))
+    sq = rf"^2" if unit else ""
+    res.add(T("Mesures"), [item(latex=rf"A = {f(short)} \times {f(long_)} \approx {f(short * long_)}{u}{sq}", text=f"A ≈ {f(short * long_)}{ut}{'²' if unit else ''}",
+                                caption=T("aire")),
+                           item(latex=rf"d = \ell\sqrt{{1 + \varphi^2}} \approx {f(short * math.sqrt(1 + phi * phi))}{u}",
+                                text=f"d ≈ {f(short * math.sqrt(1 + phi * phi))}{ut}", caption=T("diagonale")),
+                           item(latex=rf"{f(long_ - short)}{u} \times {f(short)}{u}", text=f"{f(long_ - short)}{ut} × {f(short)}{ut}",
+                                caption=T("rectangle d'or restant après avoir retiré le carré de côté ℓ"))])
+    return True

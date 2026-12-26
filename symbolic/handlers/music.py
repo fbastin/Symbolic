@@ -574,9 +574,238 @@ def _duration(q, low, res):
     return True
 
 
+# ================================================================== delay times, transposition, circle of fifths
+
+def _ms(x):
+    return f"{x:.1f}".rstrip("0").rstrip(".")
+
+
+def _delays(q, low, res):
+    """« délai d'écho à 120 bpm », "tempo 90 bpm quarter note delay ms": a table of note values (plain, dotted, triplet)."""
+    if not re.search(r"\bdelay|d[ée]lai|[ée]cho|\breverb|pre-?delay", low):
+        return False
+    mb = re.search(r"(\d+(?:\.\d+)?)\s*(?:bpm|battements?\s+par\s+minute|beats\s+per\s+minute)", low)
+    if not mb:
+        return False
+    bpm = float(mb.group(1))
+    if not 1 <= bpm <= 1000:
+        return False
+    rest = low[:mb.start()] + " " + low[mb.end():]
+    dotted = bool(re.search(r"point[ée]e?s?|dotted", rest))
+    triplet = bool(re.search(r"triolets?|triplets?", rest))
+    chosen = None
+    for fr_re, en_re, b, fn, en in sorted(_VALUES, key=lambda v: -len(v[0])):
+        if re.search(rf"\b(?:{fr_re})\b|\b(?:{en_re})\b", rest):
+            chosen = (b, fn, en)
+            break
+    if chosen is None:
+        chosen = (1, "noire", "quarter note")
+    b, fn, en = chosen
+    factor = (1.5 if dotted else 1) * (2 / 3 if triplet else 1)
+    ms = 60000 / bpm * b * factor
+    label = pick(fn, en) + (pick(" pointée", " (dotted)") if dotted else "") + (pick(" de triolet", " (triplet)") if triplet else "")
+    res.interpretation(rf"\text{{{T('délais d’écho')}}},\ {_g(bpm)}\ \text{{bpm}}", f"{T('délais d’écho')}, {_g(bpm)} bpm")
+    rel = "=" if abs(ms - round(ms, 1)) < 1e-9 else r"\approx"
+    res.add(T("Délai") + f" ({label})", [item(latex=rf"\frac{{60\,000}}{{{_g(bpm)}}} \times {_g(b * factor, 4)} {rel} {_ms(ms)}\ \mathrm{{ms}}",
+                                              text=f"60000 / {_g(bpm)} × {_g(b * factor, 4)} {'=' if rel == '=' else '≈'} {_ms(ms)} ms"),
+                                         item(latex=rf"{1000 / ms:.3g}\ \mathrm{{Hz}}", text=f"{1000 / ms:.3g} Hz",
+                                              caption=T("en fréquence (pour un LFO synchronisé)"))], primary=True)
+    order = (_VALUES[0], _VALUES[1], _VALUES[2], _VALUES[5], _VALUES[4], _VALUES[3])
+    head = rf"\text{{{T('valeur')}}} & \text{{{T('normale')}}} & \text{{{T('pointée')}}} & \text{{{T('triolet')}}}"
+    rows = [(pick(f, e), 60000 / bpm * v) for _, _, v, f, e in order]
+    body = r" \\ ".join(rf"\text{{{n}}} & {_ms(t)} & {_ms(t * 1.5)} & {_ms(t * 2 / 3)}" for n, t in rows)
+    tbl = item(latex=r"\begin{array}{l|rrr}" + head + r" \\ \hline " + body + r"\end{array}",
+               text=pick(" ; ", "; ").join(f"{n}{colon()}{_ms(t)} / {_ms(t * 1.5)} / {_ms(t * 2 / 3)} ms" for n, t in rows),
+               caption=T("en millisecondes ; pointée × 1,5, triolet × 2/3"))
+    head2 = rf"\text{{{T('valeur')}}} & \text{{{T('normale')}}} & \text{{{T('pointée')}}}"
+    body2 = r" \\ ".join(rf"\text{{{n}}} & {_ms(t)} & {_ms(t * 1.5)}" for n, t in rows)
+    body3 = r" \\ ".join(rf"\text{{{n}}} & {_ms(t * 2 / 3)}" for n, t in rows)
+    tbl["narrow"] = (r"\begin{array}{l}\begin{array}{l|rr}" + head2 + r" \\ \hline " + body2 + r"\end{array} \\[8pt] "
+                     + r"\begin{array}{l|r}" + rf"\text{{{T('valeur')}}} & \text{{{T('triolet')}}}" + r" \\ \hline " + body3 + r"\end{array}\end{array}")
+    res.add(T("Délais à ce tempo"), tbl)
+    res.add(T("Remarque"), note(T("Le tempo compte des noires ; un délai à la croche pointée (¾ de temps) est un réglage courant.")))
+    return True
+
+
+_IV_NUM = {"seconde": 2, "tierce": 3, "quarte": 4, "quinte": 5, "sixte": 6, "septieme": 7, "septième": 7, "octave": 8,
+           "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7}
+_QUAL = {"majeure": "M", "major": "M", "mineure": "m", "minor": "m", "juste": "P", "perfect": "P", "augmentee": "A", "augmentée": "A",
+         "augmented": "A", "diminuee": "d", "diminuée": "d", "diminished": "d"}
+_SEMI_STEPS = {0: 0, 1: 1, 2: 1, 3: 2, 4: 2, 5: 3, 6: 3, 7: 4, 8: 5, 9: 5, 10: 6, 11: 6}
+
+
+def _interval_spec(spec):
+    """'tierce', 'major third', 'quinte juste', '2 demi-tons', '1 ton' -> (letter steps, semitones, assumed quality?) or None."""
+    s = spec.strip()
+    m = re.fullmatch(r"(\d+(?:\.5)?)\s*(demi-?tons?|semitones?|half[- ]?steps?|tons?|whole[- ]?(?:tones?|steps?))", s)
+    if m:
+        n = float(m.group(1)) * (2 if re.match(r"tons?$|whole", m.group(2)) else 1)
+        if n != int(n) or not 0 < n <= 48:
+            return None
+        n = int(n)
+        return _SEMI_STEPS[n % 12] + 7 * (n // 12), n, False
+    m = re.fullmatch(r"(?:(major|minor|perfect|augmented|diminished)\s+)?(second|third|fourth|fifth|sixth|seventh|octave)", s)
+    if m:
+        qual, num = m.group(1), _IV_NUM[m.group(2)]
+    else:
+        m = re.fullmatch(r"(seconde|tierce|quarte|quinte|sixte|septi[eè]me|octave)(?:\s+(majeure|mineure|juste|augment[ée]e|diminu[ée]e))?", s)
+        if not m:
+            return None
+        num, qual = _IV_NUM[m.group(1)], m.group(2)
+    perfect = num in (1, 4, 5, 8)
+    q = _QUAL.get(qual) if qual else ("P" if perfect else "M")
+    base = 12 if num == 8 else _MAJOR_REF[num]
+    if perfect and q in ("M", "m") or (not perfect and q == "P"):
+        return None
+    semis = base + {"P": 0, "M": 0, "m": -1, "A": 1, "d": -1 if perfect else -2}[q]
+    return num - 1, semis, qual is None
+
+
+def _shift(letter, acc, octave, steps, semis):
+    i0 = _LETTERS.index(letter)
+    j = i0 + steps
+    new = _LETTERS[j % 7]
+    new_oct = None if octave is None else octave + j // 7
+    a = (_PC[letter] + acc + semis - _PC[new]) % 12
+    a = a - 12 if a > 6 else a
+    if abs(a) > 1:                       # respell double accidentals: nearest letter with at most one ♯ or ♭
+        pc = (_PC[letter] + acc + semis) % 12
+        for L, v in _PC.items():
+            if v == pc:
+                return L, 0, new_oct
+        for L, v in _PC.items():
+            if (v + (1 if semis >= 0 else -1)) % 12 == pc:
+                return L, (1 if semis >= 0 else -1), new_oct
+    return new, a, new_oct
+
+
+def _chord_spec(spec):
+    spec = spec.strip()
+    for fr_re, en_re, fr_name, en_name, steps in _CHORDS:
+        mm = re.fullmatch(rf"({_NOTE_EN})\s*(?:{en_re})", spec) or re.fullmatch(rf"({_NOTE_FR})\s*(?:{fr_re})", spec, re.I)
+        if mm:
+            root = _parse_note(mm.group(1))
+            if root is not None:
+                return root, fr_name, en_name, steps
+    return None
+
+
+def _transpose(q, low, res):
+    t = q.strip().rstrip(" ?.")
+    m = re.fullmatch(r"(?:transposer|transpose[sz]?|transposition\s+(?:de|of))\s+(.+?)\s+(?:(up|down)\s+)?(?:d'une?\s+|d'|de\s+|by\s+(?:an?\s+)?|an?\s+|of\s+)?"
+                     r"((?:\d+(?:[.,]5)?\s*(?:demi-?tons?|semitones?|half[- ]?steps?|tons?|whole[- ]?(?:tones?|steps?)))|"
+                     r"(?:(?:major|minor|perfect|augmented|diminished)\s+)?(?:second|third|fourth|fifth|sixth|seventh|octave)|"
+                     r"(?:seconde|tierce|quarte|quinte|sixte|septi[eè]me|octave)(?:\s+(?:majeure|mineure|juste|augment[ée]e|diminu[ée]e))?)"
+                     r"(?:\s+(up|down|higher|lower|vers\s+le\s+haut|vers\s+le\s+bas|plus\s+haut|plus\s+bas|en\s+dessous|au-dessus|ascendante?|descendante?))?", t, re.I)
+    if not m:
+        return False
+    what, d1, spec, d2 = m.group(1), m.group(2), m.group(3).lower().replace(",", "."), (m.group(4) or "").lower()
+    iv = _interval_spec(spec)
+    if iv is None:
+        return False
+    steps, semis, assumed = iv
+    down = (d1 or "").lower() == "down" or bool(re.match(r"down|lower|vers\s+le\s+bas|plus\s+bas|en\s+dessous|descendante?", d2))
+    if down:
+        steps, semis = -steps, -semis
+    what = re.sub(r"^(?:les\s+notes\s+|the\s+notes\s+|notes\s+)", "", what.strip(), flags=re.I)
+    chord_m = (re.fullmatch(r"(?:l')?accord\s+(?:de\s+|d')?(.+)", what, re.I) or re.fullmatch(r"(?:the\s+|an?\s+)?(.+?)\s+chord", what, re.I))
+    chord = _chord_spec(chord_m.group(1)) if chord_m else None
+    notes = None
+    if chord is None:
+        toks = [x for x in re.split(r"[\s,;–-]+", what) if x]
+        parsed = [_parse_note(x if re.match(r"[A-G]", x) else x.lower()) for x in toks]
+        if toks and all(parsed) and len(parsed) <= 24:
+            notes = parsed
+        elif len(toks) == 1:
+            chord = _chord_spec(what)
+    if chord is None and notes is None:
+        return False
+    sign = "-" if semis < 0 else "+"
+    n_iv = _interval(abs(steps), abs(semis)) if abs(steps) <= 7 else None
+    iv_name = pick(n_iv[0], n_iv[1]) if n_iv else f"{abs(semis)} {T('demi-tons')}"
+    way = T("vers le bas") if down else T("vers le haut")
+    what = T("transposition : %(i)s, %(w)s", i=iv_name, w=way)
+    res.interpretation(rf"\text{{{what}}}\ ({sign}{abs(semis)})", f"{what} ({sign}{abs(semis)})")
+    if chord is not None:
+        root, fr_name, en_name, csteps = chord
+        L, a, _ = _shift(root.letter, root.acc, None, steps, semis)
+        new_root = _Note(L, a)
+        old_l, old_t = _name(root.letter, root.acc)
+        new_l, new_t = _name(L, a)
+        kind = pick(fr_name, en_name)
+        res.add(T("Accord transposé"), item(latex=rf"{old_l}\ \text{{{kind}}} \to {new_l}\ \text{{{kind}}}", text=f"{old_t} {kind} → {new_t} {kind}"),
+                primary=True)
+        olds = [_name(x, y) for x, y in _spell(root, csteps)]
+        news = [_name(x, y) for x, y in _spell(new_root, csteps)]
+        res.add(T("Notes"), [item(latex=r",\ ".join(n[0] for n in olds) + r"\ \to\ " + r",\ ".join(n[0] for n in news),
+                                  text=", ".join(n[1] for n in olds) + " → " + ", ".join(n[1] for n in news))])
+    else:
+        olds, news = [], []
+        for n in notes:
+            oc = n.octave if n.given_octave else None
+            L, a, o = _shift(n.letter, n.acc, oc, steps, semis)
+            olds.append(_name(n.letter, n.acc, oc))
+            news.append(_name(L, a, o))
+        res.add(T("Notes transposées"), item(latex=r",\ ".join(x[0] for x in news), text=", ".join(x[1] for x in news)), primary=True)
+        res.add(T("Correspondance"), item(latex=r",\ ".join(rf"{a[0]} \to {b[0]}" for a, b in zip(olds, news)),
+                                          text=", ".join(f"{a[1]} → {b[1]}" for a, b in zip(olds, news))))
+    if assumed:
+        res.add(T("Remarque"), note(T("Intervalle supposé majeur (seconde, tierce, sixte, septième) ou juste (quarte, quinte, octave) ; "
+                                      "précisez « tierce mineure » au besoin.")))
+    return True
+
+
+_FIFTHS = [("C", 0, "A", 0, 0), ("G", 0, "E", 0, 1), ("D", 0, "B", 0, 2), ("A", 0, "F", 1, 3), ("E", 0, "C", 1, 4), ("B", 0, "G", 1, 5),
+           ("F", 1, "D", 1, 6), ("D", -1, "B", -1, -5), ("A", -1, "F", 0, -4), ("E", -1, "C", 0, -3), ("B", -1, "G", 0, -2), ("F", 0, "D", 0, -1)]
+_ENHARM = {5: ("C", -1, "A", -1, -7), 6: ("G", -1, "E", -1, -6), -5: ("C", 1, "A", 1, 7)}
+
+
+def _circle_of_fifths(q, low, res):
+    if not re.fullmatch(r"(?:le\s+|the\s+)?(?:(?:cycle|cercle)\s+des\s+quintes|circle\s+of\s+(?:fifths|5ths)|quint\s+circle)(?:\s+(?:avec|with)\s+.*)?", low.strip(" ?.")):
+        return False
+
+    def sig(n):
+        if n == 0:
+            return "0", "0"
+        sym_l, sym_t = (r"\sharp", "♯") if n > 0 else (r"\flat", "♭")
+        return rf"{abs(n)}{sym_l}", f"{abs(n)}{sym_t}"
+
+    def key(L, a, mL, ma, n):
+        maj, mi, s = _name(L, a), _name(mL, ma), sig(n)
+        return maj, mi, s
+
+    rows_l, rows_t, rows_n = [], [], []
+    for entry in _FIFTHS:
+        maj, mi, s = key(*entry)
+        alt = _ENHARM.get(entry[4])
+        rows_n.append(rf"{maj[0]} & {mi[0]} & {s[0]}")
+        if alt:
+            maj2, mi2, s2 = key(*alt)
+            rows_l.append(rf"{maj[0]}\,/\,{maj2[0]} & {mi[0]}\,/\,{mi2[0]} & {s[0]}\,/\,{s2[0]}")
+            rows_t.append(f"{maj[1]}/{maj2[1]} – {mi[1]}/{mi2[1]} ({s[1]}/{s2[1]})")
+            rows_n.append(rf"{maj2[0]} & {mi2[0]} & {s2[0]}")
+        else:
+            rows_l.append(rf"{maj[0]} & {mi[0]} & {s[0]}")
+            rows_t.append(f"{maj[1]} – {mi[1]} ({s[1]})")
+    head = rf"\text{{{T('majeur')}}} & \text{{{T('relatif mineur')}}} & \text{{{T('armure')}}}"
+    res.interpretation(rf"\text{{{T('cycle des quintes')}}}", T("cycle des quintes"))
+    circle = item(latex=r"\begin{array}{lll}" + head + r" \\ \hline " + r" \\ ".join(rows_l) + r"\end{array}",
+                  text=pick(" ; ", "; ").join(rows_t),
+                  caption=T("dans le sens horaire, chaque tonalité est une quinte juste au-dessus de la précédente"))
+    circle["narrow"] = r"\begin{array}{lll}" + head + r" \\ \hline " + r" \\ ".join(rows_n) + r"\end{array}"
+    res.add(T("Cycle des quintes"), circle, primary=True)
+    sharps = [_name(L, 1)[1] for L in "FCGDAEB"]
+    flats = [_name(L, -1)[1] for L in "BEADGCF"]
+    res.add(T("Ordre des altérations"), [note(T("Dièses") + colon() + ", ".join(sharps)), note(T("Bémols") + colon() + ", ".join(flats))])
+    res.add(T("Remarques"), [note(T("Une tonalité et sa voisine ne diffèrent que d'une altération : ce sont les modulations les plus douces.")),
+                             note(T("Douze quintes justes (rapport 3/2) dépassent sept octaves de 23,46 cents : c'est le comma pythagoricien."))])
+    return True
+
+
 # ================================================================== dispatcher
 
 _CUE = re.compile(r"\bnotes?\b|\baccords?\b|\bgammes?\b|intervalle|\binterval\b|fr[ée]quence|frequency|\bmidi\b|\bbpm\b|\bcents?\b|"
+                  r"transpos|quintes|fifths|5ths|"
                   r"\bchords?\b|\bscales?\b|\bmodes?\b|pentatoni|\bhz\b|dorian|lydian|phrygian|mixolydian|locrian|aeolian|ionian|"
                   r"dorien|lydien|phrygien|locrien|[ée]olien|ionien", re.I)
 
@@ -585,7 +814,8 @@ def handle_music(q, res):
     low = q.lower().replace("’", "'").strip()
     if not _CUE.search(low):
         return False
-    for sub in (_midi, _note_frequency, _nearest_note, _interval_between, _chord, _scale, _cents, _duration):
+    for sub in (_circle_of_fifths, _transpose, _delays, _midi, _note_frequency, _nearest_note, _interval_between, _chord, _scale, _cents,
+                _duration):
         if sub(q, low, res):
             return True
     return False

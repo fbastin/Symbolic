@@ -57,7 +57,16 @@ def handle_constant(q, res):
     return True
 
 
+_TRAILING_AMOUNT = re.compile(r"^\s*(?P<src>[^\d=]+?)\s+(?P<op>to|in|into|en|vers)\s+(?P<tgt>[^\d=]+?)\s+(?P<n>\d+(?:\.\d+)?)"
+                              r"(?:\s+(?P<again>[^\d=]+?))?\s*$", re.I)
+
+
 def handle_units(q, res):
+    # « knots to mph 30 », « nœuds en km/h 20 nœuds »: the amount written last belongs to the source unit
+    m = _TRAILING_AMOUNT.match(q)
+    if m and (not m.group("again") or m.group("again").strip().lower() == m.group("src").strip().lower()):
+        if handle_units(f"{m.group('n')} {m.group('src').strip()} {m.group('op')} {m.group('tgt').strip()}", res):
+            return True
     try:
         r = try_unit_conversion(q)
     except ParseError:
@@ -220,6 +229,9 @@ def _phys_interp(res, label, raw, pairs, extra=None):
 def _phys_values(text):
     """« 2 kg à 3 m/s » -> ({'m': [2], 'v': [3]} in SI units (exact), {'m': ['2 kg'], 'v': ['3 m/s']})."""
     out, raw = {}, {}
+    # « 3 h 15 », « 3 h 15 min » -> « 195 min » (one duration, not 3 h alone)
+    text = re.sub(r"(\d+)\s*h(?:eures?|ours?)?\s*(\d{1,2})\s*(?:min(?:utes?)?|mn)?(?![\w.,]|\s*(?:s|sec)\b)",
+                  lambda m: f"{int(m.group(1)) * 60 + int(m.group(2))} min", text)
     for m in _PHYS_TOKEN.finditer(text):
         num = m.group(1).replace(",", ".").replace(" ", "")
         num = re.sub(r"(?:[×x*]10\^|[eE])(-?\d+)$", r"e\1", num)

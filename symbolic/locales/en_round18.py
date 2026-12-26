@@ -263,7 +263,6 @@ EN = {
     'Harmonies': 'Harmonies',
     'Rapport de contraste': 'Contrast ratio',
     'Conformité WCAG': 'WCAG compliance',
-    'Mélange (moyenne RGB)': 'Mix (RGB average)',
     'Couleur complémentaire': 'Complementary colour',
     'Couleur inverse (négatif)': 'Inverse colour (negative)',
     'RGB en %': 'RGB in %',
@@ -286,8 +285,6 @@ EN = {
     'Texte d’exemple': 'Sample text',
     'luminances relatives : 0,2126 R + 0,7152 G + 0,0722 B sur les composantes linéarisées':
         'relative luminances: 0.2126 R + 0.7152 G + 0.0722 B on the linearised components',
-    'Moyenne des composantes sRGB (mélange de lumières à parts égales, comme en CSS color-mix). Des peintures se mélangent autrement (synthèse soustractive).':
-        'Average of the sRGB components (equal mix of lights, as in CSS color-mix). Paints mix differently (subtractive mixing).',
     'contraste entre': 'contrast between',
     'mélange de': 'mix of',
     'complémentaire de': 'complement of',

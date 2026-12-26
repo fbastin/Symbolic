@@ -168,6 +168,51 @@ def _subnet(q, low, res):
     return False
 
 
+def _ip_in_net(q, low, res):
+    """« 192.168.1.130 appartient-il à 192.168.1.128/25 », "is 10.0.5.3 in 10.0.0.0/16", "does 10.0.0.0/8 contain 10.1.2.3"."""
+    net = _IPV4 + r"\s*/\s*(\d{1,2})(?![\d.])"
+    m = re.search(_IPV4 + r"\s+(?:est-?(?:il|elle)?\s+)?(?:appartient(?:-il|-elle)?\s+(?:au\s+r[eé]seau\s+|au\s+sous-r[eé]seau\s+)?[aà]|"
+                  r"(?:est\s+)?(?:dans|inclus[e]?\s+dans|fait(?:-il)?\s+partie\s+(?:de|du)(?:\s+r[eé]seau)?)|(?:is\s+)?(?:in|inside|within|part\s+of)|"
+                  r"belongs?\s+to)\s+(?:le\s+r[eé]seau\s+|the\s+(?:network|subnet)\s+|r[eé]seau\s+)?" + net, low)
+    swap = False
+    if not m:
+        m = re.search(net + r"\s+(?:contient(?:-il)?|inclut(?:-il)?|contains?|includes?)\s+(?:l'adresse\s+|the\s+address\s+)?" + _IPV4, low)
+        swap = True
+    if not m:
+        return False
+    if swap:
+        base, plen, ip = m.group(1), int(m.group(2)), m.group(3)
+    else:
+        ip, base, plen = m.group(1), m.group(2), int(m.group(3))
+    _check_ipv4(ip)
+    _check_ipv4(base)
+    if plen > 32:
+        raise ParseError(T("Préfixe invalide : /%(p)s (de /0 à /32 en IPv4).", p=plen))
+    to_int = lambda a: int.from_bytes(bytes(int(o) for o in a.split(".")), "big")
+    to_ip = lambda n: ".".join(str(b) for b in n.to_bytes(4, "big"))
+    mask = (0xFFFFFFFF << (32 - plen)) & 0xFFFFFFFF
+    n_ip, n_base = to_int(ip), to_int(base)
+    network = n_base & mask
+    inside = (n_ip & mask) == network
+    first, last = network, network | (~mask & 0xFFFFFFFF)
+    res.interpretation(rf"\texttt{{{ip}}} \in \texttt{{{base}/{plen}}}\ ?", f"{ip} ∈ {base}/{plen} ?")
+    verdict = T("oui") if inside else T("non")
+    res.add(T("Appartenance"), item(latex=rf"\text{{{verdict}}}", text=verdict,
+                                    caption=T("%(ip)s est dans %(net)s", ip=ip, net=f"{to_ip(network)}/{plen}") if inside else
+                                    T("%(ip)s n'est pas dans %(net)s", ip=ip, net=f"{to_ip(network)}/{plen}")), primary=True)
+    calc = item(latex=rf"\texttt{{{ip}}}\ \&\ \texttt{{{to_ip(mask)}}} = \texttt{{{to_ip(n_ip & mask)}}}",
+                text=f"{ip} & {to_ip(mask)} = {to_ip(n_ip & mask)}", caption=T("adresse ET masque : le réseau de l'adresse"))
+    calc["narrow"] = (r"\begin{array}{r}" + rf"\texttt{{{ip}}} \\ \&\ \texttt{{{to_ip(mask)}}} \\ \hline \texttt{{{to_ip(n_ip & mask)}}}"
+                      + r"\end{array}")
+    res.add(T("Calcul"), [calc,
+                          item(latex=rf"\texttt{{{to_ip(network)}}}", text=to_ip(network), caption=T("réseau de %(n)s", n=f"{base}/{plen}"))])
+    res.add(T("Plage du réseau"), item(latex=rf"\texttt{{{to_ip(first)}}} \to \texttt{{{to_ip(last)}}}", text=f"{to_ip(first)} → {to_ip(last)}",
+                                       caption=T("%(n)s adresses", n=2 ** (32 - plen))))
+    if network != n_base:
+        res.add(T("Remarque"), note(T("%(b)s n'est pas l'adresse du réseau : avec /%(p)s, le réseau commence à %(n)s.", b=base, p=plen, n=to_ip(network))))
+    return True
+
+
 def _mask_prefix(mask):
     n = int.from_bytes(bytes(int(o) for o in mask.split(".")), "big")
     b = f"{n:032b}"
@@ -806,6 +851,87 @@ def _transfer_time(q, low, res):
     notes.append(note(T("Durée théorique au débit nominal, sans le surcoût des protocoles (comptez souvent 5 à 10 % de plus).")))
     res.add(T("Remarques"), notes)
     return True
+
+
+_DUR = r"(\d+(?:[.,]\d+)?)\s*(h|heures?|hours?|hrs?|min|minutes?|mins?|s|sec|secondes?|seconds?|j|jours?|days?)(?![\w/])"
+_DUR_S = {"h": 3600, "m": 60, "s": 1, "j": 86400, "d": 86400}
+
+
+def _dur_text(v, unit):
+    u = unit.lower()
+    key = "min" if u.startswith("min") else ("h" if u.startswith("h") else ("s" if u.startswith("s") else pick("j", "d")))
+    return f"{v} {key}"
+
+
+def _dur_seconds(v, unit):
+    u = unit.lower()
+    key = "m" if u.startswith("min") else ("h" if u.startswith("h") else u[0])
+    return _num(v) * _DUR_S[key]
+
+
+def _fmt_rate(bps):
+    for k, name in ((1e12, "Tbit/s"), (1e9, "Gbit/s"), (1e6, "Mbit/s"), (1e3, "kbit/s")):
+        if bps >= k:
+            return f"{bps / k:.4g} {name}"
+    return f"{bps:.4g} bit/s"
+
+
+def _fmt_bytes(nbytes):
+    for k, fr, en in ((1e12, "To", "TB"), (1e9, "Go", "GB"), (1e6, "Mo", "MB"), (1e3, "ko", "kB")):
+        if nbytes >= k:
+            return f"{nbytes / k:.4g} {pick(fr, en)}"
+    return f"{nbytes:.4g} {pick('octets', 'bytes')}"
+
+
+def _rate_or_size(q, low, res):
+    """« débit nécessaire pour 1 To en 1 heure » (rate = size / time); « taille d'une vidéo de 2 h à 8 Mbit/s » (size = rate × time)."""
+    md = re.search(_DUR, low)
+    if not md:
+        return False
+    ms = re.search(_SIZE, q, re.I)
+    mr = re.search(_RATE, q, re.I)
+    if ms and mr and ms.start() == mr.start():
+        ms = None                        # « 8 Mbit/s » is a rate, not a size
+    if ms and not mr and re.search(r"d[eé]bit|bande\s+passante|bandwidth|speed|vitesse|rate", low) and ms.start() != md.start():
+        v, unit = _num(ms.group(1)), ms.group(2)
+        bits, binary, _ = _size_bits(v, unit)
+        sec = _dur_seconds(md.group(1), md.group(2))
+        if sec <= 0 or bits <= 0:
+            raise ParseError(T("Taille et durée doivent être positives."))
+        rate = bits / sec
+        size_txt, dur_txt = f"{ms.group(1)} {unit}", _dur_text(md.group(1), md.group(2))
+        what = T("débit pour %(s)s en %(d)s", s=size_txt, d=dur_txt)
+        res.interpretation(rf"\text{{{what}}}", what)
+        (bl, bt) = sci(bits, 6)
+        res.add(T("Débit nécessaire"), [item(latex=rf"\text{{{_fmt_rate(rate)}}}", text=_fmt_rate(rate)),
+                                        item(latex=rf"\text{{{_fmt_bytes(rate / 8)}/s}}", text=f"{_fmt_bytes(rate / 8)}/s")], primary=True)
+        res.add(T("Calcul"), item(latex=rf"\frac{{{bl}\ \text{{{T('bits')}}}}}{{{_g(sec)}\ \text{{s}}}} \approx {rate:.6g}\ \text{{bit/s}}",
+                                  text=f"{bt} {T('bits')} / {_g(sec)} s ≈ {rate:.6g} bit/s",
+                                  caption=T("taille en bits divisée par la durée en secondes (1 octet = 8 bits)")))
+        res.add(T("Remarque"), note(T("Débit utile, sans le surcoût des protocoles : prévoyez 5 à 10 % de marge.")))
+        return True
+    if mr and not ms and re.search(r"taille|size|poids|volume|donn[eé]es|data|vid[eé]o|video|stream|flux|go\b|gb\b|combien", low) and mr.start() != md.start():
+        rv = _num(mr.group(1))
+        pref = (mr.group(2) or "").lower()
+        kind = (mr.group(3) or mr.group(4) or mr.group(5) or "").lower()
+        rate_is_byte = kind in ("o", "octet", "octets", "byte", "bytes", "ops", "o/s") or (mr.group(3) == "B") or (mr.group(5) == "B/s")
+        rate = rv * {"": 1, "k": 1e3, "m": 1e6, "g": 1e9, "t": 1e12}[pref] * (8 if rate_is_byte else 1)
+        sec = _dur_seconds(md.group(1), md.group(2))
+        if sec <= 0 or rate <= 0:
+            raise ParseError(T("Débit et durée doivent être positifs."))
+        nbytes = rate * sec / 8
+        rate_txt, dur_txt = mr.group(0).strip(), _dur_text(md.group(1), md.group(2))
+        what = T("volume de %(d)s à %(r)s", d=dur_txt, r=rate_txt)
+        res.interpretation(rf"\text{{{what}}}", what)
+        res.add(T("Taille"), [item(latex=rf"\text{{{_fmt_bytes(nbytes)}}}", text=_fmt_bytes(nbytes)),
+                              item(latex=rf"\text{{{nbytes / 2 ** 30:.4g} {pick('Gio', 'GiB')}}}", text=f"{nbytes / 2 ** 30:.4g} {pick('Gio', 'GiB')}")],
+                primary=True)
+        res.add(T("Calcul"), item(latex=rf"\frac{{{rate:.6g}\ \text{{bit/s}} \times {_g(sec)}\ \text{{s}}}}{{8}} \approx {nbytes:.6g}\ \text{{{T('octets')}}}",
+                                  text=f"{rate:.6g} bit/s × {_g(sec)} s / 8 ≈ {nbytes:.6g} {T('octets')}",
+                                  caption=T("débit × durée, divisé par 8 pour passer des bits aux octets")))
+        res.add(T("Repères"), note(T("Vidéo en ligne, ordres de grandeur : 720p ≈ 3 Mbit/s, 1080p ≈ 5 à 8 Mbit/s, 4K ≈ 15 à 25 Mbit/s.")))
+        return True
+    return False
 
 
 # ================================================================== URL encoding
@@ -1684,17 +1810,57 @@ def _contrast(res, a, b):
     return True
 
 
+# painter's (RYB) wheel: RGB hue -> RYB hue, piecewise linear (red 0, orange 60, yellow 120, green 180, blue 240, violet 300)
+_RGB_RYB = [(0, 0), (30, 60), (60, 120), (120, 180), (240, 240), (280, 300), (360, 360)]
+
+
+def _hue_map(h, pairs):
+    h %= 360
+    for (x0, y0), (x1, y1) in zip(pairs, pairs[1:]):
+        if x0 <= h <= x1:
+            return y0 + (y1 - y0) * (h - x0) / (x1 - x0)
+    return h
+
+
+def _paint_mix(ra, rb):
+    """Two paints mixed in equal parts, on the painter's colour wheel: hues average on the RYB circle (blue + yellow = green),
+    saturation drops as the hues move apart (complementary paints give a grey-brown), the mixture darkens a little."""
+    (h1, s1, l1), (h2, s2, l2) = _to_hsl(ra), _to_hsl(rb)
+    if s1 < 0.02 and s2 < 0.02:
+        h, s = 0.0, 0.0
+    elif s1 < 0.02 or s2 < 0.02:                       # a tint or a shade: keep the coloured paint's hue
+        h, s = (h2, s2 / 2) if s1 < 0.02 else (h1, s1 / 2)
+    else:
+        y1, y2 = math.radians(_hue_map(h1, _RGB_RYB)), math.radians(_hue_map(h2, _RGB_RYB))
+        x, y = math.cos(y1) + math.cos(y2), math.sin(y1) + math.sin(y2)
+        gap = abs((math.degrees(y1 - y2) + 180) % 360 - 180)
+        h = _hue_map(math.degrees(math.atan2(y, x)) % 360, [(b_, a_) for a_, b_ in _RGB_RYB]) if math.hypot(x, y) > 1e-9 else 0.0
+        s = (s1 + s2) / 2 * max(0.0, math.cos(math.radians(gap / 2))) ** 0.5
+    l = (l1 + l2) / 2 * (0.9 if (s1 >= 0.02 and s2 >= 0.02) else 1.0)
+    return tuple(int(round(255 * v)) for v in _hsl_to_rgb(h, s, l))
+
+
 def _mix(res, a, b):
     (ra, sa), (rb, sb) = a, b
     m = tuple((x + y) / 2 for x, y in zip(ra, rb))
     mi = tuple(int(round(x + 1e-9)) for x in m)
+    paint = _paint_mix(ra, rb)
+    named = not re.match(r"#|rgb|rvb|hs[lvb]|tsl|tsv|cmyk|cmjn", sa.lower()) and not re.match(r"#|rgb|rvb|hs[lvb]|tsl|tsv|cmyk|cmjn", sb.lower())
     res.interpretation(rf"\text{{{T('mélange de')}}}\ {_swatch(ra, '1.4em')}\,{_code(sa)}\ \text{{{T('et')}}}\ {_swatch(rb, '1.4em')}\,{_code(sb)}",
                        f"{T('mélange de')} {sa} {T('et')} {sb}")
-    res.add(T("Mélange (moyenne RGB)"), item(latex=rf"{_swatch(mi)}\ \ {_code(_hex(mi))}", text=_hex(mi)), primary=True)
-    res.add(T("Calcul"), item(latex=rf"\left(\tfrac{{{ra[0]} + {rb[0]}}}{{2}},\ \tfrac{{{ra[1]} + {rb[1]}}}{{2}},\ \tfrac{{{ra[2]} + {rb[2]}}}{{2}}\right) \approx {_ltx(_rgb_text(mi))[3:]}",
-                              text=f"(({ra[0]} + {rb[0]})/2, ({ra[1]} + {rb[1]})/2, ({ra[2]} + {rb[2]})/2) ≈ {_rgb_text(mi)}"))
-    res.add(T("Remarque"), note(T("Moyenne des composantes sRGB (mélange de lumières à parts égales, comme en CSS color-mix). "
-                                  "Des peintures se mélangent autrement (synthèse soustractive).")))
+    paint_pod = (T("Mélange de peintures (cercle chromatique du peintre)"),
+                 item(latex=rf"{_swatch(paint)}\ \ {_code(_hex(paint))}", text=_hex(paint), caption=T("synthèse soustractive, modèle simplifié")))
+    light_pod = (T("Mélange de lumières (moyenne RGB)"), item(latex=rf"{_swatch(mi)}\ \ {_code(_hex(mi))}", text=_hex(mi)))
+    first, second = (paint_pod, light_pod) if named else (light_pod, paint_pod)
+    res.add(first[0], first[1], primary=True)
+    res.add(second[0], second[1])
+    res.add(T("Calcul (moyenne RGB)"),
+            item(latex=rf"\left(\tfrac{{{ra[0]} + {rb[0]}}}{{2}},\ \tfrac{{{ra[1]} + {rb[1]}}}{{2}},\ \tfrac{{{ra[2]} + {rb[2]}}}{{2}}\right) \approx {_ltx(_rgb_text(mi))[3:]}",
+                 text=f"(({ra[0]} + {rb[0]})/2, ({ra[1]} + {rb[1]})/2, ({ra[2]} + {rb[2]})/2) ≈ {_rgb_text(mi)}"))
+    res.add(T("Remarques"), [
+        note(T("Lumières : moyenne des composantes sRGB à parts égales, comme en CSS color-mix().")),
+        note(T("Peintures : teintes moyennées sur le cercle du peintre (rouge, jaune, bleu primaires : bleu + jaune = vert, rouge + jaune = orange, "
+               "rouge + bleu = violet) ; deux couleurs opposées donnent un gris brunâtre. Résultat indicatif : les pigments réels varient."))])
     return True
 
 
@@ -1714,7 +1880,7 @@ def _complementary(res, a):
     return True
 
 
-_SUBS = (_subnet, _ipv6, _char_codes, _base64, _hashes, _unix_time, _transfer_time, _url_code, _morse, _letter_frequency, _levenshtein,
+_SUBS = (_ip_in_net, _subnet, _ipv6, _char_codes, _base64, _hashes, _unix_time, _rate_or_size, _transfer_time, _url_code, _morse, _letter_frequency, _levenshtein,
          _anagram_check, _palindrome, _letter_count, _word_count, _reverse, _soundex, _case_change, _colour)
 
 

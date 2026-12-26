@@ -3355,5 +3355,161 @@ class PrintPhotoGeoTests(unittest.TestCase):
             self.assertFalse(handle_print_photo_geo(q, Result()), q)
 
 
+class EverydayPhysicsTests(unittest.TestCase):
+    """Round 22 (part A): everyday physics and travel; unit amount written last; tyre pressure; jet lag."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_air_and_water(self):
+        self.assertIn("= 343.2 m/s", self.first("vitesse du son à 20 °C")[1])
+        self.assertIn("343.2 m/s", self.first("speed of sound at 68 F", "en")[1])
+        self.assertIn("93.4 °C", self.first("point d'ébullition de l'eau à 2000 m")[1])
+        self.assertIn("= 1457 m", self.first("altitude pression 850 hPa")[1])
+        self.assertIn("= 35.7 km", self.first("how far is the horizon from 100 m", "en")[1])
+
+    def test_roads_and_travel(self):
+        self.assertIn("= 64.8 m", self.first("distance d'arrêt à 90 km/h")[1])
+        self.assertIn("μ = 0.5", answer("distance de freinage à 130 km/h sur route mouillée", "fr")["pods"][0]["items"][0]["text"])
+        self.assertIn("5836 km", self.first("temps de vol Paris New York")[1])
+        self.assertIn("8 h", self.first("jet lag Paris to Tokyo", "en")[1])
+        self.assertIn("= 4.55 h", self.first("EV charging time 75 kWh 11 kW from 20% to 80%", "en")[1])
+
+    def test_home(self):
+        self.assertIn("= 120 L", self.first("consommation d'eau douche 10 minutes")[1])
+        self.assertIn("= 5 min", self.first("how long to fill a 50 l tank at 10 l/min", "en")[1])
+        self.assertIn("= 20 h", self.first("temps pour remplir une piscine de 40 m³ à 2 m³/h")[1])
+        self.assertIn("3600 kWh/an", self.first("rendement panneau solaire 3 kWc")[1])
+        self.assertIn("= 1.6 kWh", self.first("solar panel output 400 W 5 sun hours", "en")[1])
+
+    def test_units_and_rewrites(self):
+        self.assertIn("34.52272727", self.first("knots to mph 30", "en")[1])
+        self.assertIn("37.039296", self.first("nœuds en km/h 20 nœuds")[1])
+        self.assertIn("62.13711922", self.first("km/h to mph 100", "en")[1])
+        self.assertIn("31.9083023", self.first("pression des pneus 2,2 bar en psi")[1])
+
+    def test_unrelated(self):
+        from symbolic.handlers.common import Result
+        from symbolic.handlers.everyday_physics import handle_everyday_physics
+        for q in ("vitesse du son", "x^2 + 1", "charge d'un électron", "son de cloche", "vol de 3 kg", "remplir le tableau", "flight of the bumblebee"):
+            self.assertFalse(handle_everyday_physics(q, Result()), q)
+
+
+class SportTests(unittest.TestCase):
+    """Round 22 (part B): race prediction, pace for a distance and a time, race times, calories per km, swimming, VO2max."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_riegel(self):
+        self.assertIn("≈ 3:27:01", self.first("predict marathon time from 10k in 45 minutes", "en")[1])
+        self.assertIn("≈ 1:50:19", self.first("temps prévu au semi-marathon pour 10 km en 50 min")[1])
+        self.assertIn("≈ 47:35", self.first("temps équivalent 10 km pour un semi en 1 h 45")[1])
+        title, text = self.first("race time predictor 5k in 22:30", "en")
+        self.assertEqual(title, "Equivalent times")
+        self.assertIn("10 km: 46:55", text)
+
+    def test_pace_and_time(self):
+        self.assertIn("5:00 min/km", self.first("running pace for 10 km in 50 minutes", "en")[1])
+        self.assertIn("4:59 min/km", self.first("allure pour un marathon en 3 h 30")[1])
+        self.assertIn("4:59 min/km", self.first("pace for a marathon in 3:30", "en")[1])        # h:min for a long race
+        self.assertIn("3:30:59", self.first("temps au marathon à 12 km/h")[1])
+        self.assertIn("1:56:03", self.first("how long to run 21.1 km at 5:30 per km", "en")[1])
+        self.assertIn("50:00", self.first("combien de temps pour courir 10 km à 12 km/h")[1])
+        # older answers are kept
+        self.assertIn("12 km/h", self.first("allure 5 min/km en km/h")[1])
+        self.assertIn("5:00 min/km", self.first("VMA 15 km/h allure 80 %")[1])
+
+    def test_calories_speed_swim_vo2(self):
+        self.assertIn("≈ 700 kcal", self.first("calories brûlées course 10 km 70 kg")[1])
+        self.assertIn("≈ 200 kcal", self.first("calories marche 5 km 80 kg")[1])
+        self.assertIn("≈ 343 kcal", self.first("calories burned running 30 minutes 70 kg", "en")[1])
+        self.assertIn("27.69 km/h", self.first("vitesse moyenne vélo 90 km en 3 h 15")[1])
+        self.assertIn("7.69231 m/s", self.first("vitesse moyenne 90 km en 3 h 15")[1])           # 3 h 15 = 195 min
+        self.assertIn("26:15", self.first("100 m swim pace 1:45 for 1500 m", "en")[1])
+        self.assertIn("2:00 /100 m", self.first("allure natation 1500 m en 30 min")[1])
+        self.assertIn("= 56 mL/(kg·min)", self.first("VO2max VMA 16 km/h")[1])
+        self.assertIn("14.86 km/h", self.first("VMA pour une VO2max de 52")[1])
+
+    def test_unrelated(self):
+        from symbolic.handlers.common import Result
+        from symbolic.handlers.sport import handle_sport
+        for q in ("x^2 + 1", "temps de cuisson d'un œuf dur", "time in Tokyo", "vitesse de la lumière", "swim", "predict 2 + 2",
+                  "marathon", "10 km en miles", "vitesse moyenne 90 km en 3 h 15"):
+            self.assertFalse(handle_sport(q, Result()), q)
+
+
+class MusicNetTests(unittest.TestCase):
+    """Round 22 (part C): delay times, transposition, circle of fifths, IP membership, bandwidth and data size, golden rectangle,
+    paint mixing."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_delays(self):
+        self.assertIn("666.7 ms", self.first("tempo 90 bpm quarter note delay ms", "en")[1])
+        self.assertIn("= 375 ms", self.first("delay time at 120 bpm dotted eighth", "en")[1])
+        out = answer("délai d'écho à 120 bpm", "fr")
+        table = next(p for p in out["pods"] if p["title"] == "Délais à ce tempo")
+        self.assertIn("noire : 500 / 750 / 333.3 ms", texts(table))
+
+    def test_transpose(self):
+        self.assertEqual(self.first("transposer do mi sol d'une tierce")[1], "mi, sol♯, si")
+        self.assertEqual(self.first("transpose C E G up a major third", "en")[1], "E, G♯, B")
+        self.assertIn("A minor → B minor", self.first("transpose Am chord up 2 semitones", "en")[1])
+        self.assertEqual(self.first("transposer do4 ré4 mi4 d'une quinte vers le bas")[1], "fa3, sol3, la3")
+        self.assertEqual(self.first("transpose F# A C# down a minor third", "en")[1], "D♯, F♯, A♯")
+
+    def test_circle_of_fifths(self):
+        t = self.first("circle of fifths", "en")[1]
+        self.assertIn("A – F♯ (3♯)", t)
+        self.assertIn("F♯/G♭ – D♯/E♭ (6♯/6♭)", t)
+        self.assertIn("sol – mi (1♯)", self.first("cycle des quintes")[1])
+
+    def test_ip_membership(self):
+        self.assertEqual(self.first("is 10.0.5.3 in 10.0.0.0/16", "en")[1], "yes")
+        self.assertEqual(self.first("192.168.1.130 appartient-il à 192.168.1.128/25")[1], "oui")
+        self.assertEqual(self.first("192.168.1.30 appartient-il à 192.168.1.128/25")[1], "non")
+        self.assertEqual(self.first("does 10.0.0.0/8 contain 11.1.2.3", "en")[1], "no")
+
+    def test_bandwidth_and_size(self):
+        self.assertTrue(self.first("débit nécessaire pour 1 To en 1 heure")[1].startswith("2.222 Gbit/s"))
+        self.assertTrue(self.first("bandwidth 1080p video 2 hours size at 5 Mbps", "en")[1].startswith("4.5 GB"))
+        self.assertTrue(self.first("taille d'une vidéo de 2 h à 8 Mbit/s")[1].startswith("7.2 Go"))
+        self.assertIn("5 min 20 s", self.first("temps de téléchargement 4 Go à 100 Mbit/s")[1])
+
+    def test_golden_rectangle(self):
+        self.assertIn("16.1803 cm", self.first("golden ratio rectangle 10 cm", "en")[1])
+        self.assertIn("9.88854 cm", self.first("rectangle d'or de longueur 16 cm")[1])
+
+    def test_colour_mixing(self):
+        title, t = self.first("mélange de bleu et jaune")
+        self.assertEqual(title, "Mélange de peintures (cercle chromatique du peintre)")
+        self.assertEqual(t, "#22C422")
+        self.assertEqual(self.first("mélange de rouge et jaune")[1], "#C47322")
+        self.assertEqual(self.first("mélange de rouge et bleu")[1], "#8E22C4")
+        title, t = self.first("mélange de #ff0000 et #0000ff")
+        self.assertEqual((title, t), ("Mélange de lumières (moyenne RGB)", "#800080"))
+
+    def test_unrelated(self):
+        for q, lang in (("transpose of [[1,2],[3,4]]", "en"), ("transposée de [[1,2],[3,4]]", "fr"), ("subnet 192.168.1.0/24", "en"),
+                        ("120 bpm in ms", "en"), ("nombre d'or", "fr"), ("download time 2 GB at 50 Mbps", "en")):
+            out = answer(q, lang)
+            self.assertNotIn("error", out, q)
+            titles = [p["title"] for p in out["pods"]]
+            for bad in ("Notes transposées", "Accord transposé", "Appartenance", "Taille", "Débit nécessaire",
+                        "Transposed notes", "Transposed chord", "Membership", "Size", "Required bandwidth"):
+                self.assertNotIn(bad, titles, q)
+
+
 if __name__ == "__main__":
     unittest.main()

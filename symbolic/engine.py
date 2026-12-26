@@ -37,6 +37,7 @@ from .handlers.voting import handle_voting
 from .handlers.puzzles import handle_puzzles
 from .handlers.calendars import handle_calendars
 from .handlers.home import handle_home
+from .handlers.everyday_physics import handle_everyday_physics
 from .handlers.health_kitchen import handle_health_kitchen
 from .handlers.gambling import handle_gambling
 from .handlers.wordplay import handle_wordplay
@@ -50,7 +51,7 @@ from .handlers.exercises import handle_exercises
 from .handlers.functions import (handle_extremum, handle_full_study, handle_function_definition, handle_function_extras,
                                  handle_function_study, handle_variations)
 from .handlers.geometry import (handle_solids_space, handle_analytic_geometry, handle_geometry, handle_geometry_extras, handle_geometry_radii, handle_line_tools,
-                                handle_polygon_angles, handle_triangle_sides, _planes_intersection, _sphere_questions)
+                                handle_golden_rectangle, handle_polygon_angles, handle_triangle_sides, _planes_intersection, _sphere_questions)
 from .handlers.homework import handle_homework
 from .handlers.induction import handle_induction
 from .handlers.linear_algebra import (handle_bilinear, handle_linear_algebra_exercises, handle_linear_algebra_extras, handle_linear_algebra_more,
@@ -177,8 +178,10 @@ HANDLERS[:] = [
     handle_number_conversions,
     handle_calendars,
     handle_home,
+    handle_everyday_physics,
     handle_date_extras,
     handle_dates,
+    handle_golden_rectangle,
     handle_geometry_radii,
     handle_geometry_extras,
     handle_analytic_geometry,
@@ -594,6 +597,11 @@ _HOMEWORK_RULES = [
     # « conversion de 255 en hexadécimal », "conversion of 255 to base 16"
     (r"^conversion\s+(?:de\s+(?:la\s+)?(?:base\s+)?|d')(?=\S+\s+en\s+)", "convertir "),
     (r"^conversion\s+(?:of\s+)?(?=\S+\s+(?:to|into)\s+)", "convert "),
+    # "jet lag Paris to Tokyo" -> "time difference between Paris and Tokyo"
+    (r"^jet\s*lag\s+(?:from\s+|between\s+)?(.+?)\s+(?:to|and)\s+(.+)$", r"time difference between \1 and \2"),
+    (r"^(?:d[ée]calage\s+horaire|jet\s*lag)\s+(?:de\s+|entre\s+)?(.+?)\s+(?:à|a|vers|et)\s+(.+)$", r"décalage horaire entre \1 et \2"),
+    # « pression des pneus 2,2 bar en psi », "tire pressure 32 psi in bar"
+    (r"^(?:pression\s+(?:des\s+pneus|d'un\s+pneu|de\s+gonflage)|tyre\s+pressure|tire\s+pressure)\s+(?:de\s+|of\s+)?(?=\d)", ""),
     # « pourboire 15 % sur 64 € » -> « pourboire de 15 % sur 64 € »
     (r"^pourboire\s+(?=\d)", "pourboire de "),
 ]

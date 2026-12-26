@@ -1,6 +1,6 @@
 """Sport and health: speed from a running pace and back, race times at a pace, training pace from the maximal aerobic
-speed (VMA), VO2max from the Cooper test, calories burned (MET), one-repetition maximum, body fat from the BMI
-(Deurenberg). Heart rate zones live with the maximum heart rate in biology.py; the pace of a race in everyday.py."""
+speed (VMA), VO2max from the Cooper test or the VMA, calories burned (MET, or per km), one-repetition maximum, body fat
+from the BMI (Deurenberg); race time prediction (Riegel), pace for a distance and a time, average speed, swimming pace. Heart rate zones live with the maximum heart rate in biology.py; the pace of a race in everyday.py."""
 
 from __future__ import annotations
 
@@ -112,7 +112,9 @@ _DIST = [(r"semi[- ]?marathon|semi\b|half[- ]marathon|half\b", 21.0975, ("semi-m
 
 
 def _race_time(q, low, res):
-    m = (re.fullmatch(r"(?:le\s+)?temps\s+(?:d'un|d'une|du|pour\s+(?:un|une|le)|pour|de|sur)\s+(.+?)\s+(?:à|a|en\s+courant\s+à|au\s+rythme\s+de)\s+(.+)", low)
+    m = (re.fullmatch(r"(?:le\s+)?temps\s+(?:d'un|d'une|du|au|pour\s+(?:un|une|le)|pour|de|sur)\s+(.+?)\s+(?:à|a|en\s+courant\s+à|au\s+rythme\s+de)\s+(.+)", low)
+         or re.fullmatch(r"combien\s+de\s+temps\s+(?:pour|faut-il\s+pour)\s+courir\s+(?:un\s+|une\s+|le\s+)?(.+?)\s+(?:à|a|au\s+rythme\s+de)\s+(.+)", low)
+         or re.fullmatch(r"how\s+long\s+(?:does\s+it\s+take\s+|will\s+it\s+take\s+)?to\s+run\s+(?:an?\s+|the\s+)?(.+?)\s+(?:at|at\s+a\s+pace\s+of)\s+(.+)", low)
          or re.fullmatch(r"(?:(?:the\s+)?(?:finish(?:ing)?\s+)?time\s+(?:for|of)\s+(?:an?\s+|the\s+)?)?(.+?)(?:\s+(?:finish(?:ing)?\s+)?time)?\s+(?:at|with\s+a\s+pace\s+of|running\s+at)\s+(.+)", low))
     if not m:
         return False
@@ -154,6 +156,200 @@ def _race_time(q, low, res):
                                   caption=T("h:min:s") if t >= 60 else T("min:s"))], primary=True)
     res.add(T("Autres valeurs"), _speed_items(60 / per_km)[:2] + _pace_items(per_km))
     return True
+
+
+# ================================================================== distance and duration: prediction, pace, average speed, swimming
+
+# a distance: « marathon », « semi-marathon », "half marathon", « 10 km », "10k", "1500 m", "13.1 miles"
+_DIST_RX = r"(semi(?:[- ]?marathon)?\b|half(?:[- ]marathon)?\b|marathon|\d+(?:\.\d+)?\s*(?:km|k|kilom[eè]tres?|m|m[eè]tres?|meters?|metres?|miles?|mi)\b)"
+# a duration: « 45 min », « 45 minutes », « 45:00 », « 1:45:00 », « 3 h 30 », « 3h30 », « 1 h 45 min 20 s », « 50 min 30 s »
+_TIME_RX = (r"(\d+:\d{2}(?::\d{2})?"
+            r"|\d+\s*h(?:eures?|ours?|rs?)?(?:\s*\d{1,2}(?:\s*(?:min(?:utes?)?|mn))?)?(?:\s*\d{1,2}\s*(?:s|sec(?:ondes?|onds?)?))?"
+            r"|\d+(?:\.\d+)?\s*(?:min(?:utes?)?|mn)(?:\s*\d{1,2}\s*(?:s|sec(?:ondes?|onds?)?)?)?)")
+
+
+def _dist_km(s):
+    """(km, label) for a _DIST_RX match."""
+    s = s.strip()
+    for rx, km, names in _DIST[:2]:
+        if re.fullmatch(rx, s):
+            return km, pick(*names)
+    md = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([a-zè]+)", s)
+    v, u = float(md.group(1)), md.group(2)
+    if u.startswith("mi"):
+        return v * _MILE, f"{_g(v, 6)} {pick('miles', 'miles') if v != 1 else 'mile'}"
+    if u in ("km", "k") or u.startswith("kilom"):
+        return v, f"{_g(v, 6)} km"
+    return v / 1000, f"{_g(v, 6)} m"
+
+
+def _dur_min(s, km=None):
+    """Minutes in a _TIME_RX match. « a:b » is h:min for a long race (15 km or more, a < 10), else min:s."""
+    s = s.strip()
+    mc = re.fullmatch(r"(\d+):(\d{2})(?::(\d{2}))?", s)
+    if mc:
+        a, b, c = int(mc.group(1)), int(mc.group(2)), mc.group(3)
+        if c is not None:
+            return a * 60 + b + int(c) / 60
+        if km is not None and km >= 15 and a < 10:
+            return a * 60 + b
+        return a + b / 60
+    total = 0.0
+    mh = re.match(r"(\d+)\s*h(?:eures?|ours?|rs?)?\s*(?:(\d{1,2})(?:\s*(?:min(?:utes?)?|mn))?)?", s)
+    if mh:
+        total += int(mh.group(1)) * 60 + int(mh.group(2) or 0)
+        s = s[mh.end():]
+    else:
+        mm = re.match(r"(\d+(?:\.\d+)?)\s*(?:min(?:utes?)?|mn)", s)
+        if mm:
+            total += float(mm.group(1))
+            s = s[mm.end():]
+    ms = re.search(r"(\d{1,2})\s*(?:s|sec(?:ondes?|onds?)?)?$", s.strip())
+    if ms and s.strip():
+        total += int(ms.group(1)) / 60
+    return total
+
+
+_RIEGEL = 1.06
+
+
+def _riegel(q, low, res):
+    if not re.search(r"pr[ée]di|pr[ée]vu|pr[ée]vision|estim|[ée]quivalen|riegel|predict|forecast|projected", low):
+        return False
+    src = re.search(rf"(?:\b(?:from|pour|sur|avec|apr[eè]s|after|with|based\s+on|d'apr[eè]s|[àa]\s+partir\s+d'(?:un|une))\s+)?"
+                    rf"(?:(?:an?|un|une|le|mon|my)\s+)?{_DIST_RX}\s+(?:in|en|couru\s+en|run\s+in)\s+{_TIME_RX}", low)
+    if not src:
+        return False
+    d1, lab1 = _dist_km(src.group(1))
+    t1 = _dur_min(src.group(2), d1)
+    if d1 <= 0 or t1 <= 0:
+        raise ParseError(T("La distance et la durée doivent être positives."))
+    rest = low[:src.start()] + " " + low[src.end():]
+    mt = re.search(_DIST_RX, rest)
+    target = _dist_km(mt.group(1)) if mt else None
+    res.interpretation(r"\text{" + T("%(d)s en %(t)s", d=lab1, t=_hms(t1)) + "}", T("%(d)s en %(t)s", d=lab1, t=_hms(t1)))
+    res.add(T("Formule de Riegel"), item(latex=rf"T_2 = T_1 \left(\frac{{D_2}}{{D_1}}\right)^{{{_RIEGEL}}}", text=f"T2 = T1 × (D2/D1)^{_RIEGEL}",
+                                         caption=T("exposant 1,06 (Riegel, 1977)")))
+    if target:
+        d2, lab2 = target
+        t2 = t1 * (d2 / d1) ** _RIEGEL
+        res.add(T("Temps prévu"), [item(latex=rf"{_hms(t1)} \times \left(\frac{{{_g(d2, 6)}}}{{{_g(d1, 6)}}}\right)^{{{_RIEGEL}}} \approx {_hms(t2)}",
+                                        text=f"{_hms(t1)} × ({_g(d2, 6)}/{_g(d1, 6)})^{_RIEGEL} ≈ {_hms(t2)}", caption=lab2),
+                                   item(latex=rf"{_mmss(t2 / d2)}\ \text{{min/km}}", text=f"{_mmss(t2 / d2)} min/km", caption=T("allure"))], primary=True)
+    rows = [(pick(fr, en), d, t1 * (d / d1) ** _RIEGEL) for fr, en, d in _RACES]
+    tbl = item(latex=r"\begin{array}{l|r|r}" + r" \\ ".join(rf"\text{{{n}}} & {_hms(t)} & {_mmss(t / d)}\ \text{{/km}}" for n, d, t in rows) + r"\end{array}",
+               text=pick(" ; ", "; ").join(f"{n}{colon()}{_hms(t)} ({_mmss(t / d)} /km)" for n, d, t in rows))
+    tbl["narrow"] = r"\begin{array}{l|r}" + r" \\ ".join(rf"\text{{{n}}} & {_hms(t)}" for n, d, t in rows) + r"\end{array}"     # phones: no pace column
+    res.add(T("Temps équivalents"), tbl, primary=not target)
+    res.add(T("Remarque"), note(T("Estimation pour un coureur entraîné à la distance visée : au marathon, la prédiction est souvent trop optimiste "
+                                  "sans un volume d'entraînement suffisant.")))
+    return True
+
+
+def _pace_for(q, low, res):
+    m = (re.fullmatch(rf"(?:quelle\s+)?(?:l')?allure\s+(?:pour|d'un|d'une|de|sur)\s+(?:courir\s+)?(?:un\s+|une\s+|le\s+|la\s+)?{_DIST_RX}\s+(?:en|courus?\s+en)\s+{_TIME_RX}", low)
+         or re.fullmatch(rf"(?:what\s+)?(?:(?:running|race|average|required)\s+)?pace\s+(?:for|of|to\s+run|needed\s+(?:for|to\s+run))\s+(?:an?\s+|the\s+)?{_DIST_RX}\s+in\s+{_TIME_RX}", low)
+         or re.fullmatch(rf"(?:what\s+pace\s+(?:do\s+i\s+need\s+)?to\s+run|how\s+fast\s+to\s+run)\s+(?:an?\s+|the\s+)?{_DIST_RX}\s+in\s+{_TIME_RX}", low))
+    if not m:
+        return False
+    d, lab = _dist_km(m.group(1))
+    t = _dur_min(m.group(2), d)
+    if d <= 0 or t <= 0:
+        raise ParseError(T("La distance et la durée doivent être positives."))
+    per_km = t / d
+    res.interpretation(rf"\text{{{lab}}},\ {_hms(t)}", f"{lab}, {_hms(t)}")
+    res.add(T("Formule"), item(latex=r"\text{" + T("allure") + r"} = \frac{t}{d}", text=f"{T('allure')} = t / d"))
+    res.add(T("Allure"), [item(latex=rf"\frac{{{_hms(t)}}}{{{_g(d, 6)}\ \mathrm{{km}}}} \approx {_mmss(per_km)}\ \text{{min/km}}", text=f"{_mmss(per_km)} min/km"),
+                          _pace_items(per_km)[1]], primary=True)
+    res.add(T("Vitesse moyenne"), _speed_items(60 / per_km))
+    res.add(T("Temps de course à cette allure"), _race_table(per_km))
+    return True
+
+
+_SPORT_WORD = r"v[ée]lo|cyclis|cycling|bike|biking|ride|course|courir|couru|running|run\b|footing|jogging|marathon|trail|rando|hike|hiking|marche|walk"
+
+
+def _avg_speed(q, low, res):
+    if not re.search(r"vitesse\s+moyenne|average\s+speed|mean\s+speed|avg\s+speed", low) or not re.search(_SPORT_WORD, low):
+        return False
+    md = re.search(rf"{_DIST_RX}", low)
+    mt = re.search(rf"(?:en|in)\s+{_TIME_RX}", low)
+    if not md or not mt:
+        return False
+    d, lab = _dist_km(md.group(1))
+    t = _dur_min(mt.group(1), d)
+    if d <= 0 or t <= 0:
+        raise ParseError(T("La distance et la durée doivent être positives."))
+    kmh = d / t * 60
+    res.interpretation(r"\text{" + T("%(d)s en %(t)s", d=lab, t=_hms(t)) + "}", T("%(d)s en %(t)s", d=lab, t=_hms(t)))
+    res.add(T("Vitesse moyenne"), [item(latex=rf"\frac{{{_g(d, 6)}\ \mathrm{{km}}}}{{{_g(t / 60, 6)}\ \mathrm{{h}}}} \approx {_g(kmh)}\ \mathrm{{km/h}}", text=f"{_g(kmh)} km/h")]
+            + _speed_items(kmh)[1:], primary=True)
+    res.add(T("Allure"), _pace_items(t / d))
+    return True
+
+
+def _swim(q, low, res):
+    if not re.search(r"swim|natation|nag(?:e|er|eant)\b|piscine|pool", low):
+        return False
+    # pace per 100 m: « 1:45 aux 100 m », "1:45 per 100 m", "100 m swim pace 1:45", « 1'45 au 100 »
+    mp = (re.search(r"(\d+)\s*[:'’]\s*(\d{2})\s*(?:\"|'')?\s*(?:min\s*)?(?:/|aux?|par|per|every|pour\s+les?)\s*100\s*(?:m|m[eè]tres?|meters?)?\b", low)
+          or re.search(r"100\s*m\w*\s+(?:swim\s+)?(?:pace|allure|en|in|de)\s+(?:de\s+|of\s+)?(\d+)\s*[:'’]\s*(\d{2})", low)
+          or re.search(r"(?:pace|allure)\s+(?:de\s+|of\s+)?(\d+)\s*[:'’]\s*(\d{2})", low))
+    mtot = re.search(r"(?:for|pour|sur|over)\s+(\d+(?:\.\d+)?)\s*(m|m[eè]tres?|meters?|km)\b", low)
+    if mp and mtot:
+        per100 = int(mp.group(1)) + int(mp.group(2)) / 60
+        dm = float(mtot.group(1)) * (1000 if mtot.group(2) == "km" else 1)
+        if per100 <= 0 or dm <= 0:
+            raise ParseError(T("La distance et la durée doivent être positives."))
+        t = per100 * dm / 100
+        res.interpretation(rf"{_mmss(per100)}\ \text{{/100 m}},\ {_g(dm, 6)}\ \mathrm{{m}}", f"{_mmss(per100)} /100 m, {_g(dm, 6)} m")
+        res.add(T("Temps"), item(latex=rf"{_mmss(per100)} \times \frac{{{_g(dm, 6)}}}{{100}} = {_hms(t)}", text=f"{_mmss(per100)} × {_g(dm, 6)}/100 = {_hms(t)}",
+                                 caption=T("h:min:s") if t >= 60 else T("min:s")), primary=True)
+        res.add(T("Vitesse"), [item(latex=rf"{_g(6 / per100)}\ \mathrm{{km/h}}", text=f"{_g(6 / per100)} km/h"),
+                               item(latex=rf"{_g(100 / (per100 * 60), 3)}\ \mathrm{{m/s}}", text=f"{_g(100 / (per100 * 60), 3)} m/s")])
+        return True
+    # pace from a distance and a time: « allure natation 1500 m en 30 min », "swim pace for 1500 m in 25 minutes"
+    mdt = re.search(rf"(\d+(?:\.\d+)?)\s*(m|m[eè]tres?|meters?|km)\s+(?:en|in)\s+{_TIME_RX}", low)
+    if mdt:
+        dm = float(mdt.group(1)) * (1000 if mdt.group(2) == "km" else 1)
+        t = _dur_min(mdt.group(3))
+        if dm <= 0 or t <= 0:
+            raise ParseError(T("La distance et la durée doivent être positives."))
+        per100 = t * 100 / dm
+        res.interpretation(r"\text{" + T("%(d)s en %(t)s", d=f"{_g(dm, 6)} m", t=_hms(t)) + "}", T("%(d)s en %(t)s", d=f"{_g(dm, 6)} m", t=_hms(t)))
+        res.add(T("Allure"), item(latex=rf"\frac{{{_hms(t)}}}{{{_g(dm / 100, 6)}}} = {_mmss(per100)}\ \text{{/100 m}}", text=f"{_mmss(per100)} /100 m"), primary=True)
+        res.add(T("Vitesse"), [item(latex=rf"{_g(6 / per100)}\ \mathrm{{km/h}}", text=f"{_g(6 / per100)} km/h"),
+                               item(latex=rf"{_g(100 / (per100 * 60), 3)}\ \mathrm{{m/s}}", text=f"{_g(100 / (per100 * 60), 3)} m/s")])
+        return True
+    return False
+
+
+def _vo2_vma(q, low, res):
+    if not re.search(r"vo2", low) or re.search(r"cooper|%", low):
+        return False
+    mv = re.search(rf"\b(?:vma|mas|vvo2\s*max|maximal\s+aerobic\s+speed)\s*(?:de\s+|of\s+|=\s*|:\s*)?{_NUM}\s*km/h", low) \
+        or re.search(rf"{_NUM}\s*km/h", low)
+    if mv:
+        vma = float(mv.group(1))
+        if not 5 <= vma <= 30:
+            raise ParseError(T("VMA invalide (entre 5 et 30 km/h)."))
+        vo2 = 3.5 * vma
+        res.interpretation(rf"\text{{{pick('VMA', 'MAS')}}} = {_g(vma)}\ \mathrm{{km/h}}", f"{pick('VMA', 'MAS')} = {_g(vma)} km/h")
+        res.add(T("VO2max"), item(latex=rf"3.5 \times {_g(vma)} = {_g(vo2)}\ \mathrm{{mL\,kg^{{-1}}\,min^{{-1}}}}", text=f"3.5 × {_g(vma)} = {_g(vo2)} mL/(kg·min)",
+                                  caption=T("VO2max ≈ 3,5 × VMA (Léger) : 3,5 mL/(kg·min) par km/h")), primary=True)
+        res.add(T("Remarque"), note(T("Estimation : le coût énergétique de la course varie d'un coureur à l'autre.")))
+        return True
+    mo = re.search(rf"vo2\s*max\s*(?:de\s+|of\s+|=\s*|:\s*)?{_NUM}", low)
+    if mo and re.search(r"\bvma\b|\bmas\b|aerobic\s+speed|vitesse", low):
+        vo2 = float(mo.group(1))
+        if not 15 <= vo2 <= 100:
+            raise ParseError(T("VO2max invalide (entre 15 et 100 mL/(kg·min))."))
+        vma = vo2 / 3.5
+        res.interpretation(rf"\dot V O_2\max = {_g(vo2)}\ \mathrm{{mL\,kg^{{-1}}\,min^{{-1}}}}", f"VO2max = {_g(vo2)} mL/(kg·min)")
+        res.add(pick("VMA", "MAS"), [item(latex=rf"\frac{{{_g(vo2)}}}{{3.5}} \approx {_g(vma)}\ \mathrm{{km/h}}", text=f"{_g(vo2)} / 3.5 ≈ {_g(vma)} km/h")]
+                + _pace_items(60 / vma), primary=True)
+        return True
+    return False
 
 
 # ================================================================== VMA, Cooper, calories, 1RM, body fat
@@ -222,13 +418,16 @@ _RUN_MET = [(6.4, 6.0), (8.0, 8.3), (8.4, 9.0), (9.7, 9.8), (10.8, 10.5), (11.3,
 def _calories(q, low, res):
     if not re.search(r"calories?|kcal|d[ée]pense\s+[ée]nerg[ée]tique|energy\s+expenditure", low):
         return False
-    if not re.search(r"br[ûu]l[ée]e?s?|d[ée]pens[ée]e?s?|burn(?:ed|t)?|expend|\ben\s+(?:courant|marchant|nageant)|pendant|during|for\s+\d", low):
+    mdist = re.search(r"(\d+(?:\.\d+)?)\s*(km|kilom[eè]tres?|miles?|mi)\b(?!\s*/)", low)
+    if not re.search(r"br[ûu]l[ée]e?s?|d[ée]pens[ée]e?s?|burn(?:ed|t)?|expend|\ben\s+(?:courant|marchant|nageant)|pendant|during|for\s+\d", low) and not mdist:
         return False
     act = next(((met, pick(fr, en), rx) for rx, met, fr, en in _MET if re.search(rx, low)), None)
     mw = re.search(rf"{_NUM}\s*(kg|kilos?|lbs?|pounds?)\b", low)
     mins = 0.0
     for v, u in re.findall(r"(\d+(?:\.\d+)?)\s*(h(?:eures?|ours?|rs?)?|min(?:utes?)?|mn)\b", low):
         mins += float(v) * (60 if u.startswith("h") else 1)
+    if act and mw and mins <= 0 and mdist and re.match(r"cour|march", act[2]):
+        return _calories_distance(act, mw, mdist, res)
     if not act or not mw or mins <= 0:
         if act and (mw or mins):
             raise ParseError(T("Donnez l'activité, la durée et la masse, par ex. « calories brûlées en courant 30 minutes à 70 kg »."))
@@ -251,7 +450,8 @@ def _calories(q, low, res):
         name = pick(f"course à pied ({_g(kmh)} km/h)", f"running ({_g(kmh)} km/h)")
     h = mins / 60
     kcal = met * kg * h
-    res.interpretation(rf"\text{{{name}}},\ {_g(mins)}\ \mathrm{{min}},\ {_g(kg)}\ \mathrm{{kg}}", f"{name}, {_g(mins)} min, {_g(kg)} kg")
+    name_tex = name.replace("≈ ", r"}\approx\text{ ")            # no ≈ inside \text (KaTeX strict mode)
+    res.interpretation(rf"\text{{{name_tex}}},\ {_g(mins)}\ \mathrm{{min}},\ {_g(kg)}\ \mathrm{{kg}}", f"{name}, {_g(mins)} min, {_g(kg)} kg")
     res.add(T("Formule"), item(latex=r"E = \text{MET} \times m \times t", text="E = MET × m × t", caption=T("E en kcal, m en kg, t en heures (1 MET ≈ 1 kcal/kg/h)")))
     res.add(T("Dépense énergétique"), [item(latex=rf"{_g(met, 3)} \times {_g(kg)} \times {_g(h)} \approx {kcal:.0f}\ \mathrm{{kcal}}", text=f"≈ {kcal:.0f} kcal"),
                                        item(latex=rf"\approx {kcal * 4.184:.0f}\ \mathrm{{kJ}}", text=f"≈ {kcal * 4.184:.0f} kJ")], primary=True)
@@ -259,6 +459,26 @@ def _calories(q, low, res):
                                   item(latex=rf"({_g(met, 3)} - 1) \times {_g(kg)} \times {_g(h)} \approx {(met - 1) * kg * h:.0f}\ \mathrm{{kcal}}", text=f"≈ {(met - 1) * kg * h:.0f} kcal",
                                        caption=T("dépense nette, sans le métabolisme de repos")),
                                   note(T("Estimation moyenne : la dépense réelle varie de ±20 % selon l'allure, le terrain et la personne."))])
+    return True
+
+
+def _calories_distance(act, mw, mdist, res):
+    """Rule of thumb by distance: about 1 kcal per kg and per km running, 0.5 walking, whatever the pace."""
+    met, name, rx = act
+    kg = float(mw.group(1)) * (0.45359237 if mw.group(2).startswith(("lb", "pound")) else 1)
+    km = float(mdist.group(1)) * (_MILE if mdist.group(2).startswith("mi") else 1)
+    run = rx.startswith("cour")
+    k = 1.0 if run else 0.5
+    kcal = k * kg * km
+    what = pick("course à pied", "running") if run else pick("marche", "walking")
+    dist = f"{_g(km, 6)} km" if not mdist.group(2).startswith("mi") else f"{mdist.group(1)} mi ({_g(km, 4)} km)"
+    res.interpretation(rf"\text{{{what}, {dist}}},\ {_g(kg)}\ \mathrm{{kg}}", f"{what}, {dist}, {_g(kg)} kg")
+    res.add(T("Formule"), item(latex=rf"E \approx {_g(k)}\ \mathrm{{kcal}} \times m \times d", text=f"E ≈ {_g(k)} kcal × m × d",
+                               caption=T("m en kg, d en km")))
+    res.add(T("Dépense énergétique"), [item(latex=rf"{_g(k)} \times {_g(kg)} \times {_g(km, 6)} \approx {kcal:.0f}\ \mathrm{{kcal}}", text=f"≈ {kcal:.0f} kcal"),
+                                       item(latex=rf"\approx {kcal * 4.184:.0f}\ \mathrm{{kJ}}", text=f"≈ {kcal * 4.184:.0f} kJ")], primary=True)
+    res.add(T("Remarque"), note(T("Convention : environ 1 kcal par kilo et par kilomètre en course à pied, 0,5 en marche, presque indépendamment de l'allure "
+                                  "(dépense brute, ±20 %).")))
     return True
 
 
@@ -326,14 +546,15 @@ def _body_fat(q, low, res):
 
 _CUE = re.compile(r"allure|\bpace\b|vitesse|speed|marathon|\b(?:5|10)\s*k\b|\bvma\b|\bmas\b|vo2|cooper|calorie|kcal|d[ée]pense|energy\s+expenditure|"
                   r"\b1\s*rm\b|one[- ]rep|r[ée]p[ée]tition|charge\s+maximale|masse\s+grasse|graisse|body\s+fat|deurenberg|min/km|min/mi|"
-                  r"\btemps\b|\btime\b", re.I)
+                  r"\btemps\b|\btime\b|riegel|pr[ée]di|predict|swim|natation|nag(?:e|er|eant)\b|how\s+long|how\s+fast", re.I)
 
 
 def handle_sport(q, res):
     low = q.lower().replace("’", "'").strip()
     if not _CUE.search(low):
         return False
-    for sub in (_speed_from_pace, _pace_from_speed, _race_time, _vma, _cooper, _calories, _one_rm, _body_fat):
+    for sub in (_riegel, _swim, _avg_speed, _pace_for, _speed_from_pace, _pace_from_speed, _race_time, _vma, _cooper, _vo2_vma, _calories,
+                _one_rm, _body_fat):
         if sub(q, low, res):
             return True
     return False
