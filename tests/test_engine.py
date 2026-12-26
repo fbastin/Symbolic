@@ -3162,5 +3162,198 @@ class TimeScaleTests(unittest.TestCase):
                 self.assertEqual(_time_scale(), expected, value)
 
 
+class HomeTests(unittest.TestCase):
+    """Round 21 (part A): building, household electricity, cars, money; statistics of space-separated lists."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_building(self):
+        self.assertIn("= 2 L", self.first("surface de peinture pour un mur de 4 m par 2,5 m deux couches")[1])
+        self.assertIn("→ 147", self.first("nombre de carreaux 30 cm pour 12 m²")[1])
+        self.assertIn("= 2.4 m³", self.first("volume de béton dalle 5 m par 4 m épaisseur 12 cm")[1])
+        self.assertIn("= 200", self.first("nombre de parpaings pour un mur de 10 m sur 2 m")[1])
+        self.assertIn("16.7°", self.first("pente d'un toit 30 % en degrés")[1])
+        self.assertIn("26.57°", self.first("6/12 roof pitch", "en")[1])
+        self.assertIn("16 contremarches", self.first("escalier hauteur 280 cm formule de Blondel")[1])
+        self.assertIn("0.926 yd³", self.first("how many bags of mulch for 100 square feet 3 inches deep", "en")[1])
+
+    def test_electricity(self):
+        self.assertIn("= 1.50 €", self.first("coût électrique d'un appareil de 2000 W pendant 3 h à 0,25 €/kWh")[1])
+        self.assertIn("= 0.08 $", self.first("cost to run a 100 W bulb 5 hours per day at 15 cents per kWh", "en")[1])  # half up
+        self.assertIn("8.83 V", self.first("chute de tension câble 2,5 mm² 30 m 16 A")[1])
+        self.assertTrue(self.first("section de câble pour 20 A sur 40 m")[1].startswith("sur 40 m : 4 mm²"))
+        self.assertIn("12 AWG", self.first("wire gauge for 20 amps", "en")[1])
+
+    def test_cars(self):
+        self.assertIn("39.2 mpg (US)", self.first("consommation 6 l/100 km en mpg")[1])
+        self.assertIn("7.84 L/100 km", self.first("30 mpg to l/100km", "en")[1])
+        self.assertIn("= 54.00 €", self.first("coût d'un trajet de 500 km à 6 l/100 km essence à 1,80 €")[1])
+        self.assertIn("134 kg", self.first("empreinte carbone de 1000 km en voiture diesel à 5 l/100 km")[1])
+
+    def test_money(self):
+        self.assertIn("= 9.60", self.first("pourboire 15 % sur 64 €")[1])
+        self.assertIn("33.00 € par personne", self.first("pourboire 10 % sur 120 € pour 4 personnes")[1])
+        self.assertIn("47.20 $", self.first("split 120 dollars among 3 people with 18% tip", "en")[1])
+        self.assertIn("3.33 €/kg", self.first("prix au kilo 2,50 € les 750 g")[1])
+        self.assertIn("= 100.00 €", self.first("prix TTC 120 € TVA 20 % en HT")[1])
+        self.assertIn("= 113.74 €", self.first("120 € TTC en HT taux 5,5 %")[1])
+        self.assertIn("= 114.98 $", self.first("taxes au Québec sur 100 $")[1])
+
+    def test_small_gaps(self):
+        self.assertTrue(self.first("écart-type de 2 4 4 4 5 5 7 9")[1].startswith("écart type = 2 |"))
+        self.assertTrue(self.first("standard deviation of 2 4 4 4 5 5 7 9", "en")[1].startswith("standard deviation = 2 |"))
+        self.assertIn("FF", self.first("conversion de 255 en hexadécimal")[1])
+        self.assertIn("11111111", self.first("conversion de base 255 en binaire")[1])
+
+
+class HealthKitchenTests(unittest.TestCase):
+    """Round 21 (part B): health, cooking and sizes."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_due_date(self):
+        self.assertIn("6 décembre 2027", self.first("date d'accouchement règles le 1er mars 2027")[1])
+        self.assertIn("December 6, 2027", self.first("due date last period March 1 2027", "en")[1])
+        self.assertIn("10 décembre 2027", self.first("date d'accouchement dernières règles le 1er mars 2027, cycle de 32 jours")[1])
+
+    def test_blood_alcohol_and_units(self):
+        self.assertIn("0.54 g/L", self.first("taux d'alcoolémie homme 80 kg 3 verres")[1])
+        self.assertIn("0.41 g/L", self.first("alcoolémie femme 60 kg 2 verres après 1 h")[1])
+        self.assertIn("0.68 g/L", self.first("blood alcohol male 180 lbs 4 drinks after 2 hours", "en")[1])
+        out = answer("alcoolémie homme 80 kg 3 verres", "fr")
+        self.assertTrue(any(p["title"] == "Avertissement" for p in out["pods"]))
+        self.assertIn("71 g", self.first("degré d'alcool 12 % 75 cl unités d'alcool")[1])
+        out = answer("alcohol units in 500 ml of 5% beer", "en")
+        units = texts(next(p for p in out["pods"] if p["title"] == "In units"))
+        self.assertIn("2.5", units)                                  # UK units: 25 mL of ethanol
+
+    def test_water_and_body_fat(self):
+        self.assertIn("2.1–2.5 L", self.first("besoin en eau par jour 70 kg")[1])
+        self.assertIn("18.4 %", self.first("masse grasse homme tour de taille 90 cm tour de cou 40 cm taille 180 cm")[1])
+        self.assertIn("29.4 %", self.first("body fat woman height 165 cm waist 75 cm hip 100 cm neck 33 cm", "en")[1])
+        self.assertIn("19.5 %", self.first("masse grasse IMC 24 homme 30 ans")[1])           # Deurenberg still answers
+
+    def test_sleep_cycles(self):
+        self.assertIn("21 h 45", self.first("heure du coucher pour se lever à 7 h cycles de sommeil")[1])
+        self.assertIn("21:15", self.first("sleep calculator wake up at 6:30", "en")[1])
+        self.assertIn("8:15", self.first("if I go to bed at 11 pm when should I wake up", "en")[1])
+
+    def test_cooking(self):
+        self.assertIn("43 g", self.first("2 cuillères à soupe de miel en grammes")[1])
+        self.assertIn("0.8", self.first("100 g of flour in cups", "en")[1])
+        self.assertIn("180 °C", self.first("thermostat 6 en degrés")[1])
+        self.assertIn("180 °C", self.first("gas mark 4 in celsius", "en")[1])
+        self.assertIn("thermostat 6", self.first("180 °C en thermostat")[1])
+        t = self.first("adapter une recette pour 4 personnes à 6 personnes 250 g de farine, 3 œufs, 20 cl de lait")[1]
+        self.assertIn("375 g", t)
+        self.assertIn("30 cl", t)
+        self.assertIn("10 min", self.first("temps de cuisson d'un œuf dur")[1])
+        self.assertIn("6 min", self.first("soft boiled egg time", "en")[1])
+
+    def test_sizes(self):
+        self.assertTrue(self.first("conversion pointure 42 européenne en US")[1].startswith("US 9"))
+        self.assertIn("EU 43", self.first("shoe size 10 US to EU", "en")[1])
+        self.assertIn("US 7.5", self.first("pointure femme 38 en US")[1])
+        t = self.first("taille de vêtement 40 en taille US")[1]
+        self.assertTrue(t.startswith("US 8"), t)
+        self.assertIn("US/UK 40", self.first("taille 50 homme en US")[1])
+        self.assertIn("US 6.75", self.first("taille de bague 54 en diamètre")[1])
+        self.assertIn("FR 54", self.first("ring size 7 US", "en")[1])
+
+    def test_unrelated(self):
+        from symbolic.handlers.common import Result
+        from symbolic.handlers.health_kitchen import handle_health_kitchen
+        for q in ("x^2 + 1", "taille de la France", "tasse de café", "sleep(5) in python", "eau lourde", "water molar mass"):
+            self.assertFalse(handle_health_kitchen(q, Result()), q)
+
+
+class PrintPhotoGeoTests(unittest.TestCase):
+    """Round 21 (part C): paper, dpi, points, photography, coordinates, precious metals, calling codes, curiosities."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_paper_dpi_points(self):
+        self.assertIn("210 × 297 mm", self.first("format A4 en mm")[1])
+        self.assertIn("11.69 × 16.54 in", self.first("A3 paper size in inches", "en")[1])
+        self.assertIn("21,59 × 27,94 cm", self.first("format lettre US en cm")[1])
+        self.assertIn("162 × 229 mm", self.first("enveloppe C5")[1])
+        self.assertIn("2480 × 3508 px", self.first("format A4 en pixels à 300 dpi")[1])
+        self.assertIn("1181 px", self.first("300 dpi 10 cm en pixels")[1])
+        self.assertIn("2400 × 3000 px", self.first("8 x 10 inches at 300 dpi in pixels", "en")[1])
+        self.assertIn("25.4 × 16.93 cm", self.first("3000 x 2000 pixels at 300 dpi print size", "en")[1])
+        self.assertIn("4,2333 mm", self.first("12 points en mm")[1])
+        self.assertIn("0,3761 mm", self.first("1 point didot en mm")[1])
+        self.assertIn("16 CSS pixels", self.first("12 pt in pixels", "en")[1])
+
+    def test_photography(self):
+        self.assertIn("≈ 9,94", self.first("ouverture f/2,8 vitesse 1/125 ISO 100 valeur d'exposition")[1])
+        self.assertIn("≈ 13.97", self.first("exposure value f/8 1/250 s", "en")[1])
+        self.assertIn("≈ 0.384 m", self.first("depth of field 50 mm f/1.8 distance 3 m", "en")[1])
+        self.assertIn("≈ 5,14 m", self.first("distance hyperfocale 35 mm f/8")[1])
+        self.assertIn("≈ 46,8°", self.first("angle de champ 50 mm plein format")[1])
+        self.assertIn("= 75 mm", self.first("crop factor 1.5 50 mm equivalent", "en")[1])
+        self.assertIn("= 52,5 mm", self.first("focale équivalente 35 mm APS-C")[1])
+
+    def test_coordinates(self):
+        self.assertIn("48,856667°", self.first("48°51'24\" N en degrés décimaux")[1])
+        self.assertIn("-79,982222°", self.first("40°26'46\" N 79°58'56\" O en décimal")[1])
+        self.assertIn("48° 51′ 23.76″", self.first("48.8566 in degrees minutes seconds", "en")[1])
+        self.assertIn("5 838 km", self.first("distance orthodromique entre 48.85 N 2.35 E et 40.71 N 74.01 W")[1].replace("\u202f", " "))
+        title, text = self.first("bearing from Paris to New York", "en")
+        self.assertEqual(title, "Initial bearing")
+        self.assertIn("291.8° (WNW)", text)
+        self.assertEqual(self.first("point milieu entre Paris et Tokyo")[0], "Point milieu")
+        # place-name distances stay with the geography handler
+        self.assertIn("distance", answer("distance entre Paris et New York")["pods"][0]["items"][0]["text"])
+
+    def test_metals(self):
+        self.assertIn("18/24 = 75 %", self.first("or 18 carats pureté")[1])
+        self.assertIn("18 carats", self.first("or 750 millièmes en carats")[1])
+        self.assertIn("32,1507 oz t", self.first("masse d'un lingot d'or 1 kg en onces troy")[1])
+        self.assertIn("31.1035 g", self.first("1 troy ounce in grams", "en")[1])
+        self.assertIn("0,2 g", self.first("diamant 1 carat en grammes")[1])
+        self.assertIn("19,32 g/cm³", self.first("densité de l'or")[1])
+        self.assertIn("No live data", self.first("price of gold per ounce", "en")[1])
+
+    def test_calling_codes(self):
+        self.assertEqual(self.first("indicatif téléphonique +33")[1], "France")
+        self.assertEqual(self.first("country calling code 44", "en")[1], "United Kingdom")
+        self.assertEqual(self.first("indicatif du Japon")[1], "+81")
+        self.assertEqual(self.first("indicatif de la Réunion")[1], "+262")
+        self.assertIn("Canada", self.first("indicatif +1")[1])
+
+    def test_curiosities(self):
+        self.assertIn("Cancer", self.first("signe astrologique 14 juillet")[1])
+        self.assertIn("Aries", self.first("zodiac sign for March 21", "en")[1])
+        self.assertIn("Capricorne", self.first("signe du zodiaque 1er janvier")[1])
+        self.assertEqual(self.first("pierre de naissance de mai")[1], "émeraude")
+        self.assertIn("opal", self.first("birthstone for October", "en")[1])
+        self.assertEqual(self.first("noces de 10 ans")[1], "noces d'étain")
+        self.assertEqual(self.first("anniversaire de mariage 25 ans")[1], "noces d'argent")
+        self.assertEqual(self.first("25th wedding anniversary", "en")[1], "silver anniversary")
+        self.assertEqual(self.first("noces d'or")[1], "50 ans")
+        self.assertEqual(self.first("ruby wedding anniversary", "en")[1], "40 years")
+
+    def test_unrelated_queries(self):
+        from symbolic.handlers.print_photo_geo import handle_print_photo_geo
+        from symbolic.handlers.common import Result
+        for q in ("2+2", "dérivée de x^2", "30° en radians", "sin(30°)", "distance entre Paris et Lyon", "capitale de la France",
+                  "100 points de vie", "le format de date", "or et argent", "distance between (1,2) and (3,4)",
+                  "midpoint between (1,2) and (3,4)", "2.5 minutes en secondes", "value of 1 or 2", "45°30' en radians"):
+            self.assertFalse(handle_print_photo_geo(q, Result()), q)
+
+
 if __name__ == "__main__":
     unittest.main()

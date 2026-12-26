@@ -36,8 +36,11 @@ from .handlers.checkdigits import handle_check_digits
 from .handlers.voting import handle_voting
 from .handlers.puzzles import handle_puzzles
 from .handlers.calendars import handle_calendars
+from .handlers.home import handle_home
+from .handlers.health_kitchen import handle_health_kitchen
 from .handlers.gambling import handle_gambling
 from .handlers.wordplay import handle_wordplay
+from .handlers.print_photo_geo import handle_print_photo_geo
 from .handlers.dates import _fridays_13th, handle_date_extras, handle_dates
 from .handlers.everyday import (handle_word_problems, handle_finance_more, handle_angle_conversion, handle_compound_interest, handle_everyday_conversions, handle_everyday_extras,
                                 handle_everyday_more, handle_everyday_phrasings, handle_fraction_of, handle_greeting,
@@ -101,6 +104,7 @@ HANDLERS[:] = [
     handle_greeting,
     handle_weather,
     handle_ephemerides,
+    handle_print_photo_geo,
     handle_geography,
     handle_out_of_scope,
     handle_early_requests,
@@ -116,6 +120,7 @@ HANDLERS[:] = [
     handle_everyday_more,
     handle_everyday_extras,
     handle_everyday_conversions,
+    handle_health_kitchen,
     handle_operations_research,
     handle_signals_electronics,
     handle_check_digits,
@@ -171,6 +176,7 @@ HANDLERS[:] = [
     handle_repeating,
     handle_number_conversions,
     handle_calendars,
+    handle_home,
     handle_date_extras,
     handle_dates,
     handle_geometry_radii,
@@ -580,6 +586,16 @@ _HOMEWORK_RULES = [
     (r"^(?:the\s+)?magnitude\s+(?:of\s+)?(?:the\s+)?(?:vector\s+)?", "norm of "),
     (r"^(?:a\s+|the\s+)?unit\s+vector\s+(?:in\s+the\s+(?:same\s+)?direction\s+of|parallel\s+to|along)\s+(?:the\s+vector\s+)?", "normalize "),
     (r"^(?:(?:write|express|convert|put)\s+)?(.+?)\s+(?:in|into|to)\s+(?:polar|trigonometric|exponential|euler|modulus[- ]argument)\s+form$", r"polar form of \1"),
+    # statistics of a list written with spaces: « écart-type de 2 4 4 4 5 5 7 9 » -> « écart type de 2, 4, 4, … »
+    (r"[ée]cart-types?\b", "écart type"),
+    (r"^((?:moyenne|m[ée]diane|variance|[ée]cart\s+type|mode|[ée]tendue|quartiles?|mean|median|average|standard\s+deviation|"
+     r"range|statisti(?:ques?|cs))(?:\s+(?:de|des|d'|of|for))?\s+)((?:-?\d+(?:\.\d+)?\s+){2,}-?\d+(?:\.\d+)?)$",
+     lambda m: m.group(1) + ", ".join(m.group(2).split())),
+    # « conversion de 255 en hexadécimal », "conversion of 255 to base 16"
+    (r"^conversion\s+(?:de\s+(?:la\s+)?(?:base\s+)?|d')(?=\S+\s+en\s+)", "convertir "),
+    (r"^conversion\s+(?:of\s+)?(?=\S+\s+(?:to|into)\s+)", "convert "),
+    # « pourboire 15 % sur 64 € » -> « pourboire de 15 % sur 64 € »
+    (r"^pourboire\s+(?=\d)", "pourboire de "),
 ]
 _EXERCISE_RULES += _HOMEWORK_RULES
 _GEOMETRY_WORDS = re.compile(r"vecteur|vector|scalaire|vectoriel|colin[ée]aire|orthogon|align|plan\b|plane\b|droite|line\b|"
