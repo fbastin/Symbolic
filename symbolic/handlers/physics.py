@@ -351,6 +351,10 @@ def handle_physics(q, res):
     if re.search(r"loi\s+d'ohm|ohm'?s\s+law", low) or (
             re.search(r"\b(?:r[eé]sistance|tension|intensit[eé]|courant|current|voltage|resistance)\b", low)
             and len({"U", "R", "I"} & set(vals)) == 2):
+        # two voltages (LED: supply and forward voltage) or two resistances (divider): not a plain U = R I question
+        if any(len(vals[k]) > 1 for k in ("U", "R", "I") if k in vals) or \
+                re.search(r"\bled\b|diod|diviseur|divider|triphas|three[- ]phase", low):
+            return False
         known = {k: vals[k][0] for k in ("U", "R", "I") if k in vals}
         if len(known) != 2:
             raise ParseError(T("Donnez deux grandeurs parmi U (V), R (Ω) et I (A)."))
@@ -815,7 +819,7 @@ def handle_physics_more(q, res):
         return True
     # ---- heat: Q = m c ΔT
     if re.search(r"chaleur|[eé]nergie\s+(?:n[eé]cessaire\s+)?pour\s+(?:chauffer|r[eé]chauffer|porter)|chauffer|\bheat\b|warm|"
-                 r"capacit[eé]\s+thermique", low) and "m" in vals:
+                 r"capacit[eé]\s+thermique", low) and "m" in vals and not re.search(r"entropi|entropy", low):
         temps = _temperatures(re.sub(r"(?<![\w.])(\d+(?:\.\d+)?)\s+(?=(?:à|a|to)\s+-?\d+(?:\.\d+)?\s*°)", r"\1 °C ", q))
         mdt = re.search(r"(?:de|by|d'un\s+[eé]cart\s+de|of)\s+(\d+(?:\.\d+)?)\s*(?:°\s*c|k|degr[eé]s?|degrees?)\b", low)
         if len(temps) >= 2:
@@ -836,7 +840,8 @@ def handle_physics_more(q, res):
                     _q(Q / 4184, r"\mathrm{kcal}", "kcal"), note(T("c = %(c)s J/(kg·K) (%(s)s)", c=c, s=subst))])
         return True
     # ---- radioactive decay
-    if re.search(r"demi[- ]vie|half[- ]life|radioacti|d[eé]croissance|decay|carbone\s*14|carbon\s*14|radiocarbon", low):
+    if re.search(r"demi[- ]vie|half[- ]life|radioacti|d[eé]croissance|decay|carbone\s*14|carbon\s*14|radiocarbon", low) and \
+            not re.search(r"plasma|\bdoses?\b|m[eé]dicament|\bdrug|concentration", low):
         if "radiocarbon" in low and not re.search(r"carbon\s*14", low):
             low = low.replace("radiocarbon", "carbon 14 radiocarbon")
         mk = re.search(r"(?:apr[eè]s|after|au\s+bout\s+de)\s+(\d+|deux|trois|quatre|cinq|dix|two|three|four|five|ten)\s+(?:demi[- ]vies|p[eé]riodes|half[- ]lives)", low)
@@ -928,6 +933,19 @@ def handle_physics_more(q, res):
                    [_q(E / 3600000, r"\mathrm{kWh}", "kWh"), _q(E, r"\mathrm{J}", "J")])
         return True
     if re.search(r"\bpuissance\b|\bpower\b", low):
+        mcos = re.search(r"(?:cos\s*(?:φ|ϕ|phi)|facteur\s+de\s+puissance|power\s+factor|pf)\s*(?:=|:|de|of)?\s*(0?\.\d+|1(?:\.0+)?)\b", low)
+        tri = re.search(r"triphas|three[- ]phase|3[- ]phase", low)
+        if "U" in vals and "I" in vals and (mcos or tri):
+            # active power: P = U I cos φ (single phase), √3 U I cos φ (three phase, line voltage and current)
+            U, I = vals["U"][0], vals["I"][0]
+            cphi = sp.nsimplify(mcos.group(1)) if mcos else sp.Integer(1)
+            k_tex, k_txt, k = (r"\sqrt{3}\,", "√3 ", sp.sqrt(3)) if tri else ("", "", 1)
+            P = k * U * I * cphi
+            _phys_interp(res, T("puissance active"), raw, [("U", "U"), ("I", "I")], f"cos φ = {_sci(cphi)[1]}")
+            _phys_pods(res, T("Puissance active"), rf"P = {k_tex}U\, I \cos\varphi", f"P = {k_txt}U I cos φ",
+                       rf"P = {k_tex}{_sci(U)[0]} \times {_sci(I)[0]} \times {_sci(cphi)[0]}", sp.N(P, 15) if tri else P, r"\mathrm{W}", "W",
+                       [_q(sp.N(k * U * I, 15) if tri else k * U * I, r"\mathrm{VA}", "VA", caption=T("puissance apparente"))])
+            return True
         if "U" in vals and "I" in vals:
             U, I = vals["U"][0], vals["I"][0]
             _phys_interp(res, T("puissance électrique"), raw, [("U", "U"), ("I", "I")])

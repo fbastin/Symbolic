@@ -351,6 +351,11 @@ def _integer_pods(n, res, primary):
                                          + " + ".join(str(v) for _, v in parts),
                                          text=" + ".join(sym for sym, _ in parts) + " = " + " + ".join(str(v) for _, v in parts)))
         primary = "bases"
+    if primary == "hex":                 # « 255 en hexadécimal »: the hexadecimal form first, not the binary row
+        a_ = abs(n_int)
+        sign = "-" if n_int < 0 else ""
+        res.add(T("Hexadécimal"), item(latex=rf"{sign}\mathrm{{{hex(a_)[2:].upper()}}}_{{16}}", text=f"{sign}{hex(a_)[2:].upper()}"), primary=True)
+        primary = "bases"
     if primary == "words" and abs(n_int) < 10**18:
         words = [note(pick(french_words(n_int), english_words(n_int)))]
         trad = french_words(n_int, reform=False)

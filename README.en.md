@@ -222,7 +222,10 @@ tests/          end-to-end tests of the engine, the confinement and the translat
 tools/          check_readme.py: runs every example of both READMEs through the engine;
                 golden.py: compares the answers with those of tests/golden.json;
                 run_tests.py: the unit tests on every core;
-                phone_audit.py: shows every example at phone width and reports what sticks out
+                phone_audit.py: shows every example at phone width and reports what sticks out;
+                handler_overlap.py: runs each query through every handler and reports those that also answer
+                (shadowed by an earlier handler), errors that hide a later answer, and competing answers whose
+                numbers differ (--disagree)
 docs/           README screenshots
 deploy/         hosting on slashbin.net (systemd service, script), synchronization with Earth
 ```

@@ -32,7 +32,7 @@ def handle_number_phrases(q, res):
          r"\s*(?:of|de|du)?\s*(.+)$", "factor"),
         (r"^(?:divisors|diviseurs)\s*(?:of|de|du)?\s*(.+)$", "divisors"),
         (r"^(.+?)\s+(?:in|en)\s+(?:binary|binaire)$", "bases"),
-        (r"^(.+?)\s+(?:in|en)\s+(?:hexad[eé]cimal|hex)$", "bases"),
+        (r"^(.+?)\s+(?:in|en)\s+(?:hexad[eé]cimal|hex)$", "hex"),
         (r"^(.+?)\s+(?:in|en|to|into)\s+(?:roman(?:\s+numerals?)?|chiffres\s+romains|romain)$", "roman"),
         (r"^(.+?)\s+(?:in|en)\s+(?:words|lettres|toutes\s+lettres)$", "words"),
         (r"^(?:[eé]crire\s+|write\s+)?(.+?)\s+(?:in|en)\s+(?:words|lettres|toutes\s+lettres)$", "words"),

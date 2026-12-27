@@ -229,7 +229,10 @@ tests/          tests de bout en bout du moteur, du confinement et des traductio
 tools/          check_readme.py : passe chaque exemple des deux README au moteur ;
                 golden.py : compare les réponses à celles de tests/golden.json ;
                 run_tests.py : les tests unitaires sur tous les cœurs ;
-                phone_audit.py : affiche chaque exemple à la largeur d'un téléphone et signale ce qui dépasse
+                phone_audit.py : affiche chaque exemple à la largeur d'un téléphone et signale ce qui dépasse ;
+                handler_overlap.py : passe chaque requête à tous les modules, signale ceux qui répondent aussi
+                (masqués par un module placé avant), les erreurs qui cachent une réponse plus loin, et les
+                réponses concurrentes qui ne donnent pas le même nombre (--disagree)
 docs/           captures d'écran des README
 deploy/         publication sur slashbin.net (service systemd, script), synchronisation avec Earth
 ```

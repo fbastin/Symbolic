@@ -3685,5 +3685,88 @@ class FinanceAstroTests(unittest.TestCase):
         self.assertFalse("ans de Mars" in str(out), "planet age without an age word")
 
 
+class HandlerOverlapTests(unittest.TestCase):
+    """tools/handler_overlap.py, and a query that an early error used to hide."""
+
+    def test_probe(self):
+        import pathlib
+        import sys
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+        import handler_overlap
+        lang, q, out = handler_overlap._probe(("en", "knots to mph 30", 10))
+        self.assertEqual(out[0][:2], ("handle_units", "answer"))
+        self.assertIn("34.5", out[0][2])
+        self.assertEqual(handler_overlap._first_number("≈ 3 992,71 €"), 3992.71)
+        self.assertEqual(handler_overlap._first_number("1,234.5 km"), 1234.5)
+
+    def test_error_no_longer_hides_a_later_answer(self):
+        out = answer("the mean of a normal distribution N(50, 16), find P(X < 46)", "en")
+        self.assertNotIn("error", out)
+        self.assertIn("0.4012936", str(out["pods"]))
+
+
+class SilentErrorTests(unittest.TestCase):
+    """Audit of confident but wrong answers: engine answers and handlers that an earlier handler shadows today."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def direct(self, handler, query, lang="fr"):
+        from symbolic.handlers.common import Result
+        from symbolic.i18n import using
+        res = Result()
+        with using(lang):
+            ok = handler(query, res)
+        if not ok:
+            return None
+        pod = next((p for p in res.pods if isinstance(p, dict) and p.get("primary") and p.get("items")), None)
+        return texts(pod) if pod else ""
+
+    def test_regular_deposits(self):
+        self.assertIn("38\u202f181,56", self.first("épargne de 1000 € par mois pendant 3 ans à 4 %")[1])
+        self.assertIn("31\u202f056,46", self.first("valeur future de 200 € par mois pendant 10 ans à 5 %")[1])
+        self.assertIn("52,092.67", self.first("future value of 100 per month for 20 years at 7%", "en")[1])
+        self.assertIn("1\u202f628,89", self.first("intérêts composés 1000 € à 5 % par an pendant 10 ans")[1])     # a rate « par an » is not a deposit
+
+    def test_yearly_loan_payments(self):
+        self.assertIn("12\u202f329,09", self.first("annuité d'un prêt de 100000 € à 4 % sur 10 ans")[1])
+        self.assertIn("12,329.09", self.first("yearly payment on a 100000 loan at 4% over 10 years", "en")[1])
+        self.assertIn("1\u202f109,20", self.first("prêt de 200000 € au taux annuel de 3 % sur 20 ans")[1])       # still monthly
+        self.assertIn("1\u202f251,56", self.first("prêt immobilier 250 k€ 25 ans 3,5 %")[1])
+
+    def test_successive_discounts_on_a_price(self):
+        self.assertIn("= 153", self.first("remise de 15 % puis 10 % sur 200 €")[1])
+        self.assertIn("= 72", self.first("20% off then 10% off 100", "en")[1])
+        self.assertIn("-1 %", self.first("augmentation de 10 % puis baisse de 10 %")[1])
+
+    def test_shadowed_handlers(self):
+        from symbolic.handlers.algebra import handle_algebra_commands
+        from symbolic.handlers.arithmetic import handle_number_phrases
+        from symbolic.handlers.everyday import handle_compound_interest
+        from symbolic.handlers.physics import handle_physics, handle_physics_more
+        from symbolic.handlers.probability import handle_probability
+        self.assertEqual(self.direct(handle_number_phrases, "255 en hexadécimal"), "FF")
+        self.assertEqual(self.direct(handle_number_phrases, "255 in hex", "en"), "FF")
+        self.assertIsNone(self.direct(handle_physics, "LED resistor 5 V supply, 2 V forward voltage, 20 mA", "en"))
+        self.assertIsNone(self.direct(handle_physics, "pont diviseur de tension 12 V, R1 = 1 kΩ, R2 = 2 kΩ"))
+        self.assertIn("5888.97", self.direct(handle_physics_more, "puissance en triphasé U = 400 V, I = 10 A, cos φ = 0.85"))
+        self.assertIn("1035", self.direct(handle_physics_more, "power factor 0.9 power 230 V 5 A", "en"))
+        self.assertIsNone(self.direct(handle_physics_more, "variation d'entropie pour chauffer 1 kg d'eau de 20 °C à 80 °C"))
+        self.assertIsNone(self.direct(handle_physics_more, "concentration plasmatique dose 500 mg, volume 50 L, demi-vie 6 h, après 12 h"))
+        self.assertIsNone(self.direct(handle_probability, "normal approximation to binomial n = 100, p = 0.5, P(X <= 55)", "en"))
+        self.assertIsNone(self.direct(handle_probability, "quantile à 95 % de la loi normale"))
+        self.assertIn("13\u202f974,14", self.direct(handle_compound_interest, "valeur future de versements de 100 € par mois pendant 10 ans à 3 %"))
+        self.assertIsNone(self.direct(handle_algebra_commands, "inverse de 3 modulo 11"))
+        # what the engine answers for them
+        self.assertIn("150 Ω", self.first("résistance de protection d'une LED 5 V, 2 V, 20 mA")[1])
+        self.assertIn("8 V", self.first("pont diviseur de tension 12 V, R1 = 1 kΩ, R2 = 2 kΩ")[1])
+        self.assertIn("779.469", self.first("variation d'entropie pour chauffer 1 kg d'eau de 20 °C à 80 °C")[1])
+        self.assertIn("1.6448536", self.first("quantile à 95 % de la loi normale")[1])
+        self.assertEqual(self.first("inverse de 3 modulo 11")[1], "4")
+
+
 if __name__ == "__main__":
     unittest.main()

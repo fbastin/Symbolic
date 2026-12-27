@@ -450,8 +450,11 @@ def handle_compound_interest(q, res):
         return False
     rate = re.search(_RATE, q, re.I)
     years = re.search(_YEARS, q, re.I)
+    if rate and years and not simple and _PERIODIC.search(q):
+        # « épargne de 1000 € par mois pendant 3 ans à 4 % »: regular deposits, not a lump sum
+        return _annuity_future_value(q, rate, years, res)
     amt = re.search(r"(?:^|\s|de\s+|of\s+|on\s+)(?P<a>[$€£]?\s*\d[\d\s,.]*?(?:\s*[kKM])?)\s*(?:€|\$|£|euros?|dollars?|EUR|USD|CAD)?"
-                    r"(?=\s+(?:à|a|at|au|plac[eé]s?|invested|pendant|sur|for|over|with|avec|,)|\s*$)", q, re.I)
+                    r"(?=\s+(?:(?:à|a|at|au|plac[eé]s?|invested|pendant|sur|for|over|with|avec)\b|,)|\s*$)", q, re.I)
     if not (rate and years and amt):
         return False
     P = _money_amount(amt.group("a"))
@@ -522,7 +525,7 @@ def handle_loan(q, res):
     rate = re.search(_RATE, q, re.I)
     years = re.search(_YEARS, q, re.I)
     amt = re.search(r"(?P<a>[$€£]?\s*\d[\d\s,.]*?(?:\s*[kKM])?)\s*(?:€|\$|£|euros?|dollars?|EUR|USD|CAD)?"
-                    r"(?=\s+(?:à|a|at|au|loan|mortgage|sur|over|for|pendant|,)|\s*$)", q, re.I)
+                    r"(?=\s+(?:(?:à|a|at|au|loan|mortgage|sur|over|for|pendant)\b|,|\d+\s*(?:ans?|years?|mois|months?)\b)|\s*$)", q, re.I)
     if not (rate and years and amt):
         return False
     P = _money_amount(amt.group("a"))
@@ -530,6 +533,12 @@ def handle_loan(q, res):
         return False
     r = sp.Rational(rate.group("rate").replace(",", ".")) / 100
     t = _years(years)
+    # « annuité d'un prêt », "yearly payment": one payment a year (the default is monthly)
+    yearly = bool(re.search(r"annuit[eé]s?|(?:remboursements?|[eé]ch[eé]ances?|paiements?|versements?)\s+annuel(?:le)?s?|"
+                            r"(?:yearly|annual)\s+(?:payments?|installments?|instalments?|repayments?)|payable\s+(?:annually|yearly)", q, re.I)) \
+        and not re.search(r"mensu|monthly|par\s+mois|per\s+month", q, re.I) and k_after is None
+    if yearly:
+        return _yearly_loan(P, r, t, res)
     n = int(round(float(t * 12)))
     if not 1 <= n <= 1200:
         raise ParseError(T("Durée non prise en charge."))
@@ -587,6 +596,31 @@ def handle_loan(q, res):
     return True
 
 
+def _yearly_loan(P, r, t, res):
+    """Constant yearly payments (annuités constantes)."""
+    n = int(round(float(t)))
+    if not 1 <= n <= 100 or abs(float(t) - n) > 1e-9:
+        raise ParseError(T("Annuités : donnez une durée en années entières (1 à 100 ans)."))
+    A = P / n if r == 0 else P * r / (1 - (1 + r) ** (-n))
+    total = A * n
+    res.interpretation(rf"P = {_fmt_money(P, True)},\ r = {float(r) * 100:g}\,\%,\ n = {n}" + T(r"\ \text{ans}"),
+                       f"P = {_fmt_money(P)}, r = {float(r) * 100:g} %, n = {n} " + T("ans"))
+    res.add(T("Annuité"), item(latex=rf"A = P\,\frac{{r}}{{1 - (1 + r)^{{-n}}}} \approx {_fmt_money(A, True)}",
+                               text=f"A = P r / (1 − (1 + r)^−n) ≈ {_fmt_money(A)}"), primary=True)
+    res.add(T("Coût total"), [item(latex=rf"{T(r'\text{total remboursé}')} \approx {_fmt_money(total, True)}",
+                                   text=f"{T('total remboursé')} ≈ {_fmt_money(total)}"),
+                              item(latex=rf"{T(r'\text{intérêts}')} \approx {_fmt_money(total - P, True)}",
+                                   text=f"{T('intérêts')} ≈ {_fmt_money(total - P)}")])
+    bal, rows = float(P), []
+    for y in range(1, n + 1):
+        it = bal * float(r)
+        bal -= float(A) - it
+        rows.append(f"{y}{colon()}{_fmt_money(max(bal, 0.0))}")
+    res.add(T("Capital restant dû"), note(pick(" ; ", "; ").join(rows[:12]) + (" …" if n > 12 else "")))
+    res.add(T("Remarque"), note(T("Une échéance par an ; pour des mensualités, écrivez « mensualité ».")))
+    return True
+
+
 _PERIODIC = re.compile(r"(?P<a>\d[\d\s,.]*?)\s*(?:€|\$|£|euros?|dollars?)?\s+(?:par|per|a|each|every|chaque)\s+"
                        r"(?P<p>an|ann[eé]e|year|mois|month|trimestre|quarter)\b", re.I)
 _INITIAL = re.compile(r"(?:investissement|mise|co[uû]t|d[eé]pense)\s+initiale?\s+(?:de\s+)?(?P<i>\d[\d\s,.]*?)\s*(?:€|\$|£|euros?|dollars?)?(?=\s|,|$)|"
@@ -632,6 +666,33 @@ def _annuity_present_value(q, rate, years, res):
                                       caption=T("sans actualisation")))
         if re.search(r"\bnette?\b|\bnet\b|\bvan\b|\bnpv\b", q, re.I):
             res.add(T("Remarque"), note(T("Sans investissement initial, la VAN est la valeur actuelle des versements ; ajoutez « investissement initial 3000 € » pour la déduire.")))
+    return True
+
+
+def _annuity_future_value(q, rate, years, res):
+    """« épargne de 1000 € par mois pendant 3 ans à 4 % », "future value of 100 per month for 20 years at 7%": a deposit at the end of
+    each period, interest compounded at the same frequency (r / k per period)."""
+    m = _PERIODIC.search(q)
+    a = _money_amount(m.group("a"))
+    if a is None or a <= 0:
+        return False
+    k = {"an": 1, "annee": 1, "année": 1, "year": 1, "mois": 12, "month": 12, "trimestre": 4, "quarter": 4}[m.group("p").lower()]
+    r_year = float(rate.group("rate").replace(",", ".")) / 100
+    i = r_year / k
+    n = int(round(float(_years(years)) * k))
+    if n < 1 or n > 1200:
+        raise ParseError(T("Durée de 1 à 100 ans."))
+    fv = float(a) * n if i == 0 else float(a) * ((1 + i) ** n - 1) / i
+    paid = float(a) * n
+    cur = _cur(q)
+    res.interpretation(rf"a = {_money_t(a, cur, True)},\ n = {n},\ r = {r_year * 100:g}\,\%\ / \text{{{T('an')}}}",
+                       f"a = {_money_t(a, cur)}, n = {n}, r = {r_year * 100:g} % / {T('an')}")
+    res.add(T("Valeur acquise"), item(latex=rf"V_n = a\,\frac{{(1 + i)^n - 1}}{{i}} = {_fmt_money(a, True)} \times \frac{{{1 + i:.6g}^{{{n}}} - 1}}{{{i:.6g}}} \approx {_money_t(fv, cur, True)}",
+                                      text=f"Vn = a ((1 + i)^n − 1) / i = {_fmt_money(a)} × ({1 + i:.6g}^{n} − 1) / {i:.6g} ≈ {_money_t(fv, cur)}",
+                                      caption=T("versements constants en fin de période")), primary=True)
+    res.add(T("Total versé"), item(latex=_money_t(paid, cur, True), text=_money_t(paid, cur)))
+    res.add(T("Intérêts gagnés"), item(latex=_money_t(fv - paid, cur, True), text=_money_t(fv - paid, cur)))
+    res.add(T("Remarque"), note(T("Taux annuel divisé par le nombre de versements par an (%(k)s), intérêts capitalisés à chaque versement.", k=k)))
     return True
 
 
@@ -1277,9 +1338,16 @@ def handle_everyday_extras(q, res):
             factors.append((1 + sign * v / 100, bool(down)))
         mult = sp.Mul(*[f for f, _ in factors])
         change = (mult - 1) * 100
+        # « remise de 15 % puis 10 % sur 200 € »: a base amount (the one number not followed by %) gives the final value
+        bases = list(re.finditer(r"(?<![\d.,])(\d+(?:[.,]\d+)?)(?![\d.,]*\s*%)", low))
+        base = sp.nsimplify(bases[0].group(1).replace(",", ".")) if len(bases) == 1 else None
         res.interpretation(r" \times ".join(_pct_num(f) for f, _ in factors), " × ".join(_pct_num(f) for f, _ in factors))
+        if base is not None:
+            final = base * mult
+            res.add(T("Valeur finale"), item(latex=rf"{_pct_num(base)} \times {_pct_num(mult)} = {_money(final)}",
+                                             text=f"{_pct_num(base)} × {_pct_num(mult)} = {_money(final)}"), primary=True)
         res.add(T("Variation globale"), item(latex=rf"{'+' if change > 0 else ''}{_pct_num(change)}\,\%", text=f"{'+' if change > 0 else ''}{_pct_num(change)} %"),
-                primary=True)
+                primary=base is None)
         res.add(T("Coefficient multiplicateur global"), item(latex=r" \times ".join(_pct_num(f) for f, _ in factors) + f" = {_pct_num(mult)}",
                                                              text=" × ".join(_pct_num(f) for f, _ in factors) + f" = {_pct_num(mult)}"))
         res.add(T("Remarque"), note(T("Les pourcentages successifs se multiplient : ils ne s'additionnent pas.")))

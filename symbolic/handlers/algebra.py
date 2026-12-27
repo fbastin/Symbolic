@@ -149,7 +149,7 @@ def handle_algebra_commands(q, res):
     if m:
         return _complete_square_pods(_function_text(m.group(1)), res)
     m = _lead_cmd(q, r"(?:fonction\s+)?r[eé]ciproque|inverse\s+function|inverse")
-    if m:
+    if m and not re.search(r"\bmod(?:ulo)?\b", q, re.I):          # « inverse de 3 modulo 11 » is modular arithmetic
         return _inverse_function_pods(_function_text(m.group(1)), res)
     return False
 

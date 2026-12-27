@@ -208,6 +208,10 @@ def handle_probability(q, res):
         name, kind, ptext, rest = "X", _dist_kind(m.group(1)), m.group(2), q[:m.start()] + q[m.end():]
     if kind is None:
         return False
+    # « approximation normale d'une binomiale », « quantile à 95 % de la loi normale »: other questions, left to later handlers
+    if re.search(r"approximation|approximat|\bquantiles?\b|\bfractiles?\b|percentiles?|centiles?|inverse\s+(?:cdf|normal)|"
+                 r"valeur\s+critique|critical\s+value", q, re.I):
+        return False
     X, dist_tex, dist_txt = _make_dist(kind, _dist_params(kind, ptext), name)
     ev = re.search(r"P\s*\(([^()]*)\)", rest)
     event = _event(ev.group(1), X, name) if ev else None

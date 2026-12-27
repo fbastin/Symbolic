@@ -36,6 +36,8 @@ def handle_statistics(q, res):
         m = _lead_cmd(q, pat)
         if not m:
             continue
+        if re.search(r"distribution|\bloi\b|\bN\s*\(|\bP\s*\(", m.group(1), re.I):   # « the mean of a normal distribution N(50, 16), find P(…) »
+            return False
         nums = _number_list(m.group(1))
         if nums is None:
             return False
