@@ -1,7 +1,8 @@
-"""Run every example query of the READMEs' capability tables through the engine.
+"""Run every example query of the READMEs' capability tables, and of the full lists in docs/, through the engine.
 
-    python3 tools/check_readme.py                 # README.md (French) and README.en.md (English)
-    python3 tools/check_readme.py README.en.md    # one file
+    python3 tools/check_readme.py                       # README.md, README.en.md, docs/exemples.md, docs/examples.md
+    python3 tools/check_readme.py README.en.md          # one file
+    python3 tools/check_readme.py docs/exemples.md
 
 An example fails when the engine gives an error, no result, a computation cut short, no steps although the
 query asks for them, or text in the other language (the leak detectors of tests/test_i18n.py). An example cut
@@ -19,16 +20,21 @@ import warnings
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
-SECTIONS = {"README.md": ("fr", "## Ce qu'il sait faire"), "README.en.md": ("en", "## What it can do")}
+# file -> (language, heading where the examples start); the tables of a README stop at the next heading, those of the
+# lists in docs/ run to the end of the file
+SECTIONS = {"README.md": ("fr", "## Ce qu'il sait faire"), "README.en.md": ("en", "## What it can do"),
+            "docs/exemples.md": ("fr", "# Exemples"), "docs/examples.md": ("en", "# Examples")}
 STEPS = re.compile(r"step by step|show steps|[ée]tape par [ée]tape|pas à pas|^[ée]tapes\s*:", re.I)
 
 
 def examples(path):
     """(lang, query) for each backticked span of the capability table of ``path``."""
-    lang, start = SECTIONS[path.name]
+    name = path.resolve().relative_to(ROOT).as_posix()
+    lang, start = SECTIONS[name]
     text = path.read_text()
     text = text[text.index(start):]
-    text = text[:text.index("\n#", 1)]
+    if not name.startswith("docs/"):
+        text = text[:text.index("\n#", 1)]
     found = []
     for line in text.splitlines():
         if line.startswith("|") and not line.startswith("|---"):
