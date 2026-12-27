@@ -274,6 +274,8 @@ def prose_texts(o, key=""):
     """Every piece of prose in an answer, wherever it sits in the JSON: titles, captions, plain and plain-text items,
     steps, plot captions and labels, errors and warnings; inline formulas \\( \\) are left out."""
     if isinstance(o, dict):
+        if "lang" in o:                 # an item quoting another language on purpose (French verb forms on the English page)
+            return
         for k, v in o.items():
             if k not in SKIP_KEYS:
                 yield from prose_texts(v, k)

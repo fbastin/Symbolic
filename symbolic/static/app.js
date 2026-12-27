@@ -286,6 +286,7 @@
       if (it.plain !== undefined) {
         const p = document.createElement("p");
         p.className = "plain";
+        if (it.lang) p.lang = it.lang;
         p.textContent = it.plain;
         row.appendChild(p);
       } else {

@@ -841,11 +841,51 @@ def _rate(text, names):
     return v / 100 if (m.group(2) or abs(v) >= 1) else v
 
 
+def _fisher_pair(low):
+    """(nominal, inflation) when written « taux réel 5 % inflation 3 % » (the unnamed rate is the nominal one) or "5% nominal 3% inflation"
+    (labels after the numbers)."""
+    pcts = [(m.start(), m.end(), _rat(m.group(1)) / 100) for m in re.finditer(rf"{_N}\s*(?:%|pour\s*cent|percent)", low)]
+    if len(pcts) != 2:
+        return None, None
+    labels = {"nom": [m.start() for m in re.finditer(r"nominal", low)], "inf": [m.start() for m in re.finditer(r"inflation", low)]}
+
+    def after(lab):          # the percentage written right after the label
+        for p in labels[lab]:
+            for s, e, v in pcts:
+                if 0 <= s - p <= len("inflation") + 8 and not re.search(r"\d", low[p:s]):
+                    return v
+        return None
+
+    def before(lab):         # the percentage written right before the label
+        for p in labels[lab]:
+            for s, e, v in pcts:
+                if 0 <= p - e <= 6:
+                    return v
+        return None
+
+    if labels["nom"] and labels["inf"]:
+        b_n, b_i = before("nom"), before("inf")
+        if b_n is not None and b_i is not None and b_n != b_i:
+            return b_n, b_i
+        return None, None
+    if labels["inf"]:
+        v = after("inf")
+        if v is None:
+            v = before("inf")
+        if v is None:
+            return None, None
+        others = [x for _, _, x in pcts if x != v] or [v]
+        return (others[0], v) if len(pcts) == 2 else (None, None)
+    return None, None
+
+
 def _fisher_rate(q, low, res):
     if not re.search(r"taux\s+(?:d'int[eé]r[eê]t\s+)?r[eé]els?|real\s+(?:interest\s+)?rates?|[eé]quation\s+de\s+fisher|fisher\s+(?:equation|effect)|effet\s+fisher", low):
         return False
     i = _rate(low, r"nominal(?:e)?|taux\s+nominal|nominal\s+rate")
     pi = _rate(low, r"inflation|taux\s+d'inflation")
+    if i is None or pi is None:
+        i, pi = _fisher_pair(low)
     if i is None or pi is None:
         if re.search(r"\d", low):
             raise ParseError(T("Donnez le taux nominal et l'inflation, par ex. « taux d'intérêt réel nominal 5 % inflation 2 % »."))

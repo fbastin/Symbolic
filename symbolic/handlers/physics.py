@@ -836,7 +836,9 @@ def handle_physics_more(q, res):
                     _q(Q / 4184, r"\mathrm{kcal}", "kcal"), note(T("c = %(c)s J/(kg·K) (%(s)s)", c=c, s=subst))])
         return True
     # ---- radioactive decay
-    if re.search(r"demi[- ]vie|half[- ]life|radioacti|d[eé]croissance|decay|carbone\s*14|carbon\s*14", low):
+    if re.search(r"demi[- ]vie|half[- ]life|radioacti|d[eé]croissance|decay|carbone\s*14|carbon\s*14|radiocarbon", low):
+        if "radiocarbon" in low and not re.search(r"carbon\s*14", low):
+            low = low.replace("radiocarbon", "carbon 14 radiocarbon")
         mk = re.search(r"(?:apr[eè]s|after|au\s+bout\s+de)\s+(\d+|deux|trois|quatre|cinq|dix|two|three|four|five|ten)\s+(?:demi[- ]vies|p[eé]riodes|half[- ]lives)", low)
         if mk:
             k = _COUNT_WORDS.get(mk.group(1)) or int(mk.group(1))
@@ -869,6 +871,24 @@ def handle_physics_more(q, res):
                                                  _q(sp.N(lam * 31557600, 15), r"\mathrm{an^{-1}}" if pick("fr", "en") == "fr" else r"\mathrm{yr^{-1}}",
                                                     pick("an⁻¹", "yr⁻¹"))])
             res.add(T("Définition"), note(T("Durée au bout de laquelle la moitié des noyaux d'un échantillon se sont désintégrés.")))
+            return True
+        mp = re.search(r"(\d+(?:\.\d+)?)\s*%", low)
+        if t is None and mp and re.search(r"\breste|restant|remaining|\bleft\b|subsiste|encore", low):
+            # dating: « carbone 14 : il reste 25 % » -> t = T½ log₂(100 / p)
+            pct = sp.Rational(mp.group(1))
+            if not 0 < pct < 100:
+                raise ParseError(T("Pourcentage restant strictement entre 0 et 100 %."))
+            ages = half * sp.log(100 / pct) / sp.log(2)
+            label = pick(name, {"carbone 14": "carbon 14", "iode 131": "iodine 131", "césium 137": "caesium 137"}.get(name, name)) if name \
+                else T("demi-vie donnée")
+            res.interpretation(rf"\text{{{T('datation')} ({label}), {T('il reste')}}}\ {_sci(pct)[0]}\,\%",
+                               f"{T('datation')} ({label}), {T('il reste')} {_sci(pct)[1]} %")
+            res.add(T("Âge"), [item(latex=rf"t = T_{{1/2}} \log_2\frac{{100}}{{{_sci(pct)[0]}}}", text=f"t = T½ log₂(100 / {_sci(pct)[1]})"),
+                               _duration_text(ages)], primary=True)
+            res.add(T("Nombre de demi-vies"), _q(sp.N(sp.log(100 / pct) / sp.log(2), 15), "", ""))
+            res.add(T("Données"), [_duration_text(half, T("demi-vie"))])
+            if name == "carbone 14":
+                res.add(T("Remarque"), note(T("Âge radiocarbone brut, sans calibration ; la méthode vaut jusqu'à environ 50 000 ans.")))
             return True
         if t is None:
             raise ParseError(T("Précisez la durée écoulée, par ex. « après 1000 ans »."))
@@ -2111,8 +2131,116 @@ def _strip_primary(res):
                 it["text"] = it["text"].rstrip()
 
 
+def _planet_age(low, res):
+    """« âge sur Mars 30 ans », "how old am I on Jupiter if I am 40": the age counted in orbits of that planet (sidereal periods)."""
+    if not re.search(r"(?:\b[aâ]ge\b|\bold\b|\bj'ai\b|\bi\s+am\b|\bi'm\b|anniversaires?|birthdays?)", low):
+        return False
+    pm = re.search(r"\b(?:sur|on)\s+" + _PLANET_RE, low)
+    am = re.search(r"(\d+(?:\.\d+)?)\s*(?:ans|an|years?(?:\s+old)?|yo)\b", low) or re.search(r"(?:i\s+am|j'ai|age|[aâ]ge)\s+(?:de\s+)?(\d+(?:\.\d+)?)\b", low)
+    if not (pm and am):
+        return False
+    key = _PLANET_KEY[pm.group(1)]
+    if key == "Lune":
+        return False
+    age = sp.Rational(am.group(1))
+    if age <= 0 or age > 150:
+        raise ParseError(T("Âge entre 0 et 150 ans."))
+    _age_s = f"{float(age):g}"
+    P = _ORBIT_DAYS[key] / _ORBIT_DAYS["Terre"]          # Earth years per orbit
+    planet_age = age / P
+    name = _planet_name(key)
+    res.interpretation(rf"\text{{{name}}},\ {_age_s}\ \text{{{T('ans terrestres')}}}", f"{name}, {_age_s} {T('ans terrestres')}")
+    res.add(T("Âge sur %(p)s", p=name), item(latex=rf"\frac{{{_age_s}}}{{{float(P):.6g}}} \approx {float(planet_age):.4g}\ \text{{{T('ans de %(p)s', p=name)}}}",
+                                              text=f"{_age_s} / {float(P):.6g} ≈ {float(planet_age):.4g} {T('ans de %(p)s', p=name)}",
+                                              caption=T("une année de %(p)s = %(d)s jours terrestres", p=name, d=f"{float(_ORBIT_DAYS[key]):g}")), primary=True)
+    rows = []
+    for other in ("Mercure", "Vénus", "Mars", "Jupiter", "Saturne", "Uranus", "Neptune"):
+        a = age / (_ORBIT_DAYS[other] / _ORBIT_DAYS["Terre"])
+        rows.append(item(latex=rf"\text{{{_planet_name(other)}}} : {float(a):.4g}", text=f"{_planet_name(other)}{colon()}{float(a):.4g}"))
+    res.add(T("Sur les autres planètes"), rows)
+    res.add(T("Remarque"), note(T("Âge compté en révolutions autour du Soleil (périodes sidérales) ; un jour de la planète est une autre durée.")))
+    return True
+
+
+# Eclipses 2026–2030 (dates in UT of greatest eclipse; NASA/Espenak canon). Type keys: total, annular, partial, penumbral.
+_ECLIPSES_SOLAR = [((2026, 2, 17), "annular", "Antarctique", "Antarctica"),
+                   ((2026, 8, 12), "total", "Groenland, Islande, Espagne", "Greenland, Iceland, Spain"),
+                   ((2027, 2, 6), "annular", "Chili, Argentine, Atlantique, Afrique de l'Ouest", "Chile, Argentina, Atlantic, West Africa"),
+                   ((2027, 8, 2), "total", "Espagne (sud), Afrique du Nord, Égypte, Arabie", "southern Spain, North Africa, Egypt, Arabia"),
+                   ((2028, 1, 26), "annular", "Équateur, Pérou, Brésil, Espagne, Portugal", "Ecuador, Peru, Brazil, Spain, Portugal"),
+                   ((2028, 7, 22), "total", "Australie, Nouvelle-Zélande", "Australia, New Zealand"),
+                   ((2029, 1, 14), "partial", "Amérique du Nord", "North America"),
+                   ((2029, 6, 12), "partial", "Arctique, Scandinavie, Amérique du Nord", "Arctic, Scandinavia, North America"),
+                   ((2029, 7, 11), "partial", "sud de l'Amérique du Sud", "southern South America"),
+                   ((2029, 12, 5), "partial", "sud de l'Amérique du Sud, Antarctique", "southern South America, Antarctica"),
+                   ((2030, 6, 1), "annular", "Afrique du Nord, Grèce, Turquie, Russie, Japon", "North Africa, Greece, Turkey, Russia, Japan"),
+                   ((2030, 11, 25), "total", "Afrique australe, Australie", "southern Africa, Australia")]
+_ECLIPSES_LUNAR = [((2026, 3, 3), "total", "Asie de l'Est, Australie, Pacifique, Amériques", "East Asia, Australia, Pacific, Americas"),
+                   ((2026, 8, 28), "partial", "Amériques, Europe, Afrique", "Americas, Europe, Africa"),
+                   ((2027, 2, 20), "penumbral", "", ""), ((2027, 7, 18), "penumbral", "", ""), ((2027, 8, 17), "penumbral", "", ""),
+                   ((2028, 1, 12), "partial", "", ""), ((2028, 7, 6), "partial", "", ""), ((2028, 12, 31), "total", "", ""),
+                   ((2029, 6, 26), "total", "Amériques, Europe, Afrique", "Americas, Europe, Africa"),
+                   ((2029, 12, 20), "total", "Amériques, Europe, Afrique, Asie", "Americas, Europe, Africa, Asia"),
+                   ((2030, 6, 15), "partial", "", ""), ((2030, 12, 9), "penumbral", "", "")]
+
+
+def _eclipse_type(kind, solar):
+    return {("total", True): T("éclipse totale de Soleil"), ("annular", True): T("éclipse annulaire de Soleil"), ("partial", True): T("éclipse partielle de Soleil"),
+            ("total", False): T("éclipse totale de Lune"), ("partial", False): T("éclipse partielle de Lune"), ("penumbral", False): T("éclipse pénombrale de Lune")}[(kind, solar)]
+
+
+def _eclipses(low, res):
+    if not re.search(r"[eé]clipses?", low) or not re.search(r"prochaines?|next|upcoming|[àa]\s+venir|quand|when|dates?|liste|list|calendrier|"
+                                                          r"calendar|\b(?:19|20|21)\d\d\b", low):
+        return False
+    import datetime as _dt
+    from .dates import _date_long
+    solar = bool(re.search(r"solaires?|soleil|solar|sun", low))
+    lunar = bool(re.search(r"lune|lunaires?|lunar|moon", low))
+    year = re.search(r"\b(20\d\d)\b", low)
+    today = _dt.date.today()
+    events = ([(d, k, fr, en, True) for d, k, fr, en in _ECLIPSES_SOLAR] if solar or not lunar else []) + \
+             ([(d, k, fr, en, False) for d, k, fr, en in _ECLIPSES_LUNAR] if lunar or not solar else [])
+    events.sort()
+    if year:
+        y = int(year.group(1))
+        if not 2026 <= y <= 2030:
+            raise ParseError(T("Table des éclipses disponible de 2026 à 2030."))
+        chosen = [e for e in events if e[0][0] == y]
+        title = T("Éclipses en %(y)s", y=y)
+    else:
+        chosen = [e for e in events if _dt.date(*e[0]) >= today]
+        if not chosen:
+            raise ParseError(T("Table des éclipses disponible de 2026 à 2030."))
+        nxt = chosen[0]
+        chosen = chosen[:6]
+        title = None
+
+    def line(e):
+        d, k, fr_, en_, is_solar = e
+        where = pick(fr_, en_)
+        date_s = _date_long(_dt.date(*d))
+        txt = f"{date_s} — {_eclipse_type(k, is_solar)}" + (f" ({where})" if where else "")
+        return note(txt)
+
+    res.interpretation(rf"\text{{{T('éclipses')}}}", T("éclipses"))
+    if title is None:
+        d, k, fr_, en_, is_solar = nxt
+        days = (_dt.date(*d) - today).days
+        extra = [note(T("Éclipse pénombrale : la Lune s'assombrit à peine, c'est difficile à voir à l'œil nu."))] if k == "penumbral" else []
+        res.add(T("Prochaine éclipse"), [line(nxt), note(T("dans %(n)s jours", n=days))] + extra, primary=True)
+        res.add(T("Suivantes"), [line(e) for e in chosen[1:]] or [note("—")])
+    else:
+        res.add(title, [line(e) for e in chosen] or [note(T("Aucune éclipse de ce type cette année-là."))], primary=True)
+    res.add(T("Remarque"), note(T("Table des éclipses de 2026 à 2030 (dates en temps universel, canon de la NASA). La visibilité indiquée est la région principale : "
+                                  "une éclipse de Lune se voit de toute la moitié de la Terre où il fait nuit.")))
+    return True
+
+
 def handle_astronomy(q, res):
     low = q.lower().replace("’", "'")
+    if _planet_age(low, res) or _eclipses(low, res):
+        return True
     if not re.search(r"g[eé]o(?:stationnaire|synchrone)|geo(?:stationary|synchronous)|parallaxe?|magnitude|schwarzschild|horizon\s+des\s+[eé]v[eé]nements|"
                      r"event\s+horizon|hubble|r[eé]cession|recession|d[eé]calage\s+(?:spectral\s+)?vers\s+le\s+rouge|redshift|luminosit|"
                      r"synodi|lumi[eè]re|light|gravit|pesanteur", low):

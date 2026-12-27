@@ -329,7 +329,12 @@ _EXTRA_SPECIES = {"acide fluorhydrique": "HF", "hydrofluoric acid": "HF", "acide
                   "acide méthanoïque": "HCOOH", "acide éthanoïque": "CH3COOH", "acide bromhydrique": "HBr",
                   "acide iodhydrique": "HI", "acide perchlorique": "HClO4", "hydroxyde de calcium": "Ca(OH)2", "chaux": "Ca(OH)2",
                   "acide benzoïque": "C6H5COOH", "benzoic acid": "C6H5COOH", "acide cyanhydrique": "HCN",
-                  "hydroxyde de lithium": "LiOH", "vinaigre": "CH3COOH", "vinegar": "CH3COOH"}
+                  "hydroxyde de lithium": "LiOH", "vinaigre": "CH3COOH", "vinegar": "CH3COOH",
+                  "sulfate de cuivre": "CuSO4", "sulfate de cuivre ii": "CuSO4", "copper sulfate": "CuSO4", "copper(ii) sulfate": "CuSO4",
+                  "permanganate de potassium": "KMnO4", "potassium permanganate": "KMnO4", "nitrate d'argent": "AgNO3",
+                  "silver nitrate": "AgNO3", "chlorure de potassium": "KCl", "potassium chloride": "KCl",
+                  "carbonate de sodium": "Na2CO3", "sodium carbonate": "Na2CO3", "bicarbonate de soude": "NaHCO3",
+                  "baking soda": "NaHCO3", "sulfate de fer": "FeSO4", "iron sulfate": "FeSO4"}
 _CONC = r"(?P<c>\d+(?:\.\d+)?(?:\s*(?:[eE]|[×x*]\s*10\^)\s*-?\d+)?)\s*(?P<cu>mol\s*/\s*l|mol\s*\.\s*l\s*\^?\s*-1|mol\s*l\s*\^?\s*-1|mmol\s*/\s*l|m(?![a-z]))"
 
 
@@ -441,7 +446,81 @@ def handle_solutions(q, res):
         res.add(T("Données"), [_q(M, r"\mathrm{g/mol}", "g/mol", caption=T("masse molaire de %(f)s", f=f)),
                                _q(n, r"\mathrm{mol}", "mol", caption=T("quantité de matière"))])
         return True
+    if _prepare(q, low, res) or _mass_conc(low, res) or _ppm(low, res):
+        return True
     return False
+
+
+_V_U = r"(?P<v>\d+(?:\.\d+)?)\s*(?P<vu>ml|cl|dl|l|litres?|liters?)"
+_C_U = r"(?P<c>\d+(?:\.\d+)?)\s*(?P<cu>mol\s*/\s*l|mol\.l-1|mmol\s*/\s*l|m(?![a-z/]))"
+
+
+def _prepare(q, low, res):
+    """Mass of solute to weigh: « masse de NaCl pour 250 ml à 0,1 mol/L », "how to make 250 ml of 0.1 M NaCl"."""
+    m = (re.match(rf"^(?:quelle\s+)?(?:masse|mass)\s+(?:de\s+|d'\s*|of\s+)(?P<s>.+?)\s+(?:pour|for|to\s+make|needed\s+(?:for|to\s+make))\s+(?:pr[eé]parer\s+)?"
+                  rf"{_V_U}\s+(?:de\s+solution\s+|of\s+solution\s+)?(?:à|a|of|at)\s+{_C_U}\s*\??$", low)
+         or re.match(rf"^(?:pr[eé]parer|prepare|how\s+(?:do\s+i|to)\s+(?:make|prepare)|make)\s+{_V_U}\s+(?:de\s+|d'\s*|of\s+)?(?:(?:une\s+)?solution\s+(?:de\s+|d'\s*|of\s+))?"
+                     rf"(?P<s>.+?)\s+(?:à|a|at)\s+{_C_U}\s*\??$", low)
+         or re.match(rf"^(?:pr[eé]parer|prepare|how\s+(?:do\s+i|to)\s+(?:make|prepare)|make)\s+{_V_U}\s+(?:de\s+|d'\s*|of\s+)?(?:(?:une\s+)?solution\s+)?(?:à|a|at\s+)?"
+                     rf"{_C_U}\s+(?:de\s+|d'\s*|of\s+)?(?P<s>.+?)(?:\s+solution)?\s*\??$", low))
+    if not m:
+        return False
+    f = _solute(q[m.start("s"):m.end("s")])
+    if not f:
+        return False
+    V = sp.Rational(m.group("v")) * {"ml": sp.Rational(1, 1000), "cl": sp.Rational(1, 100), "dl": sp.Rational(1, 10)}.get(m.group("vu"), 1)
+    c = sp.Rational(m.group("c")) / (1000 if m.group("cu").startswith("mmol") else 1)
+    if V <= 0 or c <= 0:
+        raise ParseError(T("Le volume et la concentration doivent être positifs."))
+    M = sp.Rational(str(round(chem.molar_mass(chem.parse_formula(f)), 3)))
+    n = c * V
+    mass = n * M
+    res.interpretation(rf"{chem.formula_latex(f)},\; V = {_sci(V)[0]}\ \mathrm{{L}},\; c = {_sci(c)[0]}\ \mathrm{{mol/L}}",
+                       f"{f}, V = {_sci(V)[1]} L, c = {_sci(c)[1]} mol/L")
+    res.add(T("Masse à peser"), [item(latex=rf"m = c\,V\,M = {_sci(c)[0]} \times {_sci(V)[0]} \times {_sci(M)[0]} = {_sci(sp.N(mass, 15))[0]}\ \mathrm{{g}}",
+                                      text=f"m = c V M = {_sci(c)[1]} × {_sci(V)[1]} × {_sci(M)[1]} = {_sci(sp.N(mass, 15))[1]} g")], primary=True)
+    res.add(T("Données"), [_q(M, r"\mathrm{g/mol}", "g/mol", caption=T("masse molaire de %(f)s", f=f)),
+                           _q(n, r"\mathrm{mol}", "mol", caption=T("quantité de matière"))])
+    res.add(T("Mode opératoire"), note(T("Peser le solide, le dissoudre dans un peu d'eau distillée dans une fiole jaugée de %(v)s mL, "
+                                         "compléter jusqu'au trait de jauge puis homogénéiser.", v=_sci(V * 1000)[1])))
+    return True
+
+
+def _mass_conc(low, res):
+    """« concentration massique de 5 g dans 250 ml » (no solute named)."""
+    m = re.match(r"^(?:la\s+|the\s+)?(?:concentration\s+massique|mass\s+concentration)\s+(?:de\s+|d'\s*|of\s+)?(?P<g>\d+(?:\.\d+)?)\s*(?P<gu>mg|kg|g)\s+"
+                 r"(?:dans|in|pour|for)\s+" + _V_U + r"\s*\??$", low)
+    if not m:
+        return False
+    g = sp.Rational(m.group("g")) * {"mg": sp.Rational(1, 1000), "kg": 1000}.get(m.group("gu"), 1)
+    V = sp.Rational(m.group("v")) * {"ml": sp.Rational(1, 1000), "cl": sp.Rational(1, 100), "dl": sp.Rational(1, 10)}.get(m.group("vu"), 1)
+    if V <= 0:
+        raise ParseError(T("Le volume ne peut pas être nul."))
+    res.interpretation(rf"m = {_sci(g)[0]}\ \mathrm{{g}},\; V = {_sci(V)[0]}\ \mathrm{{L}}", f"m = {_sci(g)[1]} g, V = {_sci(V)[1]} L")
+    res.add(T("Concentration massique"), item(latex=rf"C_m = \frac{{m}}{{V}} = \frac{{{_sci(g)[0]}}}{{{_sci(V)[0]}}} = {_sci(g / V)[0]}\ \mathrm{{g/L}}",
+                                              text=f"Cm = m / V = {_sci(g)[1]} / {_sci(V)[1]} = {_sci(g / V)[1]} g/L"), primary=True)
+    res.add(T("Remarque"), note(T("Nommez le soluté (« 5 g de NaCl dans 250 ml ») pour avoir aussi la concentration molaire.")))
+    return True
+
+
+def _ppm(low, res):
+    """ppm <-> mg/L in dilute aqueous solutions."""
+    m = (re.match(r"^(?P<x>\d+(?:\.\d+)?)\s*(?P<u>ppm|mg\s*/\s*l|ppb|[µu]g\s*/\s*l)\s+(?:en|to|in|into)\s+(?P<t>ppm|mg\s*/\s*l|ppb|[µu]g\s*/\s*l)\s*$", low)
+         or re.match(r"^(?P<u>ppm|mg\s*/\s*l|ppb|[µu]g\s*/\s*l)\s+(?:en|to|in|into)\s+(?P<t>ppm|mg\s*/\s*l|ppb|[µu]g\s*/\s*l)\s+(?P<x>\d+(?:\.\d+)?)\s*$", low))
+    if not m:
+        return False
+    base = {"ppm": 1, "mg/l": 1, "ppb": sp.Rational(1, 1000), "µg/l": sp.Rational(1, 1000), "ug/l": sp.Rational(1, 1000)}
+    u, t = re.sub(r"\s+", "", m.group("u")), re.sub(r"\s+", "", m.group("t"))
+    if u == t:
+        return False
+    x = sp.Rational(m.group("x"))
+    y = x * base[u] / base[t]
+    show = {"mg/l": "mg/L", "µg/l": "µg/L", "ug/l": "µg/L"}
+    res.interpretation(rf"\text{{{_sci(x)[1]} {show.get(u, u)} → {show.get(t, t)}}}", f"{_sci(x)[1]} {show.get(u, u)} → {show.get(t, t)}")
+    res.add(T("Résultat"), _q(y, r"\text{" + show.get(t, t) + "}", show.get(t, t)), primary=True)
+    res.add(T("Remarque"), note(T("En solution aqueuse diluée (1 L d'eau ≈ 1 kg), 1 ppm = 1 mg/L et 1 ppb = 1 µg/L ; "
+                                  "pour un gaz, le ppm est une fraction en volume et ne se convertit pas ainsi.")))
+    return True
 
 
 # ================================================================== lycée chemistry: dilution, titration, progress tables, …

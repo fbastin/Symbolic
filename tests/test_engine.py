@@ -3511,5 +3511,179 @@ class MusicNetTests(unittest.TestCase):
                 self.assertNotIn(bad, titles, q)
 
 
+class MolecularLabTests(unittest.TestCase):
+    """Round 23 (part A): DNA, RNA and proteins, blood groups, solution preparation, ppm, radiocarbon dating."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_sequences(self):
+        self.assertEqual(self.first("brin complémentaire de ATGCGT")[1], "TACGCA")
+        self.assertEqual(self.first("reverse complement of ATGCGTAA", "en")[1], "TTACGCAT")
+        self.assertEqual(self.first("transcribe DNA ATGCGTAA to RNA", "en")[1], "AUGCGUAA")
+        self.assertEqual(self.first("transcription du brin matrice TACGGT")[1], "AUGCCA")
+        self.assertTrue(self.first("traduire ARN AUGGCCUAA en protéine")[1].startswith("Met-Ala | MA"))
+        self.assertTrue(self.first("protein encoded by AUGAAACCCGGGUGA", "en")[1].startswith("Met-Lys-Pro-Gly"))
+        self.assertIn("5/9 = 55.56 %", self.first("GC content of ATGCGCGTA", "en")[1])
+
+    def test_blood_groups(self):
+        self.assertEqual(self.first("groupe sanguin parents A et B")[1], "A, B, AB, O")
+        self.assertEqual(self.first("blood type of children of O and AB", "en")[1], "A, B")
+        self.assertIn("Rh− only", str(answer("blood type parents A- and B-", "en")))
+
+    def test_lab(self):
+        self.assertIn("= 1.461 g", self.first("masse de NaCl pour 250 ml à 0,1 mol/L")[1])
+        self.assertIn("= 1.461 g", self.first("how to make 250 ml of 0.1 M NaCl", "en")[1])
+        self.assertIn("= 0.79801 g", self.first("préparer 100 ml de sulfate de cuivre à 0,05 mol/L")[1])
+        self.assertIn("= 20 g/L", self.first("concentration massique de 5 g dans 250 ml")[1])
+        self.assertIn("50 mg/L", self.first("ppm to mg/L 50", "en")[1])
+        self.assertIn("0.2 mg/L", self.first("200 ppb to mg/L", "en")[1])
+
+    def test_dating_and_rewrites(self):
+        self.assertIn("11460", self.first("carbone 14 il reste 25 %")[1].replace(" ", ""))
+        self.assertIn("carbon 14", str(answer("radiocarbon age 60% remaining", "en")))
+        self.assertIn("p² = 0.36", self.first("Hardy-Weinberg q2 = 0.16", "en")[1])
+
+    def test_unrelated(self):
+        from symbolic.handlers.common import Result
+        from symbolic.handlers.molecular import handle_molecular
+        for q in ("x^2 + 1", "traduire hello en français", "complément d'objet direct", "translate 3 units right",
+                  "groupe sanguin le plus rare", "GCD of 12 and 18", "dna"):
+            self.assertFalse(handle_molecular(q, Result()), q)
+
+
+class LanguageTests(unittest.TestCase):
+    """Round 23 (part C): reading and typing speed, syllables, plurals, French conjugation."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_reading_and_typing(self):
+        self.assertIn("8 min 20 s", self.first("reading time of 2000 words", "en")[1])
+        self.assertIn("20 min 50 s", self.first("temps de lecture 5000 mots")[1])
+        self.assertTrue(self.first("durée d'un discours de 1500 mots")[1].startswith("11 min 32 s"))
+        self.assertIn("60 words per minute", self.first("words per minute typing 300 words in 5 minutes", "en")[1])
+        self.assertIn("60 mots par minute", self.first("vitesse de frappe 1500 caractères en 5 minutes")[1])
+
+    def test_syllables(self):
+        self.assertEqual(self.first("nombre de syllabes dans bonjour")[1], "2")
+        self.assertTrue(self.first("combien de syllabes dans « le petit chat dort »")[1].startswith("5 |"))
+        self.assertEqual(self.first("how many syllables in beautiful", "en")[1], "3")
+        self.assertEqual(self.first("syllable count of elephant", "en")[1], "3")
+
+    def test_plurals(self):
+        self.assertEqual(self.first("plural of mouse", "en")[1], "mice")
+        self.assertIn("cacti", self.first("plural of cactus", "en")[1])
+        self.assertIn("children", self.first("what is the plural of child", "en")[1])
+        self.assertIn("chevaux", self.first("pluriel de cheval")[1])
+        self.assertIn("bijoux", self.first("pluriel de bijou")[1])
+        self.assertIn("travaux", self.first("pluriel de travail")[1])
+        self.assertIn("festivals", self.first("pluriel de festival")[1])
+        self.assertIn("yeux", self.first("pluriel d'œil")[1])
+
+    def test_conjugation_forms(self):
+        from symbolic.handlers.language import _conjugate
+        cases = {"aller": ("vais vas va allons allez vont", "irai", "allais", "allé", True),
+                 "finir": ("finis finis finit finissons finissez finissent", "finirai", "finissais", "fini", False),
+                 "appeler": ("appelle appelles appelle appelons appelez appellent", "appellerai", "appelais", "appelé", False),
+                 "acheter": ("achète achètes achète achetons achetez achètent", "achèterai", "achetais", "acheté", False),
+                 "commencer": ("commence commences commence commençons commencez commencent", "commencerai", "commençais", "commencé", False),
+                 "préférer": ("préfère préfères préfère préférons préférez préfèrent", "préférerai", "préférais", "préféré", False),
+                 "envoyer": ("envoie envoies envoie envoyons envoyez envoient", "enverrai", "envoyais", "envoyé", False),
+                 "recevoir": ("reçois reçois reçoit recevons recevez reçoivent", "recevrai", "recevais", "reçu", False),
+                 "vendre": ("vends vends vend vendons vendez vendent", "vendrai", "vendais", "vendu", False),
+                 "devenir": ("deviens deviens devient devenons devenez deviennent", "deviendrai", "devenais", "devenu", True),
+                 "être": ("suis es est sommes êtes sont", "serai", "étais", "été", False)}
+        for verb, (pres, fut, imp, pp, etre) in cases.items():
+            group, aux_etre, participle, forms = _conjugate(verb)
+            self.assertEqual(" ".join(forms["present"]), pres, verb)
+            self.assertEqual(forms["futur"][0], fut, verb)
+            self.assertEqual(forms["imparfait"][0], imp, verb)
+            self.assertEqual((participle, aux_etre), (pp, etre), verb)
+
+    def test_conjugation_answers(self):
+        self.assertIn("je vais | tu vas", self.first("conjugaison du verbe aller au présent")[1])
+        self.assertIn("je finirai", self.first("conjuguer finir au futur")[1])
+        self.assertIn("j'étais", self.first("imparfait de être")[1])
+        self.assertIn("je suis venu(e)", self.first("passé composé de venir")[1])
+        title, text = self.first("conjugate être in the present", "en")
+        self.assertEqual(title, "Present (indicative)")
+        self.assertIn("vous êtes", text)
+        out = answer("conjuguer sortir au passé composé", "en")
+        self.assertIn("Perfect (compound past)", [p["title"] for p in out["pods"]])
+        self.assertIn("error", answer("conjugaison de se laver", "fr"))
+        self.assertIn("error", answer("conjuguer cueillir", "fr"))
+
+    def test_unrelated(self):
+        from symbolic.handlers.common import Result
+        from symbolic.handlers.language import handle_language
+        for q in ("present value of 1000 at 5% for 10 years", "future value of 100 per month at 4% for 10 years", "is 28 a perfect number",
+                  "number of words in \"the cat sat\"", "type of triangle with sides 3 4 5", "future of nature", "le futur de la France",
+                  "complex conjugate of 2 - i", "conjugué de 3 + 4i", "2000 words in pages"):
+            self.assertFalse(handle_language(q, Result()), q)
+
+
+class FinanceAstroTests(unittest.TestCase):
+    """Round 23 (part B): present value of payments, declining-balance depreciation, Fisher phrasings, age on other planets, eclipses."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def all_text(self, query, lang="fr"):
+        return " | ".join(texts(p) for p in answer(query, lang)["pods"])
+
+    def test_present_value_of_payments(self):
+        self.assertIn("3,992.71", self.first("net present value 1000 per year 5 years 8%", "en")[1])
+        self.assertIn("3\u202f992,71", self.first("valeur actuelle de 1000 € par an pendant 5 ans à 8 %")[1])
+        self.assertIn("492,71", self.first("VAN de 1000 € par an pendant 5 ans à 8 % investissement initial 3500 €")[1])
+        self.assertIn("1,435.51", self.first("NPV 500 per month 3 years 6% initial investment 15000", "en")[1])
+        self.assertIn("58,83", self.first("VAN de -1000, 300, 400, 500 à 6 %")[1])          # explicit flows: unchanged
+
+    def test_depreciation(self):
+        self.assertIn("2,000.00", self.first("depreciation straight line 10000 over 5 years", "en")[1])
+        self.assertIn("3\u202f500,00", self.first("amortissement dégressif 10000 sur 5 ans")[1])
+        plan = self.all_text("amortissement dégressif 10000 sur 5 ans")
+        self.assertIn("4 : 1\u202f373,12", plan)                  # switch to straight-line in year 4
+        self.assertIn("5 : 1\u202f373,12", plan)
+        self.assertIn("4,000.00", self.first("double declining balance 10000 5 years", "en")[1])
+        self.assertIn("2,250.00", self.first("150% declining balance depreciation 9000 over 6 years", "en")[1])
+
+    def test_fisher_phrasings(self):
+        for q, lang in (("taux d'intérêt réel 5 % inflation 3 %", "fr"), ("real rate 5% nominal 3% inflation", "en"),
+                        ("real interest rate nominal 5% inflation 3%", "en")):
+            self.assertIn("1.9417 %", self.first(q, lang)[1], q)
+
+    def test_planet_age(self):
+        self.assertIn("15.95", self.first("âge sur Mars 30 ans")[1])
+        self.assertIn("3.372 Jupiter years", self.first("how old am I on Jupiter if I am 40", "en")[1])
+
+    def test_eclipses(self):
+        import datetime as dt
+        from unittest import mock
+        with mock.patch("datetime.date", wraps=dt.date) as d:
+            d.today.return_value = dt.date(2026, 12, 27)
+            self.assertIn("February 6, 2027", self.first("next solar eclipse", "en")[1])
+            self.assertIn("20 février 2027", self.first("prochaine éclipse de Lune")[1])
+        text = self.first("éclipses en 2027")[1]
+        self.assertIn("2 août 2027", text)
+        self.assertIn("éclipse totale de Soleil", text)
+
+    def test_unrelated(self):
+        for q, lang in (("il y a 30 ans sur Mars", "fr"), ("qu'est-ce qu'une éclipse", "fr"), ("1 an sur Mars en jours", "fr")):
+            out = answer(q, lang)
+            self.assertNotIn("éclipses", str(out.get("pods", "")) if "error" in out else texts(out["pods"][0]), q)
+        out = answer("il y a 30 ans sur Mars", "fr")
+        self.assertFalse("ans de Mars" in str(out), "planet age without an age word")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -38,9 +38,11 @@ from .handlers.puzzles import handle_puzzles
 from .handlers.calendars import handle_calendars
 from .handlers.home import handle_home
 from .handlers.everyday_physics import handle_everyday_physics
+from .handlers.molecular import handle_molecular
 from .handlers.health_kitchen import handle_health_kitchen
 from .handlers.gambling import handle_gambling
 from .handlers.wordplay import handle_wordplay
+from .handlers.language import handle_language
 from .handlers.print_photo_geo import handle_print_photo_geo
 from .handlers.dates import _fridays_13th, handle_date_extras, handle_dates
 from .handlers.everyday import (handle_word_problems, handle_finance_more, handle_angle_conversion, handle_compound_interest, handle_everyday_conversions, handle_everyday_extras,
@@ -130,6 +132,7 @@ HANDLERS[:] = [
     handle_puzzles,
     handle_gambling,
     handle_wordplay,
+    handle_language,
     handle_graphs,
     handle_counting_principles,
     handle_coding,
@@ -179,6 +182,7 @@ HANDLERS[:] = [
     handle_calendars,
     handle_home,
     handle_everyday_physics,
+    handle_molecular,
     handle_date_extras,
     handle_dates,
     handle_golden_rectangle,
@@ -600,6 +604,8 @@ _HOMEWORK_RULES = [
     # "jet lag Paris to Tokyo" -> "time difference between Paris and Tokyo"
     (r"^jet\s*lag\s+(?:from\s+|between\s+)?(.+?)\s+(?:to|and)\s+(.+)$", r"time difference between \1 and \2"),
     (r"^(?:d[ée]calage\s+horaire|jet\s*lag)\s+(?:de\s+|entre\s+)?(.+?)\s+(?:à|a|vers|et)\s+(.+)$", r"décalage horaire entre \1 et \2"),
+    # "Hardy-Weinberg q2 = 0.16" -> q^2
+    (r"^(hardy[- ]weinberg.*?\b[pq])2(?=\s*=)", r"\1^2"),
     # « pression des pneus 2,2 bar en psi », "tire pressure 32 psi in bar"
     (r"^(?:pression\s+(?:des\s+pneus|d'un\s+pneu|de\s+gonflage)|tyre\s+pressure|tire\s+pressure)\s+(?:de\s+|of\s+)?(?=\d)", ""),
     # « pourboire 15 % sur 64 € » -> « pourboire de 15 % sur 64 € »

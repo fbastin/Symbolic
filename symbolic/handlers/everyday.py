@@ -441,6 +441,8 @@ def _freq(text):
 
 def handle_compound_interest(q, res):
     simple = re.search(r"int[eé]r[eê]ts?\s+simples?|simple\s+interest", q, re.I) is not None
+    if re.search(r"valeur\s+actuelle|present\s+value|\bvan\b|\bnpv\b", q, re.I):
+        return False                    # handle_present_value
     if not re.search(r"int[eé]r[eê]ts?\s+(?:compos[eé]s|simples?|continus)|compound\s+interest|simple\s+interest|placement|plac[eé]s?|"
                      r"compounding|compounded|capitalisation\s+continue|"
                      r"[eé]pargne|valeur\s+(?:acquise|future)|future\s+value|capital\s+(?:final|acquis)|invest(?:ed|ment|ir)?|"
@@ -585,11 +587,64 @@ def handle_loan(q, res):
     return True
 
 
+_PERIODIC = re.compile(r"(?P<a>\d[\d\s,.]*?)\s*(?:€|\$|£|euros?|dollars?)?\s+(?:par|per|a|each|every|chaque)\s+"
+                       r"(?P<p>an|ann[eé]e|year|mois|month|trimestre|quarter)\b", re.I)
+_INITIAL = re.compile(r"(?:investissement|mise|co[uû]t|d[eé]pense)\s+initiale?\s+(?:de\s+)?(?P<i>\d[\d\s,.]*?)\s*(?:€|\$|£|euros?|dollars?)?(?=\s|,|$)|"
+                      r"initial\s+(?:investment|outlay|cost)\s+(?:of\s+)?[$€£]?\s*(?P<j>\d[\d,.]*)", re.I)
+
+
+def _annuity_present_value(q, rate, years, res):
+    """« valeur actuelle de 1000 € par an pendant 5 ans à 8 % », "net present value 1000 per year 5 years 8%": constant payments at the end
+    of each period; an initial investment, when given, is subtracted (net present value)."""
+    m = _PERIODIC.search(q)
+    if not m:
+        return False
+    a = _money_amount(m.group("a"))
+    if a is None or a <= 0:
+        return False
+    k = {"an": 1, "annee": 1, "année": 1, "year": 1, "mois": 12, "month": 12, "trimestre": 4, "quarter": 4}[m.group("p").lower()]
+    r_year = float(rate.group("rate").replace(",", ".")) / 100
+    i = r_year / k
+    n = int(round(float(_years(years)) * k))
+    if n < 1 or n > 1200:
+        raise ParseError(T("Durée de 1 à 100 ans."))
+    pv = float(a) * n if i == 0 else float(a) * (1 - (1 + i) ** -n) / i
+    mi = _INITIAL.search(q)
+    I0 = float(_money_amount(mi.group("i") or mi.group("j"))) if mi else None
+    cur = _cur(q)
+    res.interpretation(rf"a = {_money_t(a, cur, True)},\ n = {n},\ r = {r_year * 100:g}\,\%\ / \text{{{T('an')}}}"
+                       + (rf",\ I_0 = {_money_t(I0, cur, True)}" if I0 else ""),
+                       f"a = {_money_t(a, cur)}, n = {n}, r = {r_year * 100:g} % / {T('an')}" + (f", I0 = {_money_t(I0, cur)}" if I0 else ""))
+    i_tex = f"{i:.6g}"
+    pv_item = item(latex=rf"V_0 = a\,\frac{{1 - (1 + i)^{{-n}}}}{{i}} = {_fmt_money(a, True)} \times \frac{{1 - {1 + i:.6g}^{{-{n}}}}}{{{i_tex}}} \approx {_money_t(pv, cur, True)}",
+                   text=f"V0 = a (1 − (1 + i)^−n) / i = {_fmt_money(a)} × (1 − {1 + i:.6g}^−{n}) / {i_tex} ≈ {_money_t(pv, cur)}",
+                   caption=T("versements constants en fin de période"))
+    if I0:
+        npv = pv - I0
+        res.add(T("Valeur actuelle nette"), item(latex=rf"\text{{{T('VAN')}}} = V_0 - I_0 \approx {_money_t(npv, cur, True)}", text=f"{T('VAN')} = V0 − I0 ≈ {_money_t(npv, cur)}"),
+                primary=True)
+        res.add(T("Valeur actuelle des versements"), pv_item)
+        res.add(T("Conclusion"), note(T("VAN > 0 : le projet rapporte plus que le taux d'actualisation.") if npv > 0
+                                      else T("VAN < 0 : le projet rapporte moins que le taux d'actualisation.")))
+    else:
+        res.add(T("Valeur actuelle des versements"), pv_item, primary=True)
+        res.add(T("Total versé"), item(latex=_money_t(float(a) * n, cur, True), text=_money_t(float(a) * n, cur),
+                                      caption=T("sans actualisation")))
+        if re.search(r"\bnette?\b|\bnet\b|\bvan\b|\bnpv\b", q, re.I):
+            res.add(T("Remarque"), note(T("Sans investissement initial, la VAN est la valeur actuelle des versements ; ajoutez « investissement initial 3000 € » pour la déduire.")))
+    return True
+
+
 def handle_present_value(q, res):
-    if not re.search(r"valeur\s+actuelle|valeur\s+actualis[eé]e|present\s+value|discounted\s+value|actualis", q, re.I):
+    npv_word = re.search(r"\bvan\b|\bnpv\b", q, re.I)
+    if not (re.search(r"valeur\s+actuelle|valeur\s+actualis[eé]e|present\s+value|discounted\s+value|actualis", q, re.I) or npv_word):
         return False
     rate = re.search(_RATE, q, re.I)
     years = re.search(_YEARS, q, re.I)
+    if rate and years and _annuity_present_value(q, rate, years, res):
+        return True
+    if npv_word and not re.search(r"valeur\s+actuelle|present\s+value|actualis", q, re.I):
+        return False
     amt = re.search(r"(?:de|of|d['’])\s*(?P<a>[$€£]?\s*\d[\d\s,.]*?(?:\s*[kKM])?)\s*(?:€|\$|£|euros?|dollars?|EUR|USD|CAD)?(?=\s)", q, re.I)
     if not (rate and years and amt):
         return False
@@ -1467,6 +1522,53 @@ def _irr(flows):
     return (lo + hi) / 2
 
 
+def _declining_depreciation(low, cur, res):
+    """« amortissement dégressif 10000 sur 5 ans » (French tax coefficients) and "double declining balance 10000 5 years": a fixed rate on
+    the net book value, switching to straight-line on the remaining life when that gives more; full years, no salvage value."""
+    fr = re.search(r"amortissement\s+d[eé]gressif\s+(?:d'un\s+bien\s+de\s+|de\s+)?([\d\s.,]+?)\s*(?:€|\$|£|euros?)?\s+(?:sur|en|pendant)\s+(\d+)\s+ans?", low)
+    en = re.search(r"(?:(double|150\s*%)\s+)?declining[- ]balance(?:\s+depreciation)?\s+(?:of\s+)?[$€£]?\s*([\d,.]+)\s*(?:€|\$|£|dollars?)?\s*(?:over|for|/|in)?\s*(\d+)\s+years?", low)
+    if not (fr or en):
+        return False
+    if fr:
+        C, N = float(_money_amount(fr.group(1))), int(fr.group(2))
+        if N < 3:
+            raise ParseError(T("L'amortissement dégressif fiscal demande une durée d'au moins 3 ans."))
+        coef = 1.25 if N <= 4 else (1.75 if N <= 6 else 2.25)
+        why = T("coefficient fiscal %(c)s pour %(n)s ans (1,25 pour 3 ou 4 ans, 1,75 pour 5 ou 6 ans, 2,25 au-delà)", c=f"{coef:g}", n=N)
+    else:
+        C, N = float(_money_amount(en.group(2))), int(en.group(3))
+        coef = 1.5 if en.group(1) and en.group(1).startswith("150") else 2.0
+        why = T("%(c)s fois le taux linéaire", c=f"{coef:g}")
+    if N < 1 or N > 50 or C <= 0:
+        raise ParseError(T("Durée de 1 à 50 ans et valeur résiduelle inférieure au coût."))
+    rate = coef / N
+    rows, vnc, linear_from = [], C, None
+    for k in range(1, N + 1):
+        dec, lin = vnc * rate, vnc / (N - k + 1)
+        if linear_from is None and lin >= dec:
+            linear_from = k
+        a = lin if linear_from is not None else dec
+        vnc -= a
+        rows.append((k, a, C - vnc, max(vnc, 0.0)))
+    res.interpretation(rf"C = {_money_t(C, cur, True)},\ n = {N},\ t = \frac{{{coef:g}}}{{{N}}} = {rate * 100:.4g}\,\%",
+                       f"C = {_money_t(C, cur)}, n = {N}, t = {coef:g}/{N} = {rate * 100:.4g} %")
+    res.add(T("Première annuité"), item(latex=rf"{_money_t(C, '', True)} \times {rate * 100:.4g}\,\% = {_money_t(rows[0][1], cur, True)}",
+                                        text=f"{_money_t(C, '')} × {rate * 100:.4g} % = {_money_t(rows[0][1], cur)}", caption=why), primary=True)
+    plan = item(latex=r"\begin{array}{c|r|r|r}\text{" + T("année") + r"} & \text{" + T("annuité") + r"} & \text{" + T("cumul") + r"} & \text{"
+                + T("valeur nette") + r"} \\ \hline " + r" \\ ".join(rf"{k} & {_money_t(x, '', True)} & {_money_t(c, '', True)} & {_money_t(v, '', True)}" for k, x, c, v in rows) + r"\end{array}",
+                text=pick(" ; ", "; ").join(f"{k}{colon()}{_money_t(x, '')}" for k, x, _, _ in rows))
+    plan["narrow"] = (r"\begin{array}{c|r|r}\text{" + T("année") + r"} & \text{" + T("annuité") + r"} & \text{" + T("valeur nette") + r"} \\ \hline "
+                      + r" \\ ".join(rf"{k} & {_fmt_money(x, True, False)} & {_fmt_money(v, True, False)}" for k, x, _, v in rows) + r"\end{array}")
+    res.add(T("Plan d'amortissement"), plan)
+    notes = [note(T("Chaque année, annuité = valeur nette × taux ; dès que l'annuité linéaire sur la durée restante est plus forte, on passe au linéaire "
+                    "(ici à partir de l'année %(k)s).", k=linear_from) if linear_from else
+                  T("Chaque année, annuité = valeur nette × taux ; dès que l'annuité linéaire sur la durée restante est plus forte, on passe au linéaire."))]
+    if fr:
+        notes.append(note(T("Années entières : en France, la première annuité est calculée au prorata des mois à partir du mois d'acquisition.")))
+    res.add(T("Remarques"), notes)
+    return True
+
+
 def handle_finance_more(q, res):
     t = q.strip().rstrip(" ?.")
     low = t.lower().replace("’", "'")
@@ -1573,7 +1675,9 @@ def handle_finance_more(q, res):
         return True
     # straight-line depreciation
     m = (re.search(r"amortissement\s+lin[eé]aire\s+(?:d'un\s+bien\s+de\s+|de\s+)?([\d\s.,]+?)\s*(?:€|\$|£|euros?)?\s+(?:sur|en|pendant)\s+(\d+)\s+ans?(?:.*?valeur\s+r[eé]siduelle\s+(?:de\s+)?([\d\s.,]+))?", low)
-         or re.search(r"straight[- ]line\s+depreciation\s+(?:of\s+)?[$€£]?\s*([\d,.]+)\s*(?:€|\$|£|dollars?)?\s*(?:over|for|/)\s*(\d+)\s+years?(?:.*?salvage(?:\s+value)?\s+(?:of\s+)?[$€£]?\s*([\d,.]+))?", low))
+         or re.search(r"(?:straight[- ]line\s+depreciation|depreciation\s+(?:\(?straight[- ]line\)?|straight[- ]line))\s+(?:of\s+)?[$€£]?\s*([\d,.]+)\s*(?:€|\$|£|dollars?)?\s*(?:over|for|/|in)?\s*(\d+)\s+years?(?:.*?salvage(?:\s+value)?\s+(?:of\s+)?[$€£]?\s*([\d,.]+))?", low))
+    if not m and _declining_depreciation(low, cur, res):
+        return True
     if m:
         C, N = float(_money_amount(m.group(1))), int(m.group(2))
         S_ = float(_money_amount(m.group(3))) if m.group(3) else 0.0
