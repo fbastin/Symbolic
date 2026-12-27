@@ -20,4 +20,9 @@ EN = {
     "Préfixes binaires : 1 Kio = 1 024 octets, 1 Mio = 1 024 Kio ; 1 Mo = 10⁶ octets.":
         "Binary prefixes: 1 KiB = 1,024 bytes, 1 MiB = 1,024 KiB; 1 MB = 10⁶ bytes.",
     "BTU international (IT) : 1 055,056 J.": "International (IT) BTU: 1,055.056 J.",
+    "Année tropique : 365,24219 jours (année civile : 365 jours ; année julienne, celle de l'année-lumière : 365,25 jours).":
+        "Tropical year: 365.24219 days (calendar year: 365 days; Julian year, the one of the light-year: 365.25 days).",
+    "1 Torr = 101 325/760 Pa ≈ 133,322 368 Pa, un peu moins que 1 mmHg (133,322 387 Pa).":
+        "1 Torr = 101,325/760 Pa ≈ 133.322368 Pa, slightly less than 1 mmHg (133.322387 Pa).",
+    "Unité astronomique : 149 597 870 700 m exactement (UAI, 2012).": "Astronomical unit: exactly 149,597,870,700 m (IAU, 2012).",
 }

@@ -775,8 +775,26 @@ def handle_chemistry_lycee(q, res):
         unit_tex, unit_txt = _c_unit(cs[0][1]) if cs else (r"\mathrm{mol/L}", "mol/L")
         law = item(latex=r"c_m\,V_m = c_f\,V_f", text="c_m V_m = c_f V_f", caption=T("la quantité de soluté se conserve"))
         if len(cs) == 2 and len(vs) == 1:
-            (c1, _, r1, _), (c2, _, r2, _) = cs
+            (c1, _, r1, p1), (c2, _, r2, p2) = cs
             ci, cf = (c1, c2) if c1 >= c2 else (c2, c1)
+            pi_ = p1 if c1 >= c2 else p2
+            # « dilute 50 mL of 1 M to 0.2 M », « 50 mL de solution à 1 mol/L … volume final »: the volume is the stock one
+            between = q[vs[0][2] + len(vs[0][1]):pi_]
+            stock = bool(re.search(r"final\s+volume|volume\s+final|to\s+what\s+volume|jusqu'?(?:à|a)\s+quel\s+volume", low)) or (
+                vs[0][2] < pi_ and len(between) < 40 and re.fullmatch(r"\s*(?:of|de|d'|à|a|at)\b.*", between, re.I | re.S) is not None
+                and not re.search(r"\b(?:to|jusqu|pour\s+obtenir|obtain|make|pr[ée]parer)\b", between, re.I))
+            if stock:
+                Vi = vs[0][0]
+                Vf = ci * Vi / cf
+                res.interpretation(rf"\text{{{T('dilution')}}}\colon\ c_m = {_sci(ci)[0]}\ {unit_tex},\ V_m = \text{{{vs[0][1]}}},\ c_f = {_sci(cf)[0]}\ {unit_tex}",
+                                   f"{T('dilution')}{colon()}c_m = {_sci(ci)[1]} {unit_txt}, V_m = {vs[0][1]}, c_f = {_sci(cf)[1]} {unit_txt}")
+                res.add(T("Formule"), law)
+                res.add(T("Volume final"), [_q(Vf * 1000, r"\mathrm{mL}", "mL"),
+                                            item(latex=rf"V_f = \frac{{c_m\,V_m}}{{c_f}} = \frac{{{_sci(ci)[0]} \times {_sci(Vi * 1000)[0]}}}{{{_sci(cf)[0]}}}\ \mathrm{{mL}}",
+                                                 text="V_f = c_m V_m / c_f")], primary=True)
+                res.add(T("Eau à ajouter"), _q((Vf - Vi) * 1000, r"\mathrm{mL}", "mL"))
+                res.add(T("Facteur de dilution"), item(latex=rf"F = \frac{{c_m}}{{c_f}} = {_sci(ci / cf)[0]}", text=f"F = {_sci(ci / cf)[1]}"))
+                return True
             Vf = vs[0][0]
             Vi = cf * Vf / ci
             res.interpretation(rf"\text{{{T('dilution')}}}\colon\ c_m = {_sci(ci)[0]}\ {unit_tex},\ c_f = {_sci(cf)[0]}\ {unit_tex},\ V_f = \text{{{vs[0][1]}}}",

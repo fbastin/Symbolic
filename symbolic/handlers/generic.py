@@ -953,6 +953,8 @@ def _interval_solve(text, res):
     if not all(isinstance(v, sp.Expr) for v in sides):
         return False
     expr = sides[0] - sides[1]
+    # sin(x) = 0.5: SymPy's solveset finds nothing with a float on [0, 2π]; 0.5 is meant as 1/2
+    expr = expr.xreplace({f: sp.Rational(str(f)) for f in expr.atoms(sp.Float)})
     a, b = parse_math(lo), parse_math(hi)
     if not (a.is_real and b.is_real and a.is_number and b.is_number and a < b):
         raise ParseError(T("Intervalle invalide."))
@@ -999,6 +1001,7 @@ def _interval_solve(text, res):
 def _interval_inequality(r, var_name, lo, hi, res):
     """'sin(x) > 1/2 sur [0, 2pi]'."""
     lhs, rhs = parse_math(r[0]), parse_math(r[2])
+    lhs, rhs = (v.xreplace({f: sp.Rational(str(f)) for f in v.atoms(sp.Float)}) for v in (lhs, rhs))
     a, b = parse_math(lo), parse_math(hi)
     if not (a.is_real and b.is_real and a.is_number and b.is_number and a < b):
         raise ParseError(T("Intervalle invalide."))

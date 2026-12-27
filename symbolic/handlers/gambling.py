@@ -333,6 +333,9 @@ def _odds(q, low, res):
         return False
     if re.search(r"odds\s+ratio|rapport\s+des\s+cotes|log[- ]?odds|kelly|\blott?o\b|lottery|loterie|euro\s*millions?|powerball|mega\s*millions", low):
         return False
+    # « cote z », « cote Z de 85 pour une moyenne de 70 »: a z-score (Quebec usage), not betting odds
+    if re.search(r"\bcotes?\s+z\b|z[- ]?score|[ée]cart[- ]type|\bmoyenne\b|\bmean\b|standard\s+deviation", low):
+        return False
     low = _decimal_commas(low)
     if not re.search(r"\d", low):
         return False

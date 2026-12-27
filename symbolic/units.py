@@ -17,11 +17,19 @@ from .parsing import ParseError, parse_math, strip_accents
 NAUTICAL_MILE = Quantity("nautical_mile", abbrev="nmi")
 NAUTICAL_MILE.set_global_relative_scale_factor(1852, u.meter)
 _KNOT = NAUTICAL_MILE / u.hour
+# SymPy's astronomical unit is the old 149 597 870 691 m; IAU 2012 fixed it at exactly 149 597 870 700 m.
+ASTRONOMICAL_UNIT = Quantity("astronomical_unit", abbrev="au")
+ASTRONOMICAL_UNIT.set_global_relative_scale_factor(149597870700, u.meter)
+# SymPy makes the torr an alias of the mmHg (133.322387 Pa); 1 Torr = 101325/760 Pa ≈ 133.322368 Pa.
+TORR = Quantity("torr", abbrev="Torr")
+TORR.set_global_relative_scale_factor(Rational(101325, 760), u.pascal)
 _GAL_US, _GAL_UK = Rational("3.785411784") * u.liter, Rational("4.54609") * u.liter
 
 # A few common units missing from SymPy, expressed through existing ones.
 _EXTRA = {
-    "nautical_mile": NAUTICAL_MILE, "nmi": NAUTICAL_MILE, "mile_marin": NAUTICAL_MILE,
+    "nautical_mile": NAUTICAL_MILE, "nautical_miles": NAUTICAL_MILE, "nmi": NAUTICAL_MILE, "mile_marin": NAUTICAL_MILE,
+    "astronomical_unit": ASTRONOMICAL_UNIT, "astronomical_units": ASTRONOMICAL_UNIT, "au": ASTRONOMICAL_UNIT, "ua": ASTRONOMICAL_UNIT,
+    "torr": TORR, "Torr": TORR, "kB": 1000 * u.byte, "ko": 1000 * u.byte, "bytes": u.byte,
     "ounces": u.pound / 16, "once": u.pound / 16, "onces": u.pound / 16, "stone": 14 * u.pound, "stones": 14 * u.pound,
     "kph": u.kilometer / u.hour, "po": u.inch,
     "gallon_uk": _GAL_UK, "pint": _GAL_US / 8, "pints": _GAL_US / 8, "pint_uk": _GAL_UK / 8, "pinte": _GAL_UK / 8,
@@ -144,14 +152,14 @@ CONSTANTS = [
      lambda: T("Accélération normale de la pesanteur"), u.acceleration_due_to_gravity, "g_0", u.meter / u.second**2),
     (r"faraday(?:'?s)? constant|constante de faraday", lambda: T("Constante de Faraday"), u.faraday_constant, "F",
      u.coulomb / u.mol),
-    (r"astronomical unit|unit[eé] astronomique", lambda: T("Unité astronomique"), u.astronomical_unit, "\\text{au}", u.meter),
+    (r"astronomical unit|unit[eé] astronomique", lambda: T("Unité astronomique"), ASTRONOMICAL_UNIT, "\\text{au}", u.meter),
     (r"light ?year|ann[eé]e[- ]lumi[eè]re", lambda: T("Année-lumière"), u.lightyear, "\\text{ly}", u.meter),
     (r"(?:mean )?(?:earth[- ]moon distance|distance (?:from (?:the )?earth to (?:the )?moon|between (?:the )?earth and (?:the )?moon)|"
      r"distance (?:moyenne )?(?:terre[- ]lune|(?:de|entre) la terre (?:à|a|et) la lune))",
      lambda: T("Distance moyenne Terre-Lune"), Rational(384400000) * u.meter, "d_{TL}", u.km),
     (r"(?:mean )?(?:earth[- ]sun distance|distance (?:from (?:the )?earth to (?:the )?sun|between (?:the )?earth and (?:the )?sun)|"
      r"distance (?:moyenne )?(?:terre[- ]soleil|(?:de|entre) la terre (?:à|a|et)(?: le| au)? soleil))",
-     lambda: T("Distance moyenne Terre-Soleil (unité astronomique)"), u.astronomical_unit, "\\text{au}", u.km),
+     lambda: T("Distance moyenne Terre-Soleil (unité astronomique)"), ASTRONOMICAL_UNIT, "\\text{au}", u.km),
     (r"speed of sound(?: in air)?|vitesse du son(?: dans l'air)?|c[eé]l[eé]rit[eé] du son",
      lambda: T("Vitesse du son dans l'air sec à 20 °C"), Rational("343.2") * u.meter / u.second, "c_s", u.meter / u.second),
 ]
@@ -246,7 +254,7 @@ def parse_quantity(text: str):
                       (r"\b(?:imperial|uk|british)\s+gallons?\b|\bgallons?\s+(?:imperiale?s?|uk)\b", "gallon_uk"),
                       (r"\bus\s+gallons?\b|\bgallons?\s+(?:us|americains?)\b", "gallon"),
                       (r"\b(?:imperial|uk|british)\s+pints?\b|\bpintes?\s+(?:imperiales?|anglaises?|uk)\b", "pint_uk"),
-                      (r"\bus\s+pints?\b", "pint"), (r"\bcheva(?:l|ux)[- ]vapeurs?\b", "ch")):
+                      (r"\bus\s+pints?\b", "pint"), (r"\bastronomical\s+units?\b|\bunit[eé]s?\s+astronomiques?\b", "au"), (r"\bcheva(?:l|ux)[- ]vapeurs?\b", "ch")):
         text = re.sub(pat, name, text, flags=re.I)
     expr = parse_math(text, local=_unit_local(), exclude={"e", "i", "C", "S", "N", "O", "Q", "ch", "th", "sh"})
     expr = expr.subs({s: UNIT_NAMES[s.name] for s in expr.free_symbols if s.name in UNIT_NAMES})

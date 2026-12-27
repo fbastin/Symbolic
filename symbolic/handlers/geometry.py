@@ -107,8 +107,8 @@ def _geometry_params(text, names):
             vals["r"] = md[0]["d"] / 2
             unit = unit or md[1]
     if "L" in names and "L" not in vals:
-        m = re.search(rf"(?P<v1>{_NUM_RE})\s*{_UNIT_RE.replace('unit', 'u1')}\s*(?:par|by|x|×|\*)\s*(?P<v2>{_NUM_RE}){_UNIT_RE}"
-                      rf"(?:\s*(?:par|by|x|×|\*)\s*(?P<v3>{_NUM_RE}))?", text)
+        m = re.search(rf"(?P<v1>{_NUM_RE})\s*{_UNIT_RE.replace('unit', 'u1')}\s*(?:par|sur|by|x|×|\*)\s*(?P<v2>{_NUM_RE}){_UNIT_RE}"
+                      rf"(?:\s*(?:par|sur|by|x|×|\*)\s*(?P<v3>{_NUM_RE}))?", text)
         if m:
             vals["L"], vals["l"] = (parse_math(m.group(g).replace(",", ".")) for g in ("v1", "v2"))
             if m.group("v3") and "h" in names:
@@ -149,6 +149,13 @@ def handle_geometry(q, res):
             return False
         raise ParseError(T("Cette grandeur n'est pas disponible pour cette figure."))
     vals, unit = _geometry_params(rest, names)
+    md = re.search(rf"diagonale?\s+(?:de\s+|of\s+|=\s*)?(?P<v>{_NUM_RE})", rest)
+    if md and shape in ("square", "cube") and not vals:      # « carré de diagonale 10 »: a = d/√2 (cube: d/√3)
+        vals = {"a": parse_math(md.group("v").replace(",", ".")) / sp.sqrt(2 if shape == "square" else 3)}
+    elif md and not vals:
+        return False
+    if not vals and re.search(r"\d", rest):
+        return False                     # numbers this handler cannot place: no bare formula that ignores them
     label, sym = _QUANTITY_LABELS[qty]
     formula = formulas[qty]
     res.interpretation(rf"\text{{{label()}}}\;(\text{{{rest}}})", f"{label()}{colon()}{rest}")
@@ -606,6 +613,10 @@ def handle_polygon_angles(q, res):
             "diag" if re.search(r"nombre\s+de\s+diagonales|number\s+of\s+diagonals|how\s+many\s+diagonals", low) else
             "angle" if re.search(r"(?:angle|interior\s+angle|angle\s+int[eé]rieur)\s+(?:d'un|of\s+an?|of\s+a\s+regular|in\s+an?)", low) else None)
     if not kind:
+        return False
+    # « angle d'un triangle rectangle de côté opposé 3 et d'hypoténuse 6 »: not the angle of a regular polygon
+    if kind == "angle" and re.search(r"hypot[eé]nuse|oppos[eé]|opposite|adjacent|isoc[eè]le|isosceles|scal[eè]ne|triangle\s+rectangle|"
+                                     r"right(?:[- ]angled)?\s+triangle|c[oô]t[eé]s?\s+(?:de\s+)?\d|sides?\s+(?:of\s+)?\d", low):
         return False
     n = _polygon_sides(low)
     if not n or n < 3 or n > 10**6:

@@ -74,6 +74,10 @@ _UNIT_NOTES = [
      lambda: T("Mille marin international : 1 852 m exactement ; 1 nœud = 1 mille marin par heure.")),
     (r"\b[KMGT]i[oB]\b", lambda: T("Préfixes binaires : 1 Kio = 1 024 octets, 1 Mio = 1 024 Kio ; 1 Mo = 10⁶ octets.")),
     (r"\bbtu\b", lambda: T("BTU international (IT) : 1 055,056 J.")),
+    (r"^(?!.*(?:light|lumiere)).*\b(?:ans?|annees?|years?|yr|siecles?|decennies?|millenaires?|century|centuries|decades?|millennium)\b",
+     lambda: T("Année tropique : 365,24219 jours (année civile : 365 jours ; année julienne, celle de l'année-lumière : 365,25 jours).")),
+    (r"\btorr\b", lambda: T("1 Torr = 101 325/760 Pa ≈ 133,322 368 Pa, un peu moins que 1 mmHg (133,322 387 Pa).")),
+    (r"\b(?:au|ua)\b|astronomi", lambda: T("Unité astronomique : 149 597 870 700 m exactement (UAI, 2012).")),
 ]
 
 _TRAILING_AMOUNT = re.compile(r"^\s*(?P<src>[^\d=]+?)\s+(?P<op>to|in|into|en|vers)\s+(?P<tgt>[^\d=]+?)\s+(?P<n>\d+(?:\.\d+)?)"
@@ -387,6 +391,22 @@ def handle_physics(q, res):
             raise ParseError(T("Donnez deux grandeurs parmi U (V), R (Ω) et I (A)."))
         U, R, I = known.get("U"), known.get("R"), known.get("I")
         _phys_interp(res, T("loi d'Ohm"), raw, [(k, k) for k in ("U", "R", "I") if k in known])
+        if re.search(r"\bpuissances?\b|\bpower\b|dissip", low):
+            # « puissance d'une résistance de 10 Ω sous 5 V »: the power is the answer, not the current
+            if (R == 0 and U is not None) or (I is None and R == 0):
+                raise ParseError(T("La résistance ne peut pas être nulle."))
+            if U is not None and R is not None:
+                P, I = U ** 2 / R, U / R
+                form, form_t, calc = r"P = \frac{U^2}{R}", "P = U² / R", rf"P = \frac{{{_sci(U)[0]}^2}}{{{_sci(R)[0]}}}"
+            elif R is not None:
+                P, U = R * I ** 2, R * I
+                form, form_t, calc = r"P = R\, I^2", "P = R I²", rf"P = {_sci(R)[0]} \times {_sci(I)[0]}^2"
+            else:
+                P = U * I
+                form, form_t, calc = r"P = U\, I", "P = U I", rf"P = {_sci(U)[0]} \times {_sci(I)[0]}"
+            _phys_pods(res, T("Puissance dissipée"), form, form_t, calc, P, r"\mathrm{W}", "W",
+                       [_q(I, r"\mathrm{A}", "A", caption=T("intensité")), _q(U, r"\mathrm{V}", "V", caption=T("tension"))])
+            return True
         if U is None:
             U = R * I
             _phys_pods(res, T("Tension"), r"U = R\, I", "U = R I", rf"U = {_sci(R)[0]} \times {_sci(I)[0]}", U, r"\mathrm{V}", "V")
@@ -684,8 +704,10 @@ def handle_physics_more(q, res):
     # ---- resistors in series / parallel
     if re.search(r"r[eé]sistances?|resistors?|resistances?", low) and len(vals.get("R", [])) < 2:
         # « resistors in parallel 10, 20, 30 ohms »: one unit after the whole list
-        ml = re.search(r"((?:\d+(?:\.\d+)?\s*,\s*)+(?:(?:and|et)\s+)?\d+(?:\.\d+)?|\d+(?:\.\d+)?\s+(?:and|et)\s+\d+(?:\.\d+)?)\s*(kΩ|Ω|kohms?|ohms?)(?![\w])", q, re.I)
-        if ml:
+        # « 10, 20 et 30 ohms », « 10, 20, and 30 ohms », « 10 et 20 ohms »: every number of the list
+        ml = re.search(r"(\d+(?:\.\d+)?(?:\s*,\s*\d+(?:\.\d+)?)*(?:\s*,?\s*(?:and|et)\s+\d+(?:\.\d+)?)?)\s*(kΩ|Ω|kohms?|ohms?)(?![\w])",
+                       q, re.I)
+        if ml and len(re.findall(r"\d+(?:\.\d+)?", ml.group(1))) >= 2:
             nums = re.findall(r"\d+(?:\.\d+)?", ml.group(1))
             unit = ml.group(2)
             vals["R"] = [sp.Rational(v) * (1000 if unit.lower().startswith("k") else 1) for v in nums]

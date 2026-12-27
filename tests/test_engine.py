@@ -3975,5 +3975,83 @@ class PracticalTests(unittest.TestCase):
                 self.assertFalse(handle_practical(q, Result()), q)
 
 
+class UnitReferenceTests(unittest.TestCase):
+    """Every unit name against its legal definition (SI, international yard and pound, IAU, US and imperial measures):
+    SymPy's nautical mile (6076 ft), astronomical unit (…691 m) and torr (= mmHg) were wrong."""
+
+    REFERENCE = {   # name -> value in SI base units (m, kg, s, m², m³, Pa, J, W, N, C, byte)
+        "nautical_mile": 1852, "nautical_miles": 1852, "nmi": 1852, "mile_marin": 1852, "mile": 1609.344, "yard": 0.9144,
+        "foot": 0.3048, "inch": 0.0254, "po": 0.0254, "au": 149597870700, "astronomical_unit": 149597870700,
+        "lightyear": 9460730472580800, "pc": 3.0856775814913673e16, "lieue": 4000,
+        "pound": 0.45359237, "oz": 0.028349523125, "onces": 0.028349523125, "stone": 6.35029318, "ton": 907.18474,
+        "long_ton": 1016.0469088, "tonne": 1000,
+        "acre": 4046.8564224, "hectare": 10000,
+        "gallon": 0.003785411784, "gallon_uk": 0.00454609, "pint": 0.000473176473, "pint_uk": 0.00056826125,
+        "quart": 0.000946352946, "floz": 2.95735295625e-5, "cup": 2.365882365e-4, "tbsp": 1.478676478125e-5,
+        "tsp": 4.92892159375e-6, "liter": 0.001,
+        "atm": 101325, "bar": 100000, "torr": 101325 / 760, "mmHg": 133.322387415, "psi": 6894.757293168,
+        "cal": 4.184, "kcal": 4184, "BTU": 1055.05585262, "eV": 1.602176634e-19, "kWh": 3.6e6,
+        "hp": 745.69987158227022, "ch": 735.49875, "kgf": 9.80665, "mAh": 3.6,
+        "knot": 1852 / 3600, "mph": 0.44704, "kph": 1 / 3.6,
+        "day": 86400, "week": 604800, "fortnight": 1209600, "julian_year": 31557600,
+        "Kio": 1024, "Gio": 2**30, "GiB": 2**30, "gibibyte": 2**30, "Mo": 10**6, "kB": 1000,
+    }
+
+    def test_reference_values(self):
+        import sympy
+        import sympy.physics.units as u
+        from symbolic.units import UNIT_NAMES
+        base = [u.meter, u.kg, u.second, u.ampere, u.byte]
+        for name, want in self.REFERENCE.items():
+            got = sympy.physics.units.convert_to(UNIT_NAMES[name], base)
+            value = float(got.as_coeff_Mul()[0])
+            self.assertAlmostEqual(value / want, 1, places=11, msg=f"{name}: {got}")
+
+    def test_answers(self):
+        self.assertIn("149597870.7 km", texts(answer_pods("1 au en km", "fr")["Résultat"]))
+        self.assertIn("133.3223684 Pa", texts(answer_pods("1 torr en Pa", "fr")["Résultat"]))
+        self.assertIn("3.704 km", texts(answer_pods("2 nautical miles to km", "en")["Result"]))
+        self.assertIn("5000 B", texts(answer_pods("5 kB to bytes", "en")["Result"]))
+        self.assertIn("365,24219", texts(answer_pods("1 an en jours", "fr")["Unités"]))
+
+
+class SecondAuditTests(unittest.TestCase):
+    """Second silent-error audit: answers that were wrong (or ignored numbers) before."""
+
+    def primary(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertIsNone(out.get("error"), query)
+        return " | ".join(texts(p) for p in out["pods"] if p.get("primary"))
+
+    def test_fixed(self):
+        cases = {
+            ("résoudre sin(x) = 0,5 sur [0, 2π]", "fr"): "5*pi/6",           # a float made solveset find nothing
+            ("résoudre sin(x) > 0,5 sur [0, 2pi]", "fr"): "pi/6",
+            ("cote z de 85 pour une moyenne de 70 et un écart-type de 10", "fr"): "1.5",   # was betting odds
+            ("puissance d'une résistance de 10 ohms sous 5 V", "fr"): "2.5 W",             # was the current 0.5 A
+            ("résistances en parallèle 10, 20 et 30 ohms", "fr"): "5.45455",               # the first resistor was dropped
+            ("résistances en série 10, 20 et 30 ohms", "fr"): "60 Ω",
+            ("resistors in series 10, 20, and 30 ohm", "en"): "60 Ω",
+            ("dilute 50 mL of 1 M to 0.2 M, final volume", "en"): "250 mL",                 # 50 mL is the stock volume
+            ("on dilue 20 mL de solution à 0,5 mol/L jusqu'à 0,1 mol/L, volume final ?", "fr"): "100 mL",
+            ("aire d'un carré de diagonale 10", "fr"): "A = 50",                           # was the bare formula
+            ("area of a square with diagonal 10", "en"): "A = 50",
+            ("diagonale d'un rectangle de 3 sur 4", "fr"): "D = 5",
+            ("aire d'un rectangle de 3 m sur 7 m", "fr"): "A = 21",
+        }
+        for (q, lang), want in cases.items():
+            self.assertIn(want, self.primary(q, lang), q)
+
+    def test_declines_and_unchanged(self):
+        out = answer("angle d'un triangle rectangle de côté opposé 3 et d'hypoténuse 6", "fr")
+        self.assertNotIn("60°", " ".join(texts(p) for p in out["pods"] if p.get("primary")))   # not a regular polygon
+        self.assertIn("135°", self.primary("angle intérieur d'un octogone régulier"))
+        self.assertIn("60°", self.primary("angle d'un triangle équilatéral"))
+        self.assertIn("-4.444", self.primary("cote 2,5 et 1,8"))                         # betting odds still work
+        self.assertIn("11 V", self.primary("tension aux bornes d'une résistance de 220 ohms parcourue par 0,05 A"))
+        self.assertIn("62.5 mL", self.primary("dilute a 2 M solution to 0.5 M, 250 mL needed", "en"))
+        self.assertIn("A = a^2", self.primary("aire d'un carré"))
+
+
 if __name__ == "__main__":
     unittest.main()
