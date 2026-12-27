@@ -201,6 +201,11 @@ def handle_dates(q, res):
         res.add(T("Résultat"), item(latex=rf"\text{{{_date_long(d)}}}", text=_date_long(d)), primary=True)
         res.add(T("Informations"), _date_items(d, res))
         return True
+    weeks = re.match(r"(?:(?:le\s+)?nombre\s+de\s+|combien\s+de\s+|(?:the\s+)?number\s+of\s+|how\s+many\s+)?(?:semaines|weeks)\s+"
+                     r"(?:y\s+a-t-il\s+)?(?:entre|between|from|du)\s", low)
+    if weeks:
+        low = re.sub(r"^(?:(?:le\s+)?nombre\s+de\s+|combien\s+de\s+|(?:the\s+)?number\s+of\s+|how\s+many\s+)?(?:semaines|weeks)",
+                     "nombre de jours", low, count=1)
     m = (re.fullmatch(r"(?:(?:le\s+)?nombre\s+de\s+jours|combien\s+de\s+jours|(?:number\s+of\s+)?days|how\s+many\s+days)\s+"
                       r"(?:y\s+a-t-il\s+)?(?:entre|between|from|du|de)\s+(.+?)\s+(?:et|and|to|au|a|until|jusqu'au)\s+(.+)", low)
          or re.fullmatch(r"(?:combien\s+de\s+jours|how\s+many\s+days|days)\s+(?:(?:reste-t-il|left|remain|are\s+left)\s+)?"
@@ -216,10 +221,17 @@ def handle_dates(q, res):
             return False
         days = (d2 - d1).days
         res.interpretation(rf"\text{{{_date_long(d1)} → {_date_long(d2)}}}", f"{_date_long(d1)} → {_date_long(d2)}")
-        res.add(T("Durée"), item(latex=rf"{days}\;\text{{{T('jours')}}}", text=f"{days} {T('jours')}"), primary=True)
         w, r = divmod(abs(days), 7)
         wk = T("semaine") if w == 1 else T("semaines")
         dy = T("jour") if r == 1 else T("jours")
+        if weeks:
+            exact = num_str(sp.Rational(abs(days), 7), 6)[0]
+            res.add(T("Durée"), item(latex=rf"{w}\;\text{{{wk}}}" + (rf"\;{r}\;\text{{{dy}}}" if r else "") +
+                                     (rf" \approx {exact}\;\text{{{T('semaines')}}}" if r else ""),
+                                     text=f"{w} {wk}" + (f" {r} {dy} ≈ {exact} {T('semaines')}" if r else "")), primary=True)
+            res.add(T("En jours"), item(latex=rf"{days}\;\text{{{T('jours')}}}", text=f"{days} {T('jours')}"))
+            return True
+        res.add(T("Durée"), item(latex=rf"{days}\;\text{{{T('jours')}}}", text=f"{days} {T('jours')}"), primary=True)
         res.add(T("Autres unités"), ([
             item(latex=rf"{w}\;\text{{{wk}}}" + (rf"\;{r}\;\text{{{dy}}}" if r else ""),
                  text=f"{w} {wk}" + (f" {r} {dy}" if r else ""))] if w else []) + [
@@ -297,23 +309,43 @@ def handle_date_extras(q, res):
          or re.fullmatch(r"(?:how\s+old\s+(?:is|am\s+i\s+if\s+(?:i\s+was\s+)?|are\s+you\s+if\s+(?:you\s+were\s+)?)\s*|age\s+(?:of\s+|if\s+(?:i\s+was\s+)?)?)"
                          r"(?:someone\s+|somebody\s+|a\s+person\s+|a\s+child\s+)?born\s+(?:on\s+|in\s+)?(.+)", low))
     if m:
-        d = _parse_date(m.group(1), res)
+        ref = None
+        split = re.fullmatch(r"(.+?)\s+(?:au|a\s+la\s+date\s+du|le|on|at|as\s+of|by)\s+(.+)", m.group(1))
+        if split:
+            d0, d1 = _parse_date(split.group(1), res), _parse_date(split.group(2), res)
+            if d0 is not None and d1 is not None:
+                ref = d1
+        d = _parse_date(m.group(1), res) if ref is None else d0
         if d is None:
             return False
-        res.volatile = True
-        today = _today()
+        if ref is None:
+            res.volatile = True
+        today = ref or _today()
         if d > today:
-            raise ParseError(T("Cette date est dans le futur."))
+            raise ParseError(T("Cette date est dans le futur.") if ref is None else T("La date de naissance est après la date de référence."))
         years = today.year - d.year - ((today.month, today.day) < (d.month, d.day))
         last = _shift(d, years, "years")
+        if (d.month, d.day) == (2, 29) and last.day == 28:            # born on 29 February: the birthday is 1 March
+            last = last + dt.timedelta(days=1)
+            if last > today:
+                years -= 1
+                last = _shift(d, years, "years")
+                last = last + dt.timedelta(days=1) if last.day == 28 else last
         months = (today.year - last.year) * 12 + today.month - last.month - (today.day < last.day)
         mid = _shift(last, months, "months")
         days = (today - mid).days
         res.interpretation(T(r"\text{âge, né le %(d)s}", d=_date_long(d)), T("âge, né le %(d)s", d=_date_long(d)))
         res.add(T("Âge"), note(T("%(y)s ans, %(m)s mois et %(d)s jours", y=years, m=months, d=days)), primary=True)
         res.add(T("En jours"), note(T("%(n)s jours", n=(today - d).days)))
+        if ref is not None:
+            res.add(T("Date de référence"), note(_date_long(ref)))
         nb = _shift(d, years + 1, "years")
+        if (d.month, d.day) == (2, 29) and not calendar.isleap(nb.year):
+            nb = nb + dt.timedelta(days=1)                         # 28 February from _shift: the birthday is taken on 1 March
         res.add(T("Prochain anniversaire"), note(T("%(d)s (dans %(n)s jours)", d=_date_long(nb), n=(nb - today).days)))
+        if (d.month, d.day) == (2, 29):
+            res.add(T("Né un 29 février"), note(T("Les années non bissextiles, l'anniversaire est compté le 1er mars (convention retenue ici, "
+                                                  "comme en France et au Royaume-Uni) ; certains pays retiennent le 28 février.")))
         return True
     m = (re.fullmatch(r"(?:combien\s+(?:de\s+jours\s+)?(?:y\s+a[- ]t[- ]il\s+)?(?:de\s+jours\s+)?(?:en|dans)|nombre\s+de\s+jours\s+(?:en|dans|du\s+mois\s+de))\s+"
                       rf"(?:le\s+mois\s+de\s+)?({_MONTH_RE})(?:\s+(\d{{1,4}}))?", low)
@@ -333,8 +365,32 @@ def handle_date_extras(q, res):
         if mo == 2:
             res.add(T("Remarque"), note(T("%(y)s est bissextile.", y=y) if calendar.isleap(y) else T("%(y)s n'est pas bissextile.", y=y)))
         return True
-    m = (re.fullmatch(r"(?:(?:le\s+)?numero\s+de\s+(?:la\s+)?semaine|semaine\s+iso|(?:quelle\s+)?semaine)\s+(?:du|de|pour\s+le|le)\s+(.+)", low)
-         or re.fullmatch(r"(?:(?:the\s+)?(?:iso\s+)?week\s+number|which\s+week\s+is)\s+(?:of|for|on)?\s*(.+)", low))
+    m = (re.fullmatch(r"(?:(?:le\s+)?(?:numero\s+du\s+|quantieme\s+)?jour\s+de\s+l'annee|quantieme)\s+(?:du|de|pour\s+le|le|correspondant\s+au)\s+(.+)", low)
+         or re.fullmatch(r"quel\s+(?:jour\s+de\s+l'annee|quantieme)\s+(?:est|sera|etait|tombe)\s+le\s+(.+)", low)
+         or re.fullmatch(r"(?:(?:the\s+)?day\s+(?:number\s+)?of\s+(?:the\s+)?year|(?:the\s+)?day[- ]of[- ](?:the[- ])?year)\s+(?:of|for|on)\s+(.+)", low)
+         or re.fullmatch(r"what\s+day\s+of\s+the\s+year\s+is\s+(.+)", low))
+    if m:
+        d = _parse_date(m.group(1), res)
+        if d is None:
+            return False
+        n = d.timetuple().tm_yday
+        total = 366 if calendar.isleap(d.year) else 365
+        res.interpretation(rf"\text{{{_date_long(d)}}}", _date_long(d))
+        res.add(T("Jour de l'année"), note(T("%(n)se jour de %(y)s", n=n, y=d.year)), primary=True)
+        res.add(T("Jours restants"), note(T("%(n)s jours jusqu'au 31 décembre (année de %(t)s jours)", n=total - n, t=total)))
+        return True
+    m = (re.fullmatch(r"(?:combien\s+(?:de\s+jours\s+)?(?:y\s+a[- ]t[- ]il\s+)?(?:de\s+jours\s+)?(?:en|dans)|nombre\s+de\s+jours\s+(?:en|dans))\s+"
+                      r"(?:l'annee\s+)?(\d{3,4})", low)
+         or re.fullmatch(r"(?:how\s+many\s+days\s+(?:are\s+there\s+)?in|number\s+of\s+days\s+in)\s+(?:the\s+year\s+)?(\d{3,4})", low))
+    if m:
+        y = int(m.group(1))
+        leap = calendar.isleap(y)
+        res.interpretation(T(r"\text{année %(y)s}", y=y), T("année %(y)s", y=y))
+        res.add(T("Nombre de jours"), note("366" if leap else "365"), primary=True)
+        res.add(T("Remarque"), note(T("%(y)s est bissextile.", y=y) if leap else T("%(y)s n'est pas bissextile.", y=y)))
+        return True
+    m = (re.fullmatch(r"(?:(?:le\s+)?numero\s+de\s+(?:la\s+)?semaine(?:\s+iso)?|semaine\s+iso|(?:quelle\s+)?semaine)\s+(?:du|de|pour\s+le|le)\s+(.+)", low)
+         or re.fullmatch(r"(?:(?:the\s+)?(?:iso\s+)?week(?:\s+number)?|which\s+(?:iso\s+)?week\s+is)\s+(?:of|for|on)?\s*(.+)", low))
     if m:
         d = _parse_date(m.group(1), res)
         if d is None:

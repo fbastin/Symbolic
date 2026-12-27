@@ -437,6 +437,8 @@ def clean_query(q: str) -> str:
     q = q.strip().replace("’", "'").replace("œ", "oe").replace("Œ", "Oe").replace("æ", "ae").replace("Æ", "Ae")
     q = re.sub(r"\s+", " ", q)
     q = normalize_numbers(q)
+    # PGCD(48, 180), GCD(…), SIN(x): function names typed in capitals
+    q = re.sub(r"\b(PGCD|PPCM|GCD|LCM|SIN|COS|TAN|LN|LOG|EXP|SQRT|ABS|ARCSIN|ARCCOS|ARCTAN)(?=\s*\()", lambda m: m.group(1).lower(), q)
     if re.search(r"morse|sudoku", q, re.I):
         q = re.sub(r"\s*\?+$", "", q)          # Morse code and sudoku grids end with dots: keep them
     elif not re.search(r"\d\s*(?:\.\.\.|…)$", q):

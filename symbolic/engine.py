@@ -54,7 +54,7 @@ from .handlers.exercises import handle_exercises
 from .handlers.functions import (handle_extremum, handle_full_study, handle_function_definition, handle_function_extras,
                                  handle_function_study, handle_variations)
 from .handlers.geometry import (handle_solids_space, handle_analytic_geometry, handle_geometry, handle_geometry_extras, handle_geometry_radii, handle_line_tools,
-                                handle_golden_rectangle, handle_polygon_angles, handle_triangle_sides, _planes_intersection, _sphere_questions)
+                                handle_golden_rectangle, handle_right_triangle, handle_polygon_angles, handle_triangle_sides, _planes_intersection, _sphere_questions)
 from .handlers.homework import handle_homework
 from .handlers.induction import handle_induction
 from .handlers.linear_algebra import (handle_bilinear, handle_linear_algebra_exercises, handle_linear_algebra_extras, handle_linear_algebra_more,
@@ -78,7 +78,7 @@ from .handlers.operations import handle_operations_research
 from .handlers.signals import handle_signals_electronics
 from .handlers.numerical import handle_linear_programming, handle_newton, handle_numerical_methods, handle_quadrature, split_numeric_request
 from .handlers.ode import handle_ode, handle_ode_methods, handle_ode_system
-from .handlers.physics import (handle_astronomy, handle_thermo_circuits, handle_physics_modern, handle_constant, handle_photon, handle_physics, handle_physics_formulas, handle_physics_lycee, handle_physics_more, handle_temperature,
+from .handlers.physics import (handle_astronomy, handle_thermo_circuits, handle_physics_modern, handle_constant, handle_photon, handle_wave_relation, handle_physics, handle_physics_formulas, handle_physics_lycee, handle_physics_more, handle_temperature,
                                handle_units)
 from .handlers.plots import _contour_plot, handle_curves, handle_parametric_surface, handle_plot, handle_vector_field
 from .handlers.probability import (_distribution_quantile, handle_p_value, handle_counting, handle_counting_extras, handle_dice,
@@ -187,6 +187,7 @@ HANDLERS[:] = [
     handle_molecular,
     handle_date_extras,
     handle_dates,
+    handle_right_triangle,
     handle_golden_rectangle,
     handle_geometry_radii,
     handle_geometry_extras,
@@ -195,6 +196,7 @@ HANDLERS[:] = [
     handle_polygon_angles,
     handle_line_tools,
     handle_geometry,
+    handle_wave_relation,
     handle_photon,
     handle_compound_interest,
     handle_loan,
@@ -676,6 +678,11 @@ _HOMEWORK_RULES = [
      lambda m: f"distance traveled at {m.group(2)} in {_rw_dur(m.group(1))}"),
     (rf"^(?:la\s+)?distance\s+(?:parcourue\s+)?en\s+({_RW_DUR})\s+(?:à|a)\s+({_RW_SPEED})\s*\??$",
      lambda m: f"distance parcourue à {m.group(2)} en {_rw_dur(m.group(1))}"),
+    # "distance at 60 mph for 2.5 hours", « distance à 90 km/h pendant 2 h »
+    (rf"^(?:the\s+)?distance\s+(?:traveled\s+|travelled\s+|covered\s+)?at\s+({_RW_SPEED})\s+(?:for|in|during)\s+({_RW_DUR})\s*\??$",
+     lambda m: f"distance traveled at {m.group(1)} in {_rw_dur(m.group(2))}"),
+    (rf"^(?:la\s+)?distance\s+(?:parcourue\s+)?(?:à|a)\s+({_RW_SPEED})\s+(?:pendant|en|durant)\s+({_RW_DUR})\s*\??$",
+     lambda m: f"distance parcourue à {m.group(1)} en {_rw_dur(m.group(2))}"),
     # « 1000 € par mois pendant 3 ans à 4 % » -> « épargne de … »; "save 1000 per month for 3 years at 4%" -> "future value of …"
     (r"^(?:[ée]pargner\s+|placer\s+|verser\s+|[ée]conomiser\s+|mettre\s+de\s+c[ôo]t[ée]\s+)?(?=\d[\d\s.]*\s*(?:€|euros?)?\s+(?:par|chaque)\s+"
      r"(?:mois|an|ann[ée]e)\s+(?:pendant|sur|durant)\s+\d+\s+ans?\s+(?:à|a|au\s+taux\s+de)\s+\d)", "épargne de "),
@@ -683,9 +690,48 @@ _HOMEWORK_RULES = [
      r"(?=[$€£]?\d[\d,.]*\s*(?:€|\$|£|euros?|dollars?)?\s+(?:per|a|each|every)\s+(?:month|year)\s+for\s+\d+\s+years?\s+at\s+\d)",
      "future value of "),
 ]
+_EXERCISE_RULES += [
+    # « date dans 100 jours à partir du 1er janvier 2027 » -> « 1er janvier 2027 + 100 jours »
+    (r"^(?:quelle\s+(?:est\s+la\s+|sera\s+la\s+)?)?(?:la\s+)?date\s+(?:sera-t-il\s+)?dans\s+(\d+)\s+(jours?|semaines?|mois|ans?|ann[ée]es?)\s+"
+     r"(?:à|a)\s+(?:partir|compter)\s+(?:du|de)\s+(.+?)\s*\??$", r"\3 + \1 \2"),
+    # "date 100 days from January 1, 2027", "what date is 100 days after January 1, 2027"
+    (r"^(?:what\s+(?:is\s+the\s+)?)?date\s+(?:is\s+|will\s+it\s+be\s+)?(\d+)\s+(days?|weeks?|months?|years?)\s+(?:from|after)\s+(.+?)\s*\??$",
+     r"\3 + \1 \2"),
+]
 _EXERCISE_RULES += _HOMEWORK_RULES
 _GEOMETRY_WORDS = re.compile(r"vecteur|vector|scalaire|vectoriel|colin[ée]aire|orthogon|align|plan\b|plane\b|droite|line\b|"
                              r"point|distance|milieu|midpoint|norme|norm\b|t[ée]tra[èe]dre|triangle|angle|projet|project", re.I)
+
+# round 25 (part A): notations and phrasings of school exercises
+_ORDINAL_ROOTS = {"quatrieme": 4, "cinquieme": 5, "sixieme": 6, "septieme": 7, "huitieme": 8, "neuvieme": 9, "dixieme": 10,
+                  "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10}
+_EXERCISE_RULES += [
+    (r"\b(X|Y)\s*~\s*P\s*\(", r"\1 ~ Poisson("),                                     # P(λ): French notation of Poisson
+    (r"\b(X|Y)\s+(?:uniforme|suit\s+une\s+loi\s+uniforme|uniform(?:ly\s+distributed)?)\s+(?:sur|on|over)\s+\[\s*([-\d.]+)\s*[,;]\s*([-\d.]+)\s*\]",
+     r"\1 ~ U(\2, \3)"),
+    (r"^(?:inverse\s+normal(?:\s+cdf)?|invnorm|norm\.?s?\.?inv|loi\s+normale\s+inverse)\s*\(?\s*(0?[.,]\d+)\s*\)?$",
+     r"quantile d'ordre \1 de la loi normale centrée réduite"),
+    (r"^racine\s+(quatri[eè]me|cinqui[eè]me|sixi[eè]me|septi[eè]me|huiti[eè]me|neuvi[eè]me|dixi[eè]me)\s+(?:de\s+|d')",
+     lambda m: f"racine {_ORDINAL_ROOTS[m.group(1).lower().replace('è', 'e')]}-ième de "),
+    (r"^(?:the\s+)?(fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+root\s+of\s+",
+     lambda m: f"racine {_ORDINAL_ROOTS[m.group(1).lower()]}-ième de "),
+    (r"^(?:the\s+)?(?:number\s+of\s+)?permutations\s+of\s+(\d+)(?:\s+(?:objects|items|elements|things))?\s+(?:taken\s+)?(\d+)(?:\s+at\s+a\s+time)?$",
+     r"arrangements de \2 parmi \1"),
+    (r"^(\d+)\s*P\s*(\d+)$", r"arrangements de \2 parmi \1"),
+    (r"^(?:l')?arrondi\s+(?:de\s+|d')", "arrondir "),
+    (r"^(?:l')?(?:[ée]criture|notation|forme)\s+scientifique\s+(?:de\s+|d')(.+)$", r"\1 en notation scientifique"),
+    (r"^(arc(?:sin|cos|tan)|a(?:sin|cos|tan))\s*\(\s*([-\d.,/ ]+?)\s*\)\s+(?:en|in|to)\s+(?:degr[eé]s|degrees|deg|°)$",
+     r"\1(\2) rad en degrés"),
+    (r"^binomial(?:\s+probability|\s+distribution)?\s*,?\s*n\s*=\s*(\d+)\s*,?\s*p\s*=\s*([\d.]+)\s*,?\s*k\s*=\s*(\d+)$",
+     r"P(X = \3) for X ~ B(\1, \2)"),
+    (r"(\b[a-z]\b|\d+(?:[.,]\d+)?)\s+(?:(?:[àa]\s+la\s+)?puissance\s+|(?:raised\s+)?to\s+the\s+(?:power\s+(?:of\s+)?|(?=\d)))(-?\d+)(?:(?:th|st|nd|rd)(?:\s+power)?)?\b", r"\1^\2"),
+    (r"^(?:le\s+)?(?:quotient|reste)\s+(?:et\s+(?:le\s+)?(?:quotient|reste)\s+)?de\s+la\s+division\s+euclidienne", "division euclidienne"),
+    (r"^(?:hex(?:ad[ée]cimal)?\s+)?(?!0[xbo])(?=[0-9a-f]*[a-f])([0-9a-f]+)\s+(?:en|to|in)\s+(?:d[ée]cimal|base\s+10)$", r"0x\1 en décimal"),
+    (r"^(?:hex(?:ad[ée]cimal)?)\s+(?!0[xbo])([0-9a-f]+)\s+(?:en|to|in)\s+(?:d[ée]cimal|base\s+10)$", r"0x\1 en décimal"),
+    (r"^(?:binary|binaire)\s+([01]+)\s+(?:en|to|in)\s+(?:d[ée]cimal|base\s+10)$", r"0b\1 en décimal"),
+    (r"^(?:octal)\s+([0-7]+)\s+(?:en|to|in)\s+(?:d[ée]cimal|base\s+10)$", r"0o\1 en décimal"),
+    (r"\b(sin|cos|tan|cot|sec|csc)\s*\(\s*([^()]+?)\s*(?:rad|radians?)\s*\)", r"\1(\2)"),
+]
 
 
 def _exercise_rewrite(q):

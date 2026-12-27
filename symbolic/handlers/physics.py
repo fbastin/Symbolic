@@ -160,6 +160,36 @@ _BANDS = [(1e-11, lambda: T("rayons gamma")), (1e-8, lambda: T("rayons X")), (3.
           (1e-3, lambda: T("infrarouge")), (1.0, lambda: T("micro-ondes")), (float("inf"), lambda: T("ondes radio"))]
 
 
+def handle_wave_relation(q, res):
+    """v = λ f for a mechanical wave when the speed is given: « fréquence d'une onde de longueur d'onde 2 m et de vitesse
+    340 m/s » (without a speed, handle_photon takes c)."""
+    low = q.lower().replace("’", "'")
+    if not re.search(r"\bondes?\b|\bwaves?\b|longueur\s+d'onde|wavelength|\bsons?\b|\bsound\b", low):
+        return False
+    if not re.search(r"fr[eé]quence|frequency|longueur\s+d'onde|wavelength|c[eé]l[eé]rit[eé]|vitesse|speed|velocity", low):
+        return False
+    vals, raw = _pv(q)
+    if len(vals.get("v", [])) != 1 or ("l" in vals) == ("f" in vals) or len(vals.get("l", vals.get("f", []))) != 1:
+        return False
+    v = vals["v"][0]
+    if "l" in vals:
+        lam = vals["l"][0]
+        if lam <= 0:
+            raise ParseError(T("La longueur d'onde doit être positive."))
+        _interp_parts(res, T("onde"), [("λ", raw["l"][0]), ("v", raw["v"][0])])
+        f = v / lam
+        _phys_pods(res, T("Fréquence"), r"f = \frac{v}{\lambda}", "f = v / λ", rf"f = \frac{{{_sci(v)[0]}}}{{{_sci(lam)[0]}}}", f,
+                   r"\mathrm{Hz}", "Hz", [_q(1 / f, r"\mathrm{s}", "s", caption=T("période T = 1/f"))])
+    else:
+        f = vals["f"][0]
+        if f <= 0:
+            raise ParseError(T("La fréquence doit être positive."))
+        _interp_parts(res, T("onde"), [("f", raw["f"][0]), ("v", raw["v"][0])])
+        _phys_pods(res, T("Longueur d'onde"), r"\lambda = \frac{v}{f}", "λ = v / f", rf"\lambda = \frac{{{_sci(v)[0]}}}{{{_sci(f)[0]}}}",
+                   v / f, r"\mathrm{m}", "m", [_q(1 / f, r"\mathrm{s}", "s", caption=T("période T = 1/f"))])
+    return True
+
+
 def handle_photon(q, res):
     m = _PHOTON_ASK.match(q.strip()) or _PHOTON.match(q.strip()) or _PHOTON_EN.match(q.strip())
     if not m:
@@ -354,6 +384,8 @@ def handle_physics(q, res):
                     note(T("Petites oscillations, g = %(g)s m/s².", g=_sci(g)[1]))])
         return True
     if re.search(r"chute\s+libre|free\s+fall|tomb(?:er|e)\s+(?:de|d'une\s+hauteur\s+de)|(?:falls?|drop(?:ped)?)\s+from|"
+                 r"l[aâ]ch[eé]e?s?\s+(?:de|d'une\s+hauteur\s+de|du\s+haut\s+de)|after\s+(?:falling|a\s+fall\s+of)|"
+                 r"\bchute\s+de\s+\d|"
                  r"time\s+to\s+(?:fall|drop)|how\s+long\s+(?:does\s+it\s+take\s+)?(?:for\s+\w+\s+)?to\s+fall|fall(?:ing)?\s+time|"
                  r"(?:temps|dur[eé]e)\s+de\s+(?:la\s+)?chute|hauteur\s+de\s+(?:la\s+)?chute|fall\s+height|height\s+of\s+(?:the\s+)?fall|"
                  r"distance\s+fallen", low):
@@ -362,6 +394,14 @@ def handle_physics(q, res):
             t = sp.sqrt(2 * h / g)
             v = sp.sqrt(2 * g * h)
             _phys_interp(res, T("chute libre"), raw, [('h', 'l')])
+            if re.search(r"\bvitesse\b|\bspeed\b|\bvelocity\b", low) and not re.search(r"\btemps\b|\bdur[eé]e\b|\btime\b|how\s+long", low):
+                # « vitesse d'un objet lâché de 20 m »: the speed is the answer
+                _phys_pods(res, T("Vitesse à l'arrivée"), r"v = \sqrt{2\, g\, h}", "v = √(2 g h)",
+                           rf"v = \sqrt{{2 \times {g_tex} \times {_sci(h)[0]}}}", sp.N(v, 15), r"\mathrm{m/s}", "m/s",
+                           [_q(sp.N(v * sp.Rational(18, 5), 15), r"\mathrm{km/h}", "km/h"),
+                            _q(sp.N(t, 15), r"\mathrm{s}", "s", caption=T("durée de la chute")),
+                            note(T("Sans frottement de l'air, g = %(g)s m/s².", g=_sci(g)[1]))])
+                return True
             _phys_pods(res, T("Durée de la chute"), r"t = \sqrt{\frac{2h}{g}}", "t = √(2h/g)",
                        rf"t = \sqrt{{\frac{{2 \times {_sci(h)[0]}}}{{{g_tex}}}}}", sp.N(t, 15), r"\mathrm{s}", "s",
                        [_q(sp.N(v, 15), r"\mathrm{m/s}", "m/s", caption=T("vitesse à l'arrivée")),
@@ -380,8 +420,10 @@ def handle_physics(q, res):
                    [_q(g * t, r"\mathrm{m/s}", "m/s", caption=T("vitesse atteinte"))])
         return True
     if re.search(r"loi\s+d'ohm|ohm'?s\s+law", low) or (
-            re.search(r"\b(?:r[eé]sistance|tension|intensit[eé]|courant|current|voltage|resistance)\b", low)
-            and len({"U", "R", "I"} & set(vals)) == 2):
+            re.search(r"\b(?:r[eé]sistance|tension|intensit[eé]|courant|current|voltage|resistance|resistors?)\b", low)
+            and len({"U", "R", "I"} & set(vals)) == 2) or (
+            # "power dissipated by 10 ohm at 5 V": a power from a resistance (U and I alone go to the power handler)
+            re.search(r"\b(?:puissance|power|dissipated|dissip[eé]e)\b", low) and "R" in vals and len({"U", "R", "I"} & set(vals)) == 2):
         # two voltages (LED: supply and forward voltage) or two resistances (divider): not a plain U = R I question
         if any(len(vals[k]) > 1 for k in ("U", "R", "I") if k in vals) or \
                 re.search(r"\bled\b|diod|diviseur|divider|triphas|three[- ]phase", low):
@@ -731,6 +773,40 @@ def handle_physics_more(q, res):
             _phys_pods(res, T("Résistance équivalente"), r"R_{eq} = \sum_i R_i", "Req = Σ Ri",
                        r"R_{eq} = " + " + ".join(_sci(r)[0] for r in Rs), Req, r"\Omega", "Ω")
         return True
+    # ---- capacitors in series / parallel (the inverse rules of resistors)
+    if re.search(r"condensateurs?|capacit(?:or|ors|[eé]s?|ances?)\b|capacit[eé]\s+[eé]quivalente|equivalent\s+capacitance", low) \
+            and re.search(r"parall[eè]le|s[eé]rie|series|parallel|[eé]quivalente?|equivalent", low):
+        caps = re.findall(r"(\d+(?:[.,]\d+)?)\s*(?:(µ|μ|u|n|p|m)?F)\b", q)
+        if len(caps) < 2:
+            ml = re.search(r"(\d+(?:[.,]\d+)?(?:\s*,\s*\d+(?:[.,]\d+)?)*(?:\s*,?\s*(?:and|et)\s+\d+(?:[.,]\d+)?))\s*(µ|μ|u|n|p|m)?F\b", q)
+            if ml:
+                caps = [(v, ml.group(2) or "") for v in re.findall(r"\d+(?:[.,]\d+)?", ml.group(1))]
+        if len(caps) >= 2:
+            scale = {"µ": sp.Rational(1, 10**6), "μ": sp.Rational(1, 10**6), "u": sp.Rational(1, 10**6), "n": sp.Rational(1, 10**9),
+                     "p": sp.Rational(1, 10**12), "m": sp.Rational(1, 1000), "": 1}
+            prefix = caps[0][1] or ""
+            same = all((c[1] or "") == prefix for c in caps)
+            unit = (("µ" if prefix in "µμu" and prefix else prefix) + "F") if same else "F"
+            k = scale[prefix] if same else 1
+            Cs = [sp.Rational(v.replace(",", ".")) * scale[p_ or ""] / k for v, p_ in caps]
+            shown = [f"{v} {('µ' if (p_ or '') in 'µμu' and p_ else (p_ or ''))}F" for v, p_ in caps]
+            parallel = bool(re.search(r"parall[eè]le|parallel|d[eé]rivation", low))
+            _interp_parts(res, T("condensateurs en parallèle") if parallel else T("condensateurs en série"),
+                          [(f"C{chr(0x2081 + i)}" if i < 9 else f"C{i + 1}", c) for i, c in enumerate(shown)])
+            ut = rf"\mathrm{{{unit.replace('µ', chr(92) + 'mu ')}}}"
+            if parallel:
+                Ceq = sum(Cs)
+                _phys_pods(res, T("Capacité équivalente"), r"C_{eq} = \sum_i C_i", "Ceq = Σ Ci",
+                           r"C_{eq} = " + " + ".join(_sci(c)[0] for c in Cs), Ceq, ut, unit,
+                           [note(T("En parallèle, les capacités s'additionnent (à l'inverse des résistances)."))])
+            else:
+                if any(c == 0 for c in Cs):
+                    raise ParseError(T("Une capacité nulle coupe le circuit."))
+                Ceq = 1 / sum(1 / c for c in Cs)
+                _phys_pods(res, T("Capacité équivalente"), r"\frac{1}{C_{eq}} = \sum_i \frac{1}{C_i}", "1/Ceq = Σ 1/Ci",
+                           r"\frac{1}{C_{eq}} = " + " + ".join(rf"\frac{{1}}{{{_sci(c)[0]}}}" for c in Cs), Ceq, ut, unit,
+                           [note(T("En série, la capacité équivalente est plus petite que la plus petite capacité."))])
+            return True
     # ---- projectile: range, maximum height, flight time
     if re.search(r"projectile|port[eé]e\s+(?:d'un|du|of)|\brange\s+of\s+a|tir\s+(?:oblique|parabolique)|lanc[eé]", low) and "v" in vals \
             and "ang" in vals:
@@ -1158,7 +1234,8 @@ def handle_physics_lycee(q, res):
         return True
     # ---- vergence of a thin lens
     md = re.search(r"(-?\d+(?:[.,]\d+)?)\s*(?:δ|dioptries?|dioptres?|diopters?)\b", q, re.I)
-    if re.search(r"vergence|dioptr|diopter|optical\s+power", low) and ("l" in vals or md):
+    if re.search(r"vergence|dioptr|diopter|optical\s+power|power\s+of\s+(?:a|the)\s+(?:thin\s+)?(?:converging\s+|diverging\s+)?lens|"
+                 r"lens\s+power|puissance\s+(?:optique\s+)?d'une\s+lentille", low) and ("l" in vals or md):
         if md and ("l" not in vals or re.search(r"focale|focal", low) and md):
             V = sp.Rational(md.group(1).replace(",", "."))
             if V == 0:

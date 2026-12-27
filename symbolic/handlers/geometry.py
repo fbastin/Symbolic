@@ -37,6 +37,7 @@ _PARAMS = {
 
 # shape: (pattern, quantity -> (latex formula, sympy expression in the parameters))
 _r, _a, _h, _L, _l, _b, _B = sp.symbols("r a h L l b B", positive=True)
+_p, _q, _n = sp.symbols("p q n", positive=True)
 _SHAPES = {
     "circle": (r"cercle|disque|circle|disk|disc", ["r"], {
         "area": (sp.pi * _r ** 2), "perimeter": (2 * sp.pi * _r)}),
@@ -65,11 +66,21 @@ _SHAPES = {
         "volume": _a ** 2 * _h / 3}),
     "trapezoid": (r"trap[eè]ze|trapezoid|trapezium", ["B", "b", "h"], {"area": (_B + _b) * _h / 2}),
     "parallelogram": (r"parall[eé]logramme|parallelogram", ["b", "h"], {"area": _b * _h}),
+    "rhombus": (r"losange|rhombus|rhomb", ["p", "q"], {
+        "area": _p * _q / 2, "perimeter": 2 * sp.sqrt(_p ** 2 + _q ** 2), "side": sp.sqrt(_p ** 2 + _q ** 2) / 2}),
+    "polygon": (r"polygone\s+r[eé]gulier|regular\s+polygon|polygone|polygon|(?:pentagone|heptagone|octogone|enn[eé]agone|d[eé]cagone|"
+                r"dod[eé]cagone)(?:\s+r[eé]gulier)?|(?:regular\s+)?(?:pentagon|heptagon|octagon|nonagon|decagon|dodecagon)", ["n", "a"], {
+        "area": _n * _a ** 2 / (4 * sp.tan(sp.pi / _n)), "perimeter": _n * _a, "apothem": _a / (2 * sp.tan(sp.pi / _n)),
+        "circumradius": _a / (2 * sp.sin(sp.pi / _n))}),
+    "hemisphere": (r"demi[- ]sph[eè]re|h[eé]misph[eè]re|hemisphere|demi[- ]boule", ["r"], {
+        "volume": sp.Rational(2, 3) * sp.pi * _r ** 3, "area": 3 * sp.pi * _r ** 2, "lateral": 2 * sp.pi * _r ** 2}),
 }
-_SHAPE_ORDER = ["pyramid", "equilateral", "hexagon", "rectangle", "square", "circle", "triangle", "sphere", "cube", "cylinder",
-                "cone", "box", "trapezoid", "parallelogram"]
+_POLYGON_NAMES = {"pentagon": 5, "heptagon": 7, "octogon": 8, "octagon": 8, "enneagon": 9, "enn": 9, "nonagon": 9, "decagon": 10,
+                  "dodecagon": 12}
+_SHAPE_ORDER = ["pyramid", "equilateral", "hexagon", "rectangle", "square", "circle", "triangle", "hemisphere", "sphere", "cube",
+                "cylinder", "cone", "box", "trapezoid", "parallelogram", "rhombus", "polygon"]
 _QUANTITY_WORDS = [
-    ("area", r"aire(?:\s+totale)?|surface|superficie|area|surface\s+area"),
+    ("area", r"aire(?:\s+totale)?|surface\s+totale|surface|superficie|(?:total\s+)?surface\s+area|total\s+area|area"),
     ("lateral", r"aire\s+lat[eé]rale|surface\s+lat[eé]rale|lateral\s+(?:surface\s+)?area"),
     ("perimeter", r"p[eé]rim[eè]tre|circonf[eé]rence|perimeter|circumference"),
     ("volume", r"volume"),
@@ -78,13 +89,48 @@ _QUANTITY_WORDS = [
 ]
 _QUANTITY_LABELS = {"area": (lambda: T("Aire"), "A"), "lateral": (lambda: T("Aire latérale"), "A_\\ell"),
                     "perimeter": (lambda: T("Périmètre"), "P"), "volume": (lambda: T("Volume"), "V"),
-                    "diagonal": (lambda: T("Diagonale"), "D"), "height": (lambda: T("Hauteur"), "H")}
-_SYMBOL_OF = {"r": _r, "a": _a, "h": _h, "L": _L, "l": _l, "b": _b, "B": _B}
+                    "diagonal": (lambda: T("Diagonale"), "D"), "height": (lambda: T("Hauteur"), "H"),
+                    "side": (lambda: T("Côté"), "a"), "apothem": (lambda: T("Apothème"), "r_i"),
+                    "circumradius": (lambda: T("Rayon du cercle circonscrit"), "R")}
+_SYMBOL_OF = {"r": _r, "a": _a, "h": _h, "L": _L, "l": _l, "b": _b, "B": _B, "p": _p, "q": _q, "n": _n}
+
+
+def _nicer_radical(v):
+    """Shortest of v, radsimp(v) and √(v²): 45/(4 √(5 − 2√5)) -> 9 √(25 + 10√5)/4."""
+    v = sp.simplify(v)
+    cands = [v, sp.radsimp(v)]
+    try:
+        sq = sp.expand(sp.radsimp(sp.expand(v ** 2)))
+        if v.is_positive:
+            cands.append(sp.sqrt(sq))
+    except Exception:            # noqa: BLE001 - keep what we have
+        pass
+    return min(cands, key=sp.count_ops)
 
 
 def _geometry_params(text, names):
     """Values of the named parameters found in 'de rayon 3 cm et de hauteur 5'… -> ({name: value}, unit)."""
     vals, unit = {}, None
+    if "p" in names:          # losange « de diagonales 6 et 8 »
+        mb = re.search(rf"diagonal(?:es|s)\s*(?:de\s+|of\s+|mesurant\s+)?(?P<v1>{_NUM_RE}){_UNIT_RE.replace('unit', 'u1')}\s*(?:et|and|,)\s*"
+                       rf"(?P<v2>{_NUM_RE}){_UNIT_RE}", text)
+        if mb:
+            vals["p"], vals["q"] = (parse_math(mb.group(g).replace(",", ".")) for g in ("v1", "v2"))
+            u_ = mb.group("unit") or mb.group("u1")
+            unit = u_ and _LENGTH_UNITS.get(u_.lower())
+        return vals, unit
+    if "n" in names:          # polygone régulier « à 6 côtés de longueur 2 », « pentagone régulier de côté 3 »
+        mn = re.search(r"(\d+)\s*(?:c[oô]t[eé]s|sides|-gon)", text)
+        named = next((k for k_, k in _POLYGON_NAMES.items() if k_ in text.replace("ô", "o")), None)
+        if mn or named:
+            vals["n"] = sp.Integer(mn.group(1)) if mn else sp.Integer(named)
+            if mn:
+                text = text[:mn.start()] + text[mn.end():]
+        ma = re.search(rf"(?:longueur|length|c[oô]t[eé]|side(?:\s+length)?|ar[eê]te|edge)\s*(?:de\s+|of\s+|=\s*|:\s*)?(?P<v>{_NUM_RE}){_UNIT_RE}", text)
+        if ma:
+            vals["a"] = parse_math(ma.group("v").replace(",", "."))
+            unit = ma.group("unit") and _LENGTH_UNITS.get(ma.group("unit").lower())
+        return vals, unit
     if "B" in names:          # trapèze « de bases 3 et 5 »
         mb = re.search(rf"(?:bases|bases\s+of|parallel\s+sides)\s*(?:de\s+|of\s+)?(?P<v1>{_NUM_RE}){_UNIT_RE}\s*(?:et|and|,)\s*"
                        rf"(?P<v2>{_NUM_RE})", text)
@@ -140,6 +186,10 @@ def handle_geometry(q, res):
             break
     if not qty:
         return False
+    mdim = re.match(rf"^(?P<d>{_NUM_RE}\s*(?:[a-z]{{1,2}}\s+)?(?:by|x|×|sur|par)\s*{_NUM_RE}(?:\s*[a-z]{{1,2}})?"
+                    rf"(?:\s+(?:by|x|×|sur|par)\s*{_NUM_RE}(?:\s*[a-z]{{1,2}})?)?)\s+(?P<s>[a-zà-ÿ].*)$", rest)
+    if mdim:                             # "area of a 5 by 2 rectangle" -> "rectangle 5 by 2"
+        rest = f"{mdim.group('s')} {mdim.group('d')}"
     shape = next((s_ for s_ in _SHAPE_ORDER if re.match(rf"^(?:{_SHAPES[s_][0]})(?![A-Za-zÀ-ÿ])", rest)), None)
     if not shape:
         return False
@@ -171,6 +221,8 @@ def handle_geometry(q, res):
     unit_tex = (rf"\;\text{{{unit}}}" + (f"^{power}" if power > 1 else "")) if unit else ""
     unit_txt = (f" {unit}" + {1: "", 2: "²", 3: "³"}[power]) if unit else ""
     value = sp.nsimplify(formula.subs(subs))
+    if shape == "polygon":
+        value = _nicer_radical(formula.subs(subs))               # 45/(4 √(5 − 2√5)) -> 9 √(25 + 10√5)/4
     exact = tex(value)
     approx = "" if value.is_Integer else rf" \approx {sp.N(value, 8)}"
     res.add(T("Résultat"), item(latex=f"{sym} = {exact}{approx}{unit_tex}",
@@ -180,7 +232,7 @@ def handle_geometry(q, res):
     for key, f in formulas.items():
         if key == qty:
             continue
-        v = sp.nsimplify(f.subs(subs))
+        v = _nicer_radical(f.subs(subs)) if shape == "polygon" else sp.nsimplify(f.subs(subs))
         lab, s2 = _QUANTITY_LABELS[key]
         pw = {"area": 2, "lateral": 2, "volume": 3}.get(key, 1)
         ut = (rf"\;\text{{{unit}}}" + (f"^{pw}" if pw > 1 else "")) if unit else ""
@@ -605,6 +657,110 @@ def _polygon_sides(text):
         if re.search(rf"\b(?:{pat})\b", text, re.I):
             return n
     return None
+
+
+_RT_NUM = r"(\d+(?:[.,]\d+)?)"
+
+
+def handle_right_triangle(q, res):
+    """Right triangle from two of its sides: missing side, area, perimeter, acute angles.
+    « côté d'un triangle rectangle d'hypoténuse 10 et de côté 6 », « aire d'un triangle rectangle de côtés 6 et 8 »,
+    « angle d'un triangle rectangle de côté opposé 3 et d'hypoténuse 6 », "angle with opposite 5 and adjacent 5"."""
+    low = q.lower().replace("’", "'").strip().rstrip("?").strip()
+    right = re.search(r"triangle\s+rectangle|right(?:[- ]angled)?\s+triangle", low)
+    trig = re.search(r"oppos[eé]|opposite|adjacent|hypot[eé]nuse|hypotenuse", low)
+    if not (right or trig):
+        return False
+    ask = ("angle" if re.match(r"^(?:l'\s*|the\s+|quel\s+est\s+l'\s*|what\s+is\s+the\s+)?(?:angle|mesure\s+de\s+l'angle)\b", low) else
+           "area" if re.match(r"^(?:l'\s*|the\s+)?(?:aire|surface|area)\b", low) else
+           "perimeter" if re.match(r"^(?:le\s+|the\s+)?(?:p[eé]rim[eè]tre|perimeter)\b", low) else
+           "side" if re.match(r"^(?:le\s+|la\s+|the\s+)?(?:(?:troisi[eè]me\s+|third\s+|other\s+|missing\s+|autre\s+)?(?:c[oô]t[eé]|side|leg|cath[eè]te)"
+                              r"(?:\s+manquant)?|longueur\s+du\s+(?:troisi[eè]me\s+)?c[oô]t[eé])\b", low) else None)
+    if not ask or (ask != "angle" and not right):
+        return False
+    num = lambda t: sp.nsimplify(parse_math(t.replace(",", ".")))       # noqa: E731
+    hyp = re.search(r"(?:hypot[eé]nuse|hypotenuse)\s*(?:de\s+|of\s+|=\s*|:\s*|mesurant\s+)?" + _RT_NUM, low)
+    opp = re.search(r"(?:c[oô]t[eé]\s+)?(?:oppos[eé]|opposite)(?:\s+(?:side|leg|c[oô]t[eé]))?\s*(?:de\s+|of\s+|=\s*|:\s*)?" + _RT_NUM, low)
+    adj = re.search(r"(?:c[oô]t[eé]\s+)?adjacent(?:\s+(?:side|leg|c[oô]t[eé]))?\s*(?:de\s+|of\s+|=\s*|:\s*)?" + _RT_NUM, low)
+    legs = re.search(r"(?:c[oô]t[eé]s|cath[eè]tes|legs|sides)\s+(?:de\s+l'angle\s+droit\s+)?(?:de\s+|of\s+)?" + _RT_NUM +
+                     r"\s*(?:[a-z]{1,2}\s+)?(?:et|and|,)\s+" + _RT_NUM, low)
+    leg = re.search(r"(?:(?:de|d'un|and|with|et)\s+(?:l'autre\s+|other\s+|un\s+|a\s+)?(?:c[oô]t[eé]|leg|side|cath[eè]te))\s*(?:de\s+|of\s+|=\s*)?"
+                    + _RT_NUM, low)
+    unit_m = re.search(_RT_NUM + r"\s*(mm|cm|dm|km|m)\b", low)
+    unit = unit_m.group(2) if unit_m else ""
+    a = b = c = None             # a opposite the angle α, b adjacent, c hypotenuse
+    if hyp:
+        c = num(hyp.group(1))
+    if opp:
+        a = num(opp.group(1))
+    if adj:
+        b = num(adj.group(1))
+    if legs and a is None and b is None and c is None:
+        a, b = num(legs.group(1)), num(legs.group(2))
+    elif leg and c is not None and a is None and b is None:
+        a = num(leg.group(1))
+    known = sum(x is not None for x in (a, b, c))
+    if known != 2:
+        return False
+    if c is not None and any(x is not None and x >= c for x in (a, b)):
+        raise ParseError(T("L'hypoténuse doit être le plus grand côté."))
+    if any(x is not None and x <= 0 for x in (a, b, c)):
+        raise ParseError(T("Les longueurs doivent être positives."))
+    if c is None:
+        c = sp.sqrt(a ** 2 + b ** 2)
+        missing = "c"
+    elif a is None:
+        a = sp.sqrt(c ** 2 - b ** 2)
+        missing = "a"
+    else:
+        b = sp.sqrt(c ** 2 - a ** 2) if b is None else b
+        missing = "b"
+    a, b, c = (sp.nsimplify(sp.simplify(x)) for x in (a, b, c))
+    alpha = sp.asin(a / c) * 180 / sp.pi
+    beta = 90 - alpha
+    u2 = f" {unit}²" if unit else ""
+    u1 = f" {unit}" if unit else ""
+    ul1 = rf"\;\text{{{unit}}}" if unit else ""
+    ul2 = rf"\;\text{{{unit}}}^2" if unit else ""
+
+    def val(x, d=8):
+        x = sp.nsimplify(sp.simplify(x))
+        if x.is_Integer:
+            return tex(x), txt(x)
+        if x.is_Rational:                      # 15/2 = 7.5
+            return f"{tex(x)} = {num_str(x, d)[0]}", f"{txt(x)} = {num_str(x, d)[0]}"
+        return tex(x) + rf" \approx {num_str(x, d)[0]}", txt(x) + f" ≈ {num_str(x, d)[0]}"
+
+    def deg(x):
+        x = sp.simplify(x)
+        if x.is_Rational:
+            return rf"= {tex(x)}^\circ", f"= {x}°"
+        return rf"\approx {num_str(x, 6)[0]}^\circ", f"≈ {num_str(x, 6)[0]}°"
+
+    res.interpretation(rf"\text{{{T('triangle rectangle')}}}\colon\ a = {tex(a)},\ b = {tex(b)},\ c = {tex(c)}",
+                       f"{T('triangle rectangle')}{colon()}a = {txt(a)}, b = {txt(b)}, c = {txt(c)}")
+    side_l = {"a": T("côté opposé à α"), "b": T("côté adjacent à α"), "c": T("hypoténuse")}
+    pyth = {"c": (rf"c = \sqrt{{a^2 + b^2}} = {val(c)[0]}{ul1}", f"c = √(a² + b²) = {val(c)[1]}{u1}"),
+            "a": (rf"a = \sqrt{{c^2 - b^2}} = {val(a)[0]}{ul1}", f"a = √(c² − b²) = {val(a)[1]}{u1}"),
+            "b": (rf"b = \sqrt{{c^2 - a^2}} = {val(b)[0]}{ul1}", f"b = √(c² − a²) = {val(b)[1]}{u1}")}[missing]
+    area = a * b / 2
+    rows = {
+        "side": (T("Côté manquant"), item(latex=pyth[0], text=pyth[1], caption=side_l[missing])),
+        "area": (T("Aire"), item(latex=rf"A = \frac{{a\,b}}{{2}} = {val(area)[0]}{ul2}", text=f"A = a b / 2 = {val(area)[1]}{u2}")),
+        "perimeter": (T("Périmètre"), item(latex=rf"P = a + b + c = {val(a + b + c)[0]}{ul1}", text=f"P = a + b + c = {val(a + b + c)[1]}{u1}")),
+        "angle": (T("Angle α"), item(latex=rf"\alpha = \arctan\frac{{a}}{{b}} {deg(alpha)[0]}",
+                                     text=f"α = arctan(a/b) {deg(alpha)[1]}")),
+    }
+    if ask == "angle" and not (opp or adj):
+        return False            # which angle? the legs alone don't say
+    title, it = rows.pop(ask)
+    res.add(title, it, primary=True)
+    others = [it_ for _, it_ in rows.values()]
+    others.append(item(latex=rf"\beta = 90^\circ - \alpha {deg(beta)[0]}", text=f"β = 90° − α {deg(beta)[1]}", caption=T("autre angle aigu")))
+    res.add(T("Autres grandeurs"), others)
+    if ask == "area" and legs and not opp:
+        res.add(T("Remarque"), note(T("Les deux côtés donnés sont pris comme les côtés de l'angle droit.")))
+    return True
 
 
 def handle_polygon_angles(q, res):

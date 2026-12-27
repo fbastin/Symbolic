@@ -4053,5 +4053,167 @@ class SecondAuditTests(unittest.TestCase):
         self.assertIn("A = a^2", self.primary("aire d'un carré"))
 
 
+class Round25NotationTests(unittest.TestCase):
+    """Round 25 (part A): capital function names, P(λ) and uniform notations, ordinal roots, nPr, rounding and
+    scientific-notation phrasings, inverse trigonometry in degrees, powers in words, bases."""
+
+    def primary(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertIsNone(out.get("error"), query)
+        return " | ".join(texts(p) for p in out["pods"] if p.get("primary"))
+
+    def test_phrasings(self):
+        cases = {
+            ("PGCD(48, 180)", "fr"): "12", ("LCM(12, 18, 30)", "en"): "36",
+            ("P(X <= 2) pour X ~ P(3)", "fr"): "0.423190081127",
+            ("P(2 <= X <= 5) pour X uniforme sur [0, 10]", "fr"): "3/10",
+            ("inverse normal 0.975", "en"): "1.959964",
+            ("racine cinquième de 32", "fr"): "2", ("fifth root of 243", "en"): "3",
+            ("number of permutations of 10 objects taken 3 at a time", "en"): "720", ("10P3", "en"): "720",
+            ("arrondi de 3,14159 à 2 décimales", "fr"): "3.14",
+            ("écriture scientifique de 0,000452", "fr"): "10^-4",
+            ("arcsin(0,5) en degrés", "fr"): "30°", ("arccos(0.5) in degrees", "en"): "60°",
+            ("binomial probability n=6, p=0.5, k=6", "en"): "1/64",
+            ("7 puissance 5", "fr"): "16807", ("3 to the power of 7", "en"): "2187", ("7 to the 3rd power", "en"): "343",
+            ("quotient de la division euclidienne de 1000 par 7", "fr"): "142",
+            ("FF en décimal", "fr"): "255", ("binary 101101 to decimal", "en"): "45", ("octal 17 en décimal", "fr"): "15",
+            ("sin(1 rad)", "fr"): "0.8414709848",
+        }
+        for (q, lang), want in cases.items():
+            self.assertIn(want, self.primary(q, lang), q)
+
+    def test_unrelated(self):
+        self.assertIn("x = -2", self.primary("résoudre x puissance 2 = 4"))
+        self.assertIn("4", self.primary("2+2"))
+        self.assertIn("1", self.primary("pgcd(7, 9)"))
+
+
+class Round25GeometrySciencesTests(unittest.TestCase):
+    """Round 25 (part C): right triangles from two sides, rhombus, regular polygons, hemisphere, dimensions written
+    first; free fall speed, resistor power, capacitors, mechanical waves, lens power, distance; pH ↔ [H3O+], pOH, c = n/V,
+    molar mass after a name."""
+
+    def primary(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertIsNone(out.get("error"), query)
+        return " | ".join(texts(p) for p in out["pods"] if p.get("primary"))
+
+    def test_geometry(self):
+        cases = {
+            ("total surface area of a cylinder radius 3 height 5", "en"): "48*pi",
+            ("surface totale d'un cylindre de rayon 3 et de hauteur 5", "fr"): "150.79645",
+            ("diagonal of a 3 by 4 rectangle", "en"): "D = 5",
+            ("area of a 12 by 7 rectangle", "en"): "A = 84",
+            ("aire d'un losange de diagonales 6 et 8", "fr"): "A = 24",
+            ("area of a rhombus with diagonals 6 and 8", "en"): "A = 24",
+            ("périmètre d'un losange de diagonales 6 et 8 cm", "fr"): "P = 20 cm",
+            ("aire d'un polygone régulier à 6 côtés de longueur 2", "fr"): "10.392305",
+            ("area of a regular polygon with 5 sides of length 3", "en"): "15.484297",
+            ("aire d'un pentagone régulier de côté 3", "fr"): "15.484297",
+            ("volume d'une demi-sphère de rayon 3", "fr"): "18*pi",
+            ("côté d'un triangle rectangle d'hypoténuse 10 et de côté 6", "fr"): "= 8",
+            ("leg of a right triangle with hypotenuse 10 and other leg 6", "en"): "= 8",
+            ("angle d'un triangle rectangle de côté opposé 3 et d'hypoténuse 6", "fr"): "= 30°",
+            ("angle with opposite 5 and adjacent 5", "en"): "= 45°",
+            ("aire d'un triangle rectangle de côtés 6 et 8", "fr"): "A = a b / 2 = 24",
+            ("aire d'un triangle rectangle de côtés 2,5 et 6", "fr"): "7.5",
+        }
+        for (q, lang), want in cases.items():
+            self.assertIn(want, self.primary(q, lang), q)
+
+    def test_physics(self):
+        cases = {
+            ("vitesse d'un objet lâché de 20 m", "fr"): "19.8057 m/s",
+            ("speed after falling 20 m", "en"): "19.8057 m/s",
+            ("power dissipated by 10 ohm at 5 V", "en"): "2.5 W",
+            ("condensateurs en série 2 µF et 3 µF", "fr"): "1.2 µF",
+            ("capacitors in parallel 2 uF and 3 uF", "en"): "5 µF",
+            ("fréquence d'une onde de longueur d'onde 2 m et de vitesse 340 m/s", "fr"): "170 Hz",
+            ("power of a lens with focal length 0.5 m", "en"): "2 δ",
+            ("distance at 60 mph for 2.5 hours", "en"): "241.4016 km",
+            ("distance à 90 km/h pendant 2 h", "fr"): "180 km",
+        }
+        for (q, lang), want in cases.items():
+            self.assertIn(want, self.primary(q, lang), q)
+        self.assertIn("2.01962 s", self.primary("chute libre de 20 m"))          # the time stays the answer here
+        self.assertIn("1.49896", self.primary("fréquence d'une onde de longueur d'onde 2 m"))   # light without a speed
+
+    def test_chemistry(self):
+        cases = {
+            ("pH pour [H+] = 3,2e-4", "fr"): "3.4949",
+            ("pH of a solution with [H+] = 2.5e-3", "en"): "2.6021",
+            ("pH d'une solution de concentration en H3O+ 1e-5 mol/L", "fr"): "≈ 5",
+            ("[H+] at pH 4.5", "en"): "3.162 × 10^-5",
+            ("pOH pour un pH de 9", "fr"): "≈ 5",
+            ("pH if [OH-] = 1e-3", "en"): "≈ 11",
+            ("concentration of 0.2 mol in 250 mL", "en"): "0.8 mol/L",
+            ("masse molaire de l'éthanol C2H5OH", "fr"): "46.069",
+            ("molar mass of glucose (C6H12O6)", "en"): "180.156",
+        }
+        for (q, lang), want in cases.items():
+            self.assertIn(want, self.primary(q, lang), q)
+        self.assertIn("2", self.primary("pH de HCl 0,01 mol/L"))
+
+    def test_unrelated(self):
+        self.assertIn("c = 5", self.primary("hypoténuse d'un triangle rectangle de côtés 3 et 4"))
+        self.assertIn("120°", self.primary("angle d'un hexagone régulier"))
+        self.assertIn("A = 6", self.primary("aire d'un triangle de base 4 et de hauteur 3"))
+        self.assertIn("60 Ω", self.primary("résistances en série 10, 20 et 30 ohms"))
+        self.assertIn("36*pi", self.primary("volume d'une sphère de rayon 3"))
+        self.assertIn("A = 6", self.primary("aire d'un polygone de sommets (0,0), (4,0), (4,3)"))
+
+
+class Round25StatsDatesTests(unittest.TestCase):
+    """Round 25 (part B): population or sample variance, one quartile, sequences asked first, special sums, triangular numbers,
+    day of the year, days in a year, age at a date (29 February), weeks between dates."""
+
+    def primary(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertIsNone(out.get("error"), query)
+        return next(texts(p) for p in out["pods"] if p.get("primary"))
+
+    def test_variance_kind(self):
+        data = "2, 4, 4, 4, 5, 5, 7, 9"
+        self.assertIn("= 4", self.primary(f"variance de la population {data}"))
+        self.assertIn("32/7", self.primary(f"variance de l'échantillon {data}"))
+        self.assertIn("population standard deviation = 2", self.primary(f"population standard deviation of {data}", "en"))
+        self.assertIn("2.138089935", self.primary(f"sample standard deviation of {data}", "en"))
+        self.assertIn("variance = 4", self.primary(f"variance {data}"))          # unqualified: as before
+
+    def test_one_quartile(self):
+        self.assertIn("Q1 = 3", self.primary("premier quartile de 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11"))
+        self.assertIn("Q3 = 16", self.primary("third quartile of 3, 7, 8, 5, 12, 14, 21, 13, 18", "en"))
+
+    def test_sequences(self):
+        self.assertIn("a_20 = 79", self.primary("20th term of an arithmetic sequence with first term 3 and common difference 4", "en"))
+        self.assertIn("= 820", self.primary("somme des 20 premiers termes d'une suite arithmétique de premier terme 3 et de raison 4"))
+        self.assertIn("= 1023", self.primary("sum of the first 10 terms of a geometric sequence a = 1, r = 2", "en"))
+        self.assertIn("a_6 = 486", self.primary("6th term of a geometric sequence with first term 2 and ratio 3", "en"))
+        self.assertIn("= 10", self.primary("somme d'une série géométrique de premier terme 5 et de raison 1/2"))
+        self.assertIn("diverge", self.primary("somme de la série géométrique de premier terme 1 et de raison 2"))
+        self.assertIn("u_n = 4*n + 3", self.primary("suite arithmétique de premier terme 3 et de raison 4"))
+
+    def test_special_sums(self):
+        self.assertEqual(self.primary("sum of the squares from 1 to 10", "en"), "385")
+        self.assertEqual(self.primary("somme des cubes de 1 à 10"), "3025")
+        self.assertEqual(self.primary("sum of odd numbers from 1 to 99", "en"), "2500")
+        self.assertEqual(self.primary("somme des 10 premiers nombres impairs"), "100")
+        self.assertIn("= 55", self.primary("10th triangular number", "en"))
+        self.assertIn("385", self.primary("somme de k^2 pour k de 1 à 10"))
+
+    def test_dates(self):
+        self.assertIn("11 avril 2027", self.primary("date dans 100 jours à partir du 1er janvier 2027"))
+        self.assertIn("semaine 53 de 2026", self.primary("numéro de semaine ISO du 1er janvier 2027"))
+        self.assertIn("24 ans, 11 mois et 30 jours", self.primary("âge d'une personne née le 29 février 2000 au 28 février 2025"))
+        self.assertIn("25 years, 0 months and 0 days", self.primary("age of someone born on February 29, 2000 on March 1, 2025", "en"))
+        self.assertIn("35 years", self.primary("age of someone born on March 15, 1990 on March 14, 2026", "en"))
+        self.assertEqual(self.primary("nombre de jours en 2028"), "366")
+        self.assertEqual(self.primary("how many days in 2100", "en"), "365")
+        self.assertIn("61e jour de 2028", self.primary("jour de l'année du 1er mars 2028"))
+        self.assertIn("day 60 of 2027", self.primary("day of the year of March 1, 2027", "en"))
+        self.assertIn("12 semaines 6 jours", self.primary("combien de semaines entre le 1er janvier 2027 et le 1er avril 2027"))
+        self.assertIn("90 jours", self.primary("nombre de jours entre le 1er janvier 2027 et le 1er avril 2027"))
+
+
 if __name__ == "__main__":
     unittest.main()

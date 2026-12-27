@@ -29,6 +29,7 @@ Every example query, by theme. Each one is run through the engine by the tests (
 | First- and second-year university methods | `kernel and image of [[1,2],[2,4]]`, `verify Cayley-Hamilton for [[2,1],[1,2]]` (and the inverse it gives), `least squares fit A = [[1,1],[1,2],[1,3]], b = (1,2,2)` (normal equations, residual), `basis of span{(1,0,1), (2,0,2), (0,1,0)}`, `is (2x y, x^2) conservative` (and `potential function of (2xy, x^2)`), `Green's theorem for P = x^2 y, Q = x y^2 on [0,1] x [0,1]`, `flux of (x, y, z) through the unit sphere` (divergence theorem), `arc length of the helix (cos t, sin t, t) from 0 to 2pi`, `surface area of z = x^2 + y^2 for x^2 + y^2 <= 1`, `solve y'' - 3y' + 2y = e^(3x), y(0) = 0, y'(0) = 0 using Laplace transform`, `exact equation (2x + y) dx + (x + 2y) dy = 0`, `power series solution of y'' + y = 0`, `Wronskian of sin x and cos x`, `integrating factor for y' + 2y = e^x`, `p-value for z = 2.5` (z, t, chi-square), `generating function of the Fibonacci numbers`, `shortest path from A to D with A-B 1, B-C 2, A-C 4, C-D 1` (Dijkstra's algorithm), `is 561 a Carmichael number`, `are 220 and 284 amicable`, `last two digits of 3^100` (Euler's and Fermat's theorems) |
 | Calculus methods and statistics | `integrate by parts x e^(2x)` (choice of u, steps), `trig substitution integral of 1/sqrt(4 - x^2)`, `L'Hopital's rule lim x->0 (e^x - 1)/x`, `Taylor remainder bound for sin x of degree 3 at x = 0.5`, `surface area of revolution of y = sqrt(x) from 0 to 1 about the x-axis`, `centroid of the region under y = sin x from 0 to pi`, `sum of the power series n x^n`, `improper integral of 1/x^p from 1 to infinity`, `a 10 ft ladder slides down a wall, the bottom moves away at 1 ft/s, how fast is the top sliding when the bottom is 6 ft from the wall`, `two sample t test 5.1, 4.9, 5.3 vs 4.2, 4.5, 4.4` (Welch and Student), `paired t test before 10, 12, 14 after 11, 14, 15`, `one way ANOVA 1, 2, 3; 4, 5, 6; 7, 8, 9`, `normal approximation to binomial n = 100, p = 0.5, P(X <= 55)`, `Mann-Whitney U test 1, 2, 3 vs 4, 5, 6`, `regression slope confidence interval for (1,2), (2,4), (3,5), (4,4), (5,6)` |
 | Differential geometry | `curvature of y = x^2 at 0`, `tangent plane to z = x^2 + y^2 at (1, 1)`, `integral of e^(-x^2 - y^2) over R^2` |
+| Sequences (word problems) | `20th term of an arithmetic sequence with first term 3 and common difference 4`, `sum of the first 10 terms of a geometric sequence a = 1, r = 2`, `sum of odd numbers from 1 to 99`, `10th triangular number` |
 
 ## Algebra and equations
 
@@ -58,6 +59,7 @@ Every example query, by theme. Each one is run through the engine by the tests (
 | Curves | `plot sin(x), cos(x) from -pi to pi`, `x^2 + y^2 = 4` (implicit plot), `parametric plot (cos t, sin 2t)`, `polar plot r = 1 + cos(theta)`, `dy/dx for the parametric curve x = t^2, y = t^3`, `parametric equations x = t^2, y = 2t, find the cartesian equation`, `area inside r = 2cos(theta)` |
 | 3D surfaces | `plot sin(x) cos(y) in 3D` (shaded surface, rotate with the mouse or the keyboard); any expression in x and y also shows its surface; `parametric surface (cos u sin v, sin u sin v, cos v)` |
 | Plots | `plot x^2 + y^2 < 4 and y > 0` (region of the plane), `contour plot of x^2 - y^2` (with a colour scale) |
+| Shapes (word problems) | `area of a 12 by 7 rectangle`, `total surface area of a cylinder radius 3 height 5`, `leg of a right triangle with hypotenuse 10 and other leg 6`, `angle with opposite 5 and adjacent 5`, `area of a regular polygon with 5 sides of length 3` |
 
 ## Numbers
 
@@ -71,6 +73,7 @@ Every example query, by theme. Each one is run through the engine by the tests (
 | Numbers in words and letter games | `3.75 in words`, `$1,234.56 in words`, `21st in words`, `roman numerals for 2026`, `MMXXVI - MCMXCIV`, `scrabble score of quixotic`, `NATO alphabet for hello`, `is "the quick brown fox jumps over the lazy dog" a pangram`, `longest common subsequence of ABCBDAB and BDCABA`, `morse code ... --- ...` |
 | Check digits and identifiers | `Luhn check 79927398713`, `is the credit card number 4111 1111 1111 1112 valid`, `IMEI 490154203237518`, `Canadian social insurance number 046 454 286`, `ISBN check digit 978030640615`, `convert ISBN 0-306-40615-2 to ISBN-13`, `ISSN 0317-8471`, `UPC check digit 03600029145`, `validate IBAN GB82 WEST 1234 5698 7654 32`, `IBAN DE89 3704 0044 0532 0130 01`, `French VAT number FR83404833048`, `VIN check digit 1M8GDM9AXKP042788` |
 | Puzzles and recreational mathematics | `solve sudoku 53..7....6..195....98....6.8...6...34..8.3..17...2...6.6....28....419..5....8..79`, `8 queens problem`, `number of solutions to the 10 queens problem`, `magic square of order 5`, `is [[16,3,2,13],[5,10,11,8],[9,6,7,12],[4,15,14,1]] a magic square`, `number of latin squares of order 5`, `tower of hanoi with 3 disks`, `solve the cryptarithm TO + GO = OUT`, `Josephus problem n = 41 k = 3`, `8-puzzle 1 2 3 4 0 6 7 5 8` |
+| Notations | `LCM(12, 18, 30)`, `3 to the power of 7`, `fifth root of 243`, `binary 101101 to decimal`, `arccos(0.5) in degrees`, `10P3` |
 
 ## Probability and statistics
 
@@ -86,6 +89,8 @@ Every example query, by theme. Each one is run through the engine by the tests (
 | Tree diagrams | drawn whenever the data are conditional: `P(A\|B) with P(A) = 0.3, P(B\|A) = 0.9, P(B\|not A) = 0.2` (branches leading to the result highlighted), partitions `P(M1) = 0.5, P(M2) = 0.3, P(M3) = 0.2, P(D\|M1) = 0.01, P(D\|M2) = 0.02, P(D\|M3) = 0.03, P(M2\|D)` (total probability, Bayes), `tree diagram for 3 coin tosses` |
 | Games and chance | `Monty Hall problem with 100 doors`, `St Petersburg paradox with a bank of 1 billion`, `convert odds 3:1 to probability`, `bookmaker margin odds 1.9 1.9`, `kelly criterion p = 0.55 odds 1.91 bankroll 1000`, `craps don't pass probability`, `number of bridge deals`, `powerball expected value jackpot 500 million`, `american roulette red`, `elo rating expected score 1600 vs 1400`, `nim heaps 3 4 5 winning move`, `4x4 rubik's cube positions`, `shannon number` |
 | Elections and voting | `D'Hondt method 8 seats A 100000 B 80000 C 30000 D 20000`, `Sainte-Lague 8 seats A 100000, B 80000, C 30000, D 20000`, `Droop quota 10 seats Yellow 47000, White 16000, Red 15800, Green 12000, Blue 6100, Pink 3100`, `apportion 10 seats among Alpha 47000, Beta 16000 and Gamma 15800 using Webster`, `seat allocation 7 seats with a 5% threshold: A 52000, B 31000, C 12000, D 4000`, `Borda count 5: A>B>C, 3: B>C>A, 2: C>A>B`, `Condorcet winner 4: A>B>C, 3: B>C>A, 2: C>A>B`, `instant runoff 8: A>B>C, 7: B>C>A, 5: C>B>A`, `Shapley-Shubik index [6; 4, 3, 2]`, `Banzhaf power index [51; 40, 30, 20, 10]` |
+| Variance, standard deviation, quartiles | `sample variance of 2, 4, 4, 4, 5, 5, 7, 9`, `population standard deviation of 1, 3, 5, 7, 9, 11`, `third quartile of 3, 7, 8, 5, 12, 14, 21, 13, 18` |
+| Distribution notations | `inverse normal 0.975`, `binomial probability n=12, p=0.4, k=5`, `number of permutations of 10 objects taken 3 at a time` |
 
 ## Numerical methods and computing
 
@@ -117,6 +122,7 @@ Every example query, by theme. Each one is run through the engine by the tests (
 | Molecular biology and lab | `reverse complement of ATGCGTAA`, `transcribe DNA ATGCGTAA to RNA`, `protein encoded by AUGAAACCCGGGUGA`, `GC content of ATGCGCGTA`, `blood type of children of O and AB`, `how to make 250 ml of 0.1 M NaCl`, `mass of potassium permanganate for 1 l of 0.02 M`, `200 ppb to mg/L`, `radiocarbon age 60% remaining`, `Hardy-Weinberg q2 = 0.16` |
 | Everyday physics and travel | `speed of sound at 68 F`, `boiling point of water at 5000 ft`, `pressure altitude 29.92 inHg`, `how far is the horizon from 100 m`, `stopping distance at 60 mph`, `flight time from London to Tokyo`, `jet lag Paris to Tokyo`, `EV charging time 75 kWh 11 kW from 20% to 80%`, `how long to fill a 50 l tank at 10 l/min`, `water used by a 5 minute shower at 8 l/min`, `solar panel output 400 W 5 sun hours`, `knots to mph 30` |
 | Nutrition | `daily calories man 80 kg 180 cm 40 years active`, `ideal weight for 180 cm man`, `protein intake 70 kg athlete` |
+| Physics and chemistry (word problems) | `power dissipated by 10 ohm at 5 V`, `capacitors in parallel 2 uF and 3 uF`, `power of a lens with focal length 0.5 m`, `[H+] at pH 4.5`, `concentration of 0.2 mol in 250 mL`, `distance at 60 mph for 2.5 hours` |
 
 ## Finance and business
 
@@ -147,6 +153,7 @@ Every example query, by theme. Each one is run through the engine by the tests (
 | Units (phrasings) | `how many km/h in 30 knots`, `°F to °C 72`, `ounces to g 16`, `how many MiB in 1 GiB`, `1 nautical mile to km`, `1 UK pint to ml`, `a 10 °C difference in fahrenheit`, `1 stone to kg`, `100 Mbps to MB/s` |
 | Durations and speeds | `average speed 100 km in 1:20`, `distance in 2 h 30 min at 80 km/h`, `steps to km 10000 steps` |
 | Practical | `range of a 60 L tank at 35 mpg`, `how big is a football field in acres`, `how many bathtubs in an olympic pool`, `UV index meaning 8`, `ideal indoor humidity`, `knitting gauge 18 stitches per 4 inches for 20 inches`, `uppercase hello world`, `unicode of the euro sign` |
+| Dates (word problems) | `ISO week number of December 31, 2026`, `age of someone born on March 15, 1990 on March 14, 2026`, `how many days in 2100`, `day of the year of March 1, 2027` |
 
 ## Homework
 

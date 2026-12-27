@@ -148,6 +148,10 @@ def handle_chemistry(q, res):
                 return False
         sp_ = _species(m.group("s"))
         if not sp_:
+            # « masse molaire de l'éthanol C2H5OH », "molar mass of glucose (C6H12O6)": the formula after the name
+            mf = re.match(r"^\D+?\s+\(?(?P<f>[A-Z][A-Za-z0-9·.]*(?:\([A-Za-z0-9]+\)\d*[A-Za-z0-9]*)*)\)?\s*$", m.group("s"))
+            sp_ = _species(mf.group("f")) if mf else None
+        if not sp_:
             return False
         formula, counts = sp_
         M = chem.molar_mass(counts)
@@ -350,8 +354,99 @@ def _solute(text):
     return s[0] if s else None
 
 
+_SCI_NUM = r"(\d+(?:\.\d+)?(?:\s*(?:[eE]|[×x*]\s*10\^)\s*[-−]?\d+)?)"
+_H_ION = r"\[?\s*(?:h3o\s*\+|h\s*\+|h_3o\^\+|hydronium|ions?\s+(?:h3o\+|h\+|oxonium|hydronium))\s*\]?"
+_OH_ION = r"\[?\s*(?:oh\s*[-−]|hydroxyde|hydroxide|ions?\s+(?:oh-|hydroxyde))\s*\]?"
+
+
+def _sci_value(text):
+    t = text.replace(" ", "").replace("−", "-")
+    t = re.sub(r"[×x*]10\^", "e", t)
+    return float(t)
+
+
+def _ph_relations(q, low, res):
+    """pH ↔ [H3O+], pOH ↔ [OH-], pH + pOH = 14 (at 25 °C)."""
+    has_ph = re.search(r"(?<![a-z])ph(?![a-z])", low)
+    has_poh = re.search(r"(?<![a-z])poh(?![a-z])", low)
+    if not (has_ph or has_poh):
+        return False
+    m_h = re.search(_H_ION + r"\s*(?:=|:|de|of|égale?\s+à|equal\s+to|is)?\s*" + _SCI_NUM, low)
+    m_oh = re.search(_OH_ION + r"\s*(?:=|:|de|of|égale?\s+à|equal\s+to|is)?\s*" + _SCI_NUM, low)
+    m_ph = re.search(r"(?<![a-z])ph\s*(?:=|:|de|of|égal\s+à|is|à|at)?\s*(\d+(?:\.\d+)?)(?![\d.]|\s*(?:mol|mmol|m\b|g/))", low)
+    m_poh = re.search(r"(?<![a-z])poh\s*(?:=|:|de|of|égal\s+à|is|à|at)?\s*(\d+(?:\.\d+)?)(?![\d.])", low)
+    ask_h = re.match(r"^(?:quelle\s+est\s+|what\s+is\s+|calcul\w*\s+)?(?:la\s+|the\s+)?(?:concentration\s+(?:en\s+|in\s+|of\s+)?)?" + _H_ION, low)
+    ask_oh = re.match(r"^(?:quelle\s+est\s+|what\s+is\s+|calcul\w*\s+)?(?:la\s+|the\s+)?(?:concentration\s+(?:en\s+|in\s+|of\s+)?)?" + _OH_ION, low)
+    ask_poh = re.match(r"^(?:quel\s+est\s+|what\s+is\s+|calcul\w*\s+)?(?:le\s+|the\s+)?poh\b", low)
+    ask_ph = re.match(r"^(?:quel\s+est\s+|what\s+is\s+|calcul\w*\s+)?(?:le\s+|the\s+)?ph\b", low)
+    # the known quantity
+    if m_h and not ask_h:
+        h = _sci_value(m_h.group(1))
+        known = ("[H₃O⁺]", f"{_sci(h)[1]} mol/L")
+    elif m_oh and not ask_oh:
+        h = 1e-14 / _sci_value(m_oh.group(1))
+        known = ("[OH⁻]", f"{_sci(_sci_value(m_oh.group(1)))[1]} mol/L")
+    elif m_ph and (ask_h or ask_oh or ask_poh):
+        h = 10 ** -float(m_ph.group(1))
+        known = ("pH", m_ph.group(1))
+    elif m_poh and (ask_h or ask_oh or ask_ph):
+        h = 10 ** -(14 - float(m_poh.group(1)))
+        known = ("pOH", m_poh.group(1))
+    else:
+        return False
+    if h <= 0:
+        raise ParseError(T("La concentration doit être positive."))
+    ph = -math.log10(h)
+    poh = 14 - ph
+    oh = 1e-14 / h
+    kl = {"[H₃O⁺]": r"[\mathrm{H_3O^+}]", "[OH⁻]": r"[\mathrm{OH^-}]", "pH": r"\mathrm{pH}", "pOH": r"\mathrm{pOH}"}[known[0]]
+    res.interpretation(rf"{kl} = \text{{{known[1]}}}", f"{known[0]} = {known[1]}")
+    rows = {
+        "ph": item(latex=rf"\mathrm{{pH}} = -\log_{{10}}[\mathrm{{H_3O^+}}] \approx {_sci(round(ph, 4))[0]}",
+                   text=f"pH = −log₁₀[H₃O⁺] ≈ {_sci(round(ph, 4))[1]}"),
+        "poh": item(latex=rf"\mathrm{{pOH}} = 14 - \mathrm{{pH}} \approx {_sci(round(poh, 4))[0]}", text=f"pOH = 14 − pH ≈ {_sci(round(poh, 4))[1]}"),
+        "h": item(latex=rf"[\mathrm{{H_3O^+}}] = 10^{{-\mathrm{{pH}}}} \approx {_sci(float(f'{h:.4g}'))[0]}\;\mathrm{{mol/L}}",
+                  text=f"[H₃O⁺] = 10^(−pH) ≈ {_sci(float(f'{h:.4g}'))[1]} mol/L"),
+        "oh": item(latex=rf"[\mathrm{{OH^-}}] = \frac{{K_e}}{{[\mathrm{{H_3O^+}}]}} \approx {_sci(float(f'{oh:.4g}'))[0]}\;\mathrm{{mol/L}}",
+                   text=f"[OH⁻] = Ke/[H₃O⁺] ≈ {_sci(float(f'{oh:.4g}'))[1]} mol/L"),
+    }
+    main = "h" if ask_h else "oh" if ask_oh else "poh" if ask_poh else "ph"
+    titles = {"ph": T("pH"), "poh": T("pOH"), "h": T("Concentration en ions oxonium"), "oh": T("Concentration en ions hydroxyde")}
+    res.add(titles[main], rows[main], primary=True)
+    res.add(T("Autres grandeurs"), [rows[k] for k in ("ph", "poh", "h", "oh") if k != main])
+    nature = T("solution acide") if ph < 7 - 1e-9 else T("solution basique") if ph > 7 + 1e-9 else T("solution neutre")
+    res.add(T("Remarque"), note(T("%(n)s ; relations valables à 25 °C (Ke = 10⁻¹⁴).", n=nature)))
+    return True
+
+
+def _mole_concentration(q, low, res):
+    """« concentration de 0,2 mol dans 250 mL », "molarity of 0.2 mol in 250 mL": c = n / V."""
+    m = re.match(r"^(?:quelle\s+est\s+|what\s+is\s+|calcul\w*\s+)?(?:la\s+|the\s+)?(?:concentration(?:\s+molaire)?|molarit[ée]|molarity|"
+                 r"molar\s+concentration)\s+(?:de\s+|d'\s*|of\s+|pour\s+|for\s+)?(?:une\s+solution\s+(?:de\s+|contenant\s+)?|"
+                 r"a\s+solution\s+(?:of\s+|with\s+|containing\s+)?)?(?P<n>\d+(?:\.\d+)?)\s*(?P<nu>mmol|mol)\s+"
+                 r"(?:\S+\s+)?(?:dans|en|in|pour|for)\s+(?:un\s+volume\s+de\s+|a\s+volume\s+of\s+)?(?P<v>\d+(?:\.\d+)?)\s*(?P<vu>ml|cl|dl|l|m3|cm3)"
+                 r"(?:\s+(?:de\s+solution|of\s+solution|d'eau|of\s+water))?\s*\??$", low)
+    if not m:
+        return False
+    n = sp.Rational(m.group("n")) / (1000 if m.group("nu") == "mmol" else 1)
+    V = sp.Rational(m.group("v")) * {"ml": sp.Rational(1, 1000), "cl": sp.Rational(1, 100), "dl": sp.Rational(1, 10), "l": 1,
+                                     "m3": 1000, "cm3": sp.Rational(1, 1000)}[m.group("vu")]
+    if V <= 0:
+        raise ParseError(T("Le volume doit être positif."))
+    c = n / V
+    vu = {"ml": "mL", "cl": "cL", "dl": "dL", "l": "L", "m3": "m³", "cm3": "cm³"}[m.group("vu")]
+    res.interpretation(rf"n = \text{{{m.group('n')} {m.group('nu')}}},\; V = \text{{{m.group('v')} {vu}}}",
+                       f"n = {m.group('n')} {m.group('nu')}, V = {m.group('v')} {vu}")
+    res.add(T("Concentration molaire"), item(latex=rf"c = \frac{{n}}{{V}} = \frac{{{_sci(n)[0]}}}{{{_sci(V)[0]}}} = {_sci(c)[0]}\;\mathrm{{mol/L}}",
+                                             text=f"c = n / V = {_sci(n)[1]} / {_sci(V)[1]} = {_sci(c)[1]} mol/L"), primary=True)
+    res.add(T("Autres unités"), [_q(c * 1000, r"\mathrm{mmol/L}", "mmol/L")])
+    return True
+
+
 def handle_solutions(q, res):
     low = q.lower().replace("’", "'")
+    if _ph_relations(q, low, res) or _mole_concentration(q, low, res):
+        return True
     # pH of an acid or base solution
     m = re.match(r"^(?:quel\s+est\s+|calcule(?:r)?\s+|what\s+is\s+)?(?:le\s+|the\s+)?ph\s+(?:d'\s*une\s+solution\s+(?:aqueuse\s+)?|"
                  r"de\s+|du\s+|d'\s*|of\s+(?:an?\s+)?(?:solution\s+of\s+)?)?(?P<s>.+?)\s*(?:à|a|at|de|of|,|:)?\s*" + _CONC + r"\s*\??$", low) \

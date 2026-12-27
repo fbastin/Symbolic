@@ -31,7 +31,30 @@ _STATS = {
 }
 
 
+# « variance de la population … », « écart-type de l'échantillon … », "sample variance of …", "population standard deviation of …"
+_STAT_WHICH_FR = re.compile(r"^(?:la\s+|l'|le\s+)?(variance|[eé]cart[- ]type)\s+(?:(?:de\s+la\s+|d'une\s+)?(population)|"
+                            r"(?:de\s+l'|d'un\s+|d')?([eé]chantillon)|(empirique)|(corrig[eé]e?|sans\s+biais|non\s+biais[eé]e?|d'estimation))"
+                            r"\s*(?:de\s+(?:la\s+s[eé]rie\s+)?|des\s+(?:valeurs\s+|donn[eé]es\s+)?|d'|:)?\s*(.+)$", re.I)
+_STAT_WHICH_EN = re.compile(r"^(?:the\s+)?(population|sample|unbiased|corrected)\s+(variance|standard\s+deviation|std(?:\s*dev)?|sd)"
+                            r"\s*(?:of\s+(?:the\s+(?:data|values|numbers)\s+)?|for\s+|:)?\s*(.+)$", re.I)
+
+
+def _stat_which(q):
+    """(rewritten query, 'p' or 's') for a variance / standard deviation that says which one, else (q, None)."""
+    m = _STAT_WHICH_FR.match(q)
+    if m:
+        which = "p" if (m.group(2) or m.group(4)) else "s"
+        return f"{m.group(1)} {m.group(6)}", which
+    m = _STAT_WHICH_EN.match(q)
+    if m:
+        which = "p" if m.group(1).lower() == "population" else "s"
+        word = "variance" if m.group(2).lower() == "variance" else "standard deviation"
+        return f"{word} {m.group(3)}", which
+    return q, None
+
+
 def handle_statistics(q, res):
+    q, which = _stat_which(q)
     for key, pat in _STATS.items():
         m = _lead_cmd(q, pat)
         if not m:
@@ -54,6 +77,21 @@ def handle_statistics(q, res):
             "mode": lambda: [item(latex=_mode_values(st_)[0], text=_mode_values(st_)[1])]
             if "mode" in st_ else note(T("Aucune valeur n'est plus fréquente que les autres.")),
         }.get(key)
+        if which and key in ("variance", "std") and (which == "p" or "var_s" in st_):
+            kind = ("var_" if key == "variance" else "std_") + which
+            label = {"var_p": T("variance de la population"), "var_s": T("variance de l'échantillon"),
+                     "std_p": T("écart type de la population"), "std_s": T("écart type de l'échantillon")}[kind]
+            res.add(T("Résultat"), [_stat(st_, kind, label)], primary=True)
+            other = {"var_p": "var_s", "var_s": "var_p", "std_p": "std_s", "std_s": "std_p"}[kind]
+            if other in st_:
+                res.add(T("Autre convention"), [_stat(st_, other, {"var_p": T("variance de la population"),
+                                                                    "var_s": T("variance de l'échantillon"),
+                                                                    "std_p": T("écart type de la population"),
+                                                                    "std_s": T("écart type de l'échantillon")}[other])])
+            res.add(T("Formule"), note(T("Population : on divise la somme des carrés des écarts à la moyenne par n ; échantillon "
+                                         "(estimation sans biais) : par n − 1. Ici n = %(n)s.", n=st_["n"])))
+            res.add(T("Statistiques"), _stats_items(st_))
+            return True
         if primary:
             res.add(T("Résultat"), primary(), primary=True)
         res.add(T("Statistiques"), _stats_items(st_), primary=primary is None)
@@ -210,7 +248,15 @@ def _q_linear(vals, p):
     return vals[lo] + (h - lo) * (vals[hi] - vals[lo])
 
 
+_ONE_QUARTILE = re.compile(r"^(?:le\s+|the\s+)?(premier|1er|first|1st|troisi[eè]me|3e|3[eè]me|third|3rd)\s+quartile\s+"
+                           r"(?:de\s+(?:la\s+s[eé]rie\s+)?|des\s+|d'|of\s+(?:the\s+data\s+)?|for\s+|:)?\s*(.+)$", re.I)
+
+
 def handle_quartiles(q, res):
+    one = _ONE_QUARTILE.match(q)
+    if one:
+        q = "quartiles " + one.group(2)
+        one = 1 if one.group(1).lower() in ("premier", "1er", "first", "1st") else 3
     m = _lead_cmd(q, r"quartiles?|[eé]cart\s+interquartile|interquartile\s+range|iqr|r[eé]sum[eé]\s+(?:en\s+)?cinq\s+nombres|"
                      r"five[- ]number\s+summary|bo[iî]te\s+[aà]\s+moustaches|box(?:\s+and\s+whisker)?\s*plot|"
                      r"(?P<pc>\d{1,2})(?:e|[eè]me|th|st|nd|rd)?\s+(?:centile|percentile)|d[eé]ciles?")
@@ -238,7 +284,9 @@ def handle_quartiles(q, res):
         res.add(T("Méthode"), note(T("Interpolation linéaire entre les valeurs ordonnées.")))
         return True
     q1, med, q3 = _q_halves(vals)
-    res.add(T("Quartiles"), [named("Q1", q1), named(T("médiane"), med), named("Q3", q3)], primary=True)
+    if one:
+        res.add(T("Résultat"), named(f"Q{one}", q1 if one == 1 else q3), primary=True)
+    res.add(T("Quartiles"), [named("Q1", q1), named(T("médiane"), med), named("Q3", q3)], primary=not one)
     res.add(T("Écart interquartile"), named("Q3 - Q1", q3 - q1))
     res.add(T("Résumé en cinq nombres"), [named("min", vals[0]), named("Q1", q1), named(T("médiane"), med), named("Q3", q3),
                                           named("max", vals[-1])])

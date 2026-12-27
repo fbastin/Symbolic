@@ -10,7 +10,7 @@ from sympy import S, Symbol, oo
 from .. import steps as st
 from ..i18n import T, pick
 from ..parsing import ParseError, parse_math, split_relation, split_top
-from .common import _dots, item, note, paren_tex, parse_display, _set_text, _strip_solve, tex, time_limit, txt
+from .common import colon, _dots, item, note, paren_tex, parse_display, _set_text, _strip_solve, tex, time_limit, txt
 from .calculus import handle_sum
 from .induction import _ind_holds
 
@@ -280,8 +280,121 @@ def _num_tok(s):
     return sp.nsimplify(parse_math(s.replace(",", ".").replace(" ", "")), rational=True)
 
 
+# « somme des 20 premiers termes d'une suite arithmétique … », "6th term of a geometric sequence …", « u20 pour une suite … »,
+# « somme d'une série géométrique … »: the question first, the sequence after
+_SEQ_ASK = [
+    (r"^(?:la\s+|calculer\s+la\s+)?somme\s+des\s+(\d+)\s+premiers\s+termes\s+(?:d'une|de\s+la)\s+(suite\s+.+)$", "sum"),
+    (r"^(?:the\s+|find\s+the\s+)?sum\s+of\s+the\s+first\s+(\d+)\s+terms\s+of\s+(?:an?|the)\s+((?:arithmetic|geometric)\s+.+)$", "sum"),
+    (r"^(?:le\s+|calculer\s+le\s+)?(\d+)\s*(?:e|ème|eme)\s+terme\s+(?:d'une|de\s+la)\s+(suite\s+.+)$", "nth"),
+    (r"^(?:the\s+|find\s+the\s+)?(\d+)\s*(?:st|nd|rd|th)\s+term\s+of\s+(?:an?|the)\s+((?:arithmetic|geometric)\s+.+)$", "nth"),
+    (r"^(?:calculer\s+)?([ua]_?\{?\d+\}?)\s+(?:pour|de|d'|dans)\s+(?:une|la)\s+(suite\s+.+)$", "index"),
+    (r"^(?:find\s+)?([ua]_?\{?\d+\}?)\s+(?:for|of|in)\s+(?:an?|the)\s+((?:arithmetic|geometric)\s+.+)$", "index"),
+    (r"^(?:la\s+)?somme\s+(?:de\s+(?:tous\s+)?les\s+termes\s+)?(?:d'une|de\s+la)\s+s[eé]rie\s+(g[eé]om[eé]trique\s+.+)$", "infinite"),
+    (r"^(?:the\s+)?sum\s+of\s+(?:all\s+the\s+terms\s+of\s+)?(?:an?|the)\s+(?:infinite\s+)?(geometric\s+series\s+.+)$", "infinite"),
+]
+
+
+def _seq_ask(low):
+    """(sequence query, (kind, value)) for a question written before the sequence, else (low, None)."""
+    for pat, kind in _SEQ_ASK:
+        m = re.match(pat, low)
+        if m:
+            if kind == "infinite":
+                body = m.group(1)
+                body = ("suite " + body) if body.startswith(("g", "G")) and not body.startswith("geometric") else \
+                    body.replace("series", "sequence", 1)
+                return body, ("infinite", None)
+            body = m.group(2)
+            if re.search(r"\d\s*[,;]\s*-?\d", body) and not re.search(r"(?:premier\s+terme|first\s+term|raison|ratio|difference|\b[uard]_?\d*\s*=)", body):
+                return low, None                       # the sequence given by its terms: the handlers that read lists
+            return body, (kind, m.group(1))
+    return low, None
+
+
+_KIND_WORDS = r"(carr[eé]s(?:\s+parfaits)?|cubes|squares|(?:nombres\s+|entiers\s+)?impairs|(?:nombres\s+|entiers\s+)?pairs|" \
+              r"odd\s+(?:numbers|integers)|even\s+(?:numbers|integers))"
+
+
+def _special_sum(low, res):
+    """Sums of squares, cubes, odd or even numbers between two bounds or for the first n; triangular numbers."""
+    m = re.match(r"^(?:la\s+|the\s+)?(?:somme|sum)\s+(?:des|de\s+tous\s+les|of(?:\s+all)?(?:\s+the)?)\s+" + _KIND_WORDS +
+                 r"\s+(?:de|from|entre|between)\s+(\d+)\s+(?:à|a|to|et|and|jusqu'à|jusqu'a)\s+(\d+)$", low)
+    first = None
+    if not m:
+        m = re.match(r"^(?:la\s+|the\s+)?(?:somme|sum)\s+(?:des|of\s+the)\s+(?:first\s+)?(\d+)\s+(?:premiers\s+)?" + _KIND_WORDS + r"$", low)
+        if m:
+            first = int(m.group(1))
+    if m:
+        kind = m.group(2) if first is not None else m.group(1)
+        kind = ("sq" if kind.startswith(("carr", "squares")) else "cube" if kind.startswith("cube") else
+                "odd" if re.search(r"impair|odd", kind) else "even")
+        if first is not None:
+            if not 1 <= first <= 10 ** 6:
+                raise ParseError(T("Indice hors limites."))
+            terms = {"sq": lambda k: k * k, "cube": lambda k: k ** 3, "odd": lambda k: 2 * k - 1, "even": lambda k: 2 * k}[kind]
+            vals = [terms(k) for k in range(1, first + 1)]
+        else:
+            a_, b_ = int(m.group(2)), int(m.group(3))
+            if a_ > b_ or b_ - a_ > 10 ** 6:
+                raise ParseError(T("Indice hors limites."))
+            if kind in ("sq", "cube"):
+                p_ = 2 if kind == "sq" else 3
+                vals = [k ** p_ for k in range(a_, b_ + 1)]
+            else:
+                vals = [k for k in range(a_, b_ + 1) if k % 2 == (1 if kind == "odd" else 0)]
+            if not vals:
+                raise ParseError(T("Aucun terme dans cet intervalle."))
+        total = sum(vals)
+        name = {"sq": T("carrés"), "cube": T("cubes"), "odd": T("nombres impairs"), "even": T("nombres pairs")}[kind]
+        shown = ", ".join(map(str, vals[:6])) + (", …, " + str(vals[-1]) if len(vals) > 7 else ("" if len(vals) <= 6 else ", " + str(vals[-1])))
+        res.interpretation(rf"\text{{{T('somme des %(k)s', k=name)}}}", T("somme des %(k)s", k=name) + f"{colon()}{shown}")
+        res.add(T("Résultat"), item(latex=str(total), text=str(total)), primary=True)
+        res.add(T("Termes"), item(latex=shown.replace("…", r"\ldots"), text=shown, caption=T("%(n)s termes", n=len(vals))))
+        nterm = len(vals)
+        if kind == "sq" and (first is not None or vals[0] == 1):
+            formula = (r"\sum_{k=1}^{n} k^2 = \frac{n(n+1)(2n+1)}{6}", "Σ k² = n(n+1)(2n+1)/6")
+        elif kind == "cube" and (first is not None or vals[0] == 1):
+            formula = (r"\sum_{k=1}^{n} k^3 = \left(\frac{n(n+1)}{2}\right)^2", "Σ k³ = (n(n+1)/2)²")
+        elif kind in ("odd", "even"):
+            formula = (rf"S = \frac{{n\,(\text{{{T('premier')}}} + \text{{{T('dernier')}}})}}{{2}} = \frac{{{nterm} \times ({vals[0]} + {vals[-1]})}}{{2}}",
+                       f"S = n × ({T('premier')} + {T('dernier')})/2 = {nterm} × ({vals[0]} + {vals[-1]})/2")
+        else:
+            formula = None
+        if formula:
+            res.add(T("Formule"), item(latex=formula[0], text=formula[1] + (f", n = {nterm}" if kind in ("sq", "cube") else "")))
+        if kind == "odd" and vals[0] == 1:
+            res.add(T("Remarque"), note(T("La somme des n premiers nombres impairs vaut n² : ici %(n)s² = %(t)s.", n=nterm, t=total)))
+        return True
+    m = (re.match(r"^(?:le\s+)?(\d+)\s*(?:e|ème|eme|er)?\s+nombre\s+triangulaire$", low)
+         or re.match(r"^(?:le\s+)?nombre\s+triangulaire\s+(?:de\s+rang\s+|n°\s*|num[eé]ro\s+|d'indice\s+)?(\d+)$", low)
+         or re.match(r"^(?:the\s+)?(\d+)\s*(?:st|nd|rd|th)?\s+triangular\s+number$", low)
+         or re.match(r"^(?:the\s+)?triangular\s+number\s+(?:number\s+|no\.?\s*)?(\d+)$", low))
+    if m:
+        k = int(m.group(1))
+        if not 1 <= k <= 10 ** 9:
+            raise ParseError(T("Indice hors limites."))
+        t = k * (k + 1) // 2
+        res.interpretation(rf"T_{{{k}}}", f"T_{k}")
+        res.add(T("Résultat"), item(latex=rf"T_{{{k}}} = \frac{{{k} \times {k + 1}}}{{2}} = {t}", text=f"T_{k} = {k} × {k + 1}/2 = {t}"),
+                primary=True)
+        res.add(T("Premiers nombres triangulaires"), item(latex=", ".join(str(j * (j + 1) // 2) for j in range(1, 11)) + r",\ \ldots",
+                                                           text=", ".join(str(j * (j + 1) // 2) for j in range(1, 11)) + ", …"))
+        res.add(T("Définition"), note(T("T_n = 1 + 2 + … + n = n(n + 1)/2 : le nombre de points d'un triangle de n rangées.")))
+        return True
+    return False
+
+
 def handle_sequences(q, res):
     low = q.lower().replace("’", "'")
+    if _special_sum(low.strip().rstrip("?").strip(), res):
+        return True
+    low, ask = _seq_ask(low)
+    if ask and ask[0] == "nth":
+        low += pick(f", {ask[1]}e terme", f", {ask[1]}th term")
+    elif ask and ask[0] == "index":
+        low += f", {ask[1]}"
+    elif ask and ask[0] == "sum":
+        low += f", {ask[1]} premiers termes"
     # arithmetic / geometric sequence given by its first term and its common difference / ratio
     m = (re.match(r"^(?:la\s+|une\s+)?(?:somme\s+(?:des\s+termes\s+)?(?:d'une|de\s+la)\s+)?suite\s+(arithm[eé]tique|g[eé]om[eé]trique)\b(.*)$", low)
          or re.match(r"^(?:the\s+|an?\s+)?(?:sum\s+of\s+(?:the\s+terms\s+of\s+)?(?:an?|the)\s+)?(arithmetic|geometric)\s+(?:sequence|progression|series)\b(.*)$",
@@ -289,9 +402,10 @@ def handle_sequences(q, res):
     if m:
         geo = m.group(1).startswith(("g", "G"))
         rest = m.group(2)
-        mf = re.search(r"(?:premier\s+terme|first\s+term|terme\s+initial|initial\s+term|\b([ua])_?\{?([01])\}?)\s*(?:=|est|is|de|of|:)?\s*"
-                       + _NUMTOK, rest)
-        mr = re.search((r"(?:raison|common\s+ratio|ratio|\bq\b)" if geo else
+        mf = (re.search(r"(?:premier\s+terme|first\s+term|terme\s+initial|initial\s+term|\b([ua])_?\{?([01])\}?)\s*(?:=|est|is|de|of|:)?\s*"
+                        + _NUMTOK, rest)
+              or re.search(r"\b(a)()\s*=\s*" + _NUMTOK, rest))
+        mr = re.search((r"(?:raison|common\s+ratio|ratio|\bq\b|\br\b)" if geo else
                         r"(?:raison|common\s+difference|difference|\br\b|\bd\b)") + r"\s*(?:=|est|is|de|of|:)?\s*" + _NUMTOK, rest)
         given = None
         _ORD = r"(?:e|ème|eme|th|st|nd|rd)\s+(?:term|terme)"
@@ -309,7 +423,7 @@ def handle_sequences(q, res):
             rest = rest[:ml.start()] + rest[ml.end():]
         else:
             u0, r = _num_tok(mf.group(3)), _num_tok(mr.group(1))
-            start = int(mf.group(2)) if mf.group(2) else pick(0, 1)
+            start = int(mf.group(2)) if mf.group(2) else (1 if mf.group(1) == "a" else pick(0, 1))
             letter = mf.group(1) or pick("u", "a")
             rest = rest[:min(mf.start(), mr.start())] + " " + rest[max(mf.end(), mr.end()):] if mf.end() <= mr.start() or mr.end() <= mf.start() else rest
         n = Symbol("n", integer=True)
@@ -329,7 +443,7 @@ def handle_sequences(q, res):
         un_show = un if not geo or r.is_Integer or (r.is_Rational and r.p == 1 and start == 0) else \
             (sp.Mul(u0, sp.Pow(r, n - start, evaluate=False), evaluate=False) if u0 != 1 else sp.Pow(r, n - start, evaluate=False))
         res.add(T("Terme général"), [item(latex=rf"{letter}_n = {tex(un_show)}", text=f"{letter}_n = {txt(un_show)}"),
-                                     item(latex=formula, text=ftext, caption=T("Formule"))], primary=True)
+                                     item(latex=formula, text=ftext, caption=T("Formule"))], primary=not ask)
         mk = (re.search(r"\bterme\s+(?:n°\s*|num[eé]ro\s+|d'indice\s+|de\s+rang\s+)?(\d+)|(\d+)\s*(?:e|ème|eme|th|st|nd|rd)\s+(?:term|terme)|"
                         r"\bterm\s+(?:number\s+)?(\d+)|\b" + letter + r"_?\{?(\d+)\}?(?!\s*=)", rest))
         if mk:
@@ -360,6 +474,25 @@ def handle_sequences(q, res):
                      caption=T("Somme des N premiers termes"))]
         mcount = re.search(r"(\d+)\s+premiers\s+termes|first\s+(\d+)\s+terms", rest)
         Nv = int(mcount.group(1) or mcount.group(2)) if mcount else 10
+        if ask and ask[0] == "sum":
+            if Nv > 10 ** 6:
+                raise ParseError(T("Indice hors limites."))
+            last = un.subs(n, start + Nv - 1)
+            sv = sp.simplify(SN.subs(N, Nv))
+            how = (item(latex=rf"S_{{{Nv}}} = {Nv} \times \frac{{{tex(u0)} + {tex(last)}}}{{2}} = {tex(sv)}",
+                        text=f"S_{Nv} = {Nv} × ({txt(u0)} + {txt(last)})/2 = {txt(sv)}") if not geo else
+                   item(latex=rf"S_{{{Nv}}} = {tex(u0)} \times \frac{{1 - {paren_tex(r)}^{{{Nv}}}}}{{1 - {paren_tex(r)}}} = {tex(sv)}",
+                        text=f"S_{Nv} = {txt(u0)} × (1 − {txt(r)}^{Nv})/(1 − {txt(r)}) = {txt(sv)}") if r != 1 else
+                   item(latex=rf"S_{{{Nv}}} = {Nv} \times {tex(u0)} = {tex(sv)}", text=f"S_{Nv} = {Nv} × {txt(u0)} = {txt(sv)}"))
+            how["caption"] = T("somme des %(k)s premiers termes, de %(a)s à %(b)s", k=Nv, a=f"{letter}_{start}", b=f"{letter}_{start + Nv - 1}")
+            res.add(T("Somme demandée"), how, primary=True)
+        if ask and ask[0] == "infinite":
+            if geo and abs(r) < 1:
+                res.add(T("Somme de la série"), item(latex=rf"\sum_{{n \geq {start}}} {letter}_n = \frac{{{tex(u0)}}}{{1 - {paren_tex(r)}}} = {tex(u0 / (1 - r))}",
+                                                     text=f"Σ {letter}_n = {txt(u0)}/(1 − {txt(r)}) = {txt(u0 / (1 - r))}",
+                                                     caption=T("Somme de tous les termes (|q| < 1)")), primary=True)
+            else:
+                res.add(T("Somme de la série"), note(T("La série diverge : sa raison vérifie |q| ≥ 1.")), primary=True)
         sums.append(item(latex=rf"S_{{{Nv}}} = {tex(sp.simplify(SN.subs(N, Nv)))}", text=f"S_{Nv} = {txt(sp.simplify(SN.subs(N, Nv)))}"))
         if geo and abs(r) < 1:
             sums.append(item(latex=rf"\sum_{{n \geq {start}}} {letter}_n = \frac{{{letter}_{{{start}}}}}{{1 - q}} = {tex(u0 / (1 - r))}",

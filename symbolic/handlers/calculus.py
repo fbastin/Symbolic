@@ -339,6 +339,8 @@ def _cond_txt(cond):
 
 
 def handle_sum(q, res):
+    if re.search(r"\b(?:suite|s[eé]rie|sequence|series|progression)\s+(?:arithm|g[eé]om)|\bpremier\s+terme\b|\bfirst\s+term\b", q, re.I):
+        return False                                   # « somme de la série géométrique de premier terme … »: handle_sequences
     m = re.match(r"^(?P<k>sum|Σ|∑|product|Π|∏)_\{?(?P<v>[a-z])\s*=\s*(?P<a>[^}^]+)\}?\^\{?(?P<b>[^}\s]+)\}?\s*(?P<e>.+)$",
                  q, re.I)
     if not m:
