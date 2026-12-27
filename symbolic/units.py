@@ -13,14 +13,36 @@ from .i18n import T, get_lang
 from .parsing import ParseError, parse_math, strip_accents
 
 
+# SymPy's nautical mile is 6076 ft (1851.9648 m); the international one is exactly 1852 m.
+NAUTICAL_MILE = Quantity("nautical_mile", abbrev="nmi")
+NAUTICAL_MILE.set_global_relative_scale_factor(1852, u.meter)
+_KNOT = NAUTICAL_MILE / u.hour
+_GAL_US, _GAL_UK = Rational("3.785411784") * u.liter, Rational("4.54609") * u.liter
+
 # A few common units missing from SymPy, expressed through existing ones.
 _EXTRA = {
+    "nautical_mile": NAUTICAL_MILE, "nmi": NAUTICAL_MILE, "mile_marin": NAUTICAL_MILE,
+    "ounces": u.pound / 16, "once": u.pound / 16, "onces": u.pound / 16, "stone": 14 * u.pound, "stones": 14 * u.pound,
+    "kph": u.kilometer / u.hour, "po": u.inch,
+    "gallon_uk": _GAL_UK, "pint": _GAL_US / 8, "pints": _GAL_US / 8, "pint_uk": _GAL_UK / 8, "pinte": _GAL_UK / 8,
+    "pintes": _GAL_UK / 8, "quart": _GAL_US / 4, "quarts": _GAL_US / 4,
+    "Kio": 2**10 * u.byte, "Mio": 2**20 * u.byte, "Gio": 2**30 * u.byte, "Tio": 2**40 * u.byte,
+    "KiB": 2**10 * u.byte, "MiB": 2**20 * u.byte, "GiB": 2**30 * u.byte, "TiB": 2**40 * u.byte,
+    "kbit": 1000 * u.bit, "Mbit": 10**6 * u.bit, "Gbit": 10**9 * u.bit, "Tbit": 10**12 * u.bit,
+    "kbps": 1000 * u.bit / u.second, "Mbps": 10**6 * u.bit / u.second, "Gbps": 10**9 * u.bit / u.second,
+    "BTU": Rational("1055.05585262") * u.joule, "btu": Rational("1055.05585262") * u.joule,
+    "kgf": Rational("9.80665") * u.newton, "mAh": Rational("3.6") * u.coulomb, "Ah": 3600 * u.coulomb,
+    "siecle": 100 * u.year, "siecles": 100 * u.year, "century": 100 * u.year, "centuries": 100 * u.year,
+    "decennie": 10 * u.year, "decennies": 10 * u.year, "decade": 10 * u.year, "decades": 10 * u.year,
+    "millenaire": 1000 * u.year, "millenaires": 1000 * u.year, "millennium": 1000 * u.year,
+    "fortnight": 14 * u.day, "fortnights": 14 * u.day, "quinzaine": 14 * u.day,
+    "lieue": 4 * u.km, "lieues": 4 * u.km,
     "ounce": u.pound / 16,
     "oz": u.pound / 16,
     "lb": u.pound, "lbs": u.pound,
     "mph": u.mile / u.hour,
     "kmh": u.kilometer / u.hour,
-    "knot": u.nautical_mile / u.hour, "knots": u.nautical_mile / u.hour, "kn": u.nautical_mile / u.hour,
+    "knot": _KNOT, "knots": _KNOT, "kn": _KNOT,
     "acre": Rational("4046.8564224") * u.meter**2, "acres": Rational("4046.8564224") * u.meter**2,
     "gallon": Rational("3.785411784") * u.liter, "gallons": Rational("3.785411784") * u.liter,
     "gal": Rational("3.785411784") * u.liter,
@@ -50,7 +72,7 @@ _EXTRA = {
     "litre": u.liter, "litres": u.liter, "pied": u.foot, "pieds": u.foot,
     "pouce": u.inch, "pouces": u.inch, "livre": u.pound, "livres": u.pound,
     "gramme": u.gram, "grammes": u.gram, "kilogramme": u.kg, "kilogrammes": u.kg,
-    "tonnes": u.tonne, "noeud": u.nautical_mile / u.hour, "noeuds": u.nautical_mile / u.hour,
+    "tonnes": u.tonne, "noeud": _KNOT, "noeuds": _KNOT,
     "octet": u.byte, "octets": u.byte, "o": u.byte, "B": u.byte,
     "annee_lumiere": u.lightyear, "al": u.lightyear,
     # kitchen measures: French spoons are metric, the others are US customary
@@ -147,21 +169,55 @@ def find_constant(query: str):
 # ---------------------------------------------------------------- conversions
 
 _CONV = re.compile(r"^(?:convert(?:ir)?\s+)?(.+?)\s+(?:to|in|into|en|vers|->|→|=\s*\?)\s+(.+?)$", re.I)
-_TEMP_UNIT = r"(°\s*[cfk]|degr[eé]s?\s+(?:celsius|fahrenheit)|celsius|fahrenheit|kelvins?|[cfk])"
-_TEMP = re.compile(rf"^(?:convert(?:ir)?\s+)?(-?\d+(?:[.,]\d+)?)\s*{_TEMP_UNIT}\s+(?:to|in|en|vers|->|→)\s+{_TEMP_UNIT}$", re.I)
+_TEMP_UNIT = r"(°\s*[cfk]|degr[eé]s?\s+(?:celsius|fahrenheit)|degrees?\s+(?:celsius|fahrenheit)|celsius|fahrenheit|kelvins?|[cfk])"
+_TEMP_SRC = r"(°\s*[cfk]|°|degr[eé]s?\s+(?:celsius|fahrenheit)|degrees?\s+(?:celsius|fahrenheit)|celsius|fahrenheit|kelvins?|[cfk]|degr[eé]s?|degrees?)"
+_NUM = r"(-?\d+(?:[.,]\d+)?)"
+_TO = r"\s+(?:to|in|into|en|vers|->|→)\s+"
+_TEMP = re.compile(rf"^(?:convert(?:ir)?\s+)?{_NUM}\s*{_TEMP_SRC}{_TO}{_TEMP_UNIT}$", re.I)
+# « °F en °C 72 »: the amount written last; « combien de °C dans 72 °F », "how many °F in 20 °C"
+_TEMP_LAST = re.compile(rf"^(?:convert(?:ir)?\s+)?{_TEMP_UNIT}{_TO}{_TEMP_UNIT}\s+{_NUM}$", re.I)
+_TEMP_HOW = re.compile(rf"^(?:combien\s+(?:de\s+|d['’]\s*)|how\s+many\s+){_TEMP_UNIT}\s+(?:dans|en|in|pour|for)\s+{_NUM}\s*{_TEMP_SRC}\s*\??$", re.I)
+# a temperature difference: no 32 °F or 273.15 K offset (« écart de 10 °C en °F » = 18 °F)
+_TEMP_DELTA = re.compile(
+    rf"^(?:(?:une?|an?|the|l['’])\s*)?(?:[ée]cart|diff[ée]rence|variation|hausse|baisse|augmentation|diminution|change|increase|rise|drop)"
+    rf"\s+(?:de\s+|d['’]\s*|of\s+)?{_NUM}\s*{_TEMP_SRC}{_TO}{_TEMP_UNIT}$|"
+    rf"^(?:(?:une?|an?)\s+)?{_NUM}\s*{_TEMP_SRC}\s+(?:difference|change|increase|rise|drop|d['’][ée]cart){_TO}{_TEMP_UNIT}$", re.I)
 
 
 def _temp_kind(s: str) -> str:
-    s = strip_accents(s.lower()).replace("°", "").replace("degres", "").replace("degre", "").strip()
-    return {"c": "C", "celsius": "C", "f": "F", "fahrenheit": "F", "k": "K", "kelvin": "K", "kelvins": "K"}[s]
+    s = strip_accents(s.lower()).replace("°", "").replace("degrees", "").replace("degree", "")
+    s = s.replace("degres", "").replace("degre", "").strip()
+    return {"": "C", "c": "C", "celsius": "C", "f": "F", "fahrenheit": "F", "k": "K", "kelvin": "K", "kelvins": "K"}[s]
+
+
+def temperature_difference(query: str):
+    """« écart de 10 °C en °F » -> (10, 'C', 'F', {'C': 10, 'F': 18, 'K': 10}), or None."""
+    m = _TEMP_DELTA.match(query.strip())
+    if not m:
+        return None
+    g = [x for x in m.groups() if x is not None]
+    value, src, dst = Rational(g[0].replace(",", ".")), _temp_kind(g[1]), _temp_kind(g[2])
+    if src == dst:
+        return None
+    in_c = value * (Rational(5, 9) if src == "F" else 1)
+    return value, src, dst, {"C": in_c, "K": in_c, "F": in_c * Rational(9, 5)}
 
 
 def convert_temperature(query: str):
-    m = _TEMP.match(query.strip())
-    if not m:
+    q = query.strip()
+    m = _TEMP.match(q)
+    if m:
+        value, src, dst = m.group(1), m.group(2), m.group(3)
+    elif (m := _TEMP_LAST.match(q)):
+        value, src, dst = m.group(3), m.group(1), m.group(2)
+    elif (m := _TEMP_HOW.match(q)):
+        value, src, dst = m.group(2), m.group(3), m.group(1)
+    else:
         return None
-    value = Rational(m.group(1).replace(",", "."))
-    src, dst = _temp_kind(m.group(2)), _temp_kind(m.group(3))
+    value = Rational(value.replace(",", "."))
+    src, dst = _temp_kind(src), _temp_kind(dst)
+    if src == dst:
+        return None
     to_k = {"C": lambda v: v + Rational("273.15"), "F": lambda v: (v - 32) * Rational(5, 9) + Rational("273.15"),
             "K": lambda v: v}
     from_k = {"C": lambda k: k - Rational("273.15"), "F": lambda k: (k - Rational("273.15")) * Rational(9, 5) + 32,
@@ -185,7 +241,12 @@ def parse_quantity(text: str):
     text = re.sub(r"\bannees?[- ]lumiere\b|\blight[- ]years?\b", "lightyear", text, flags=re.I)
     for pat, name in ((r"\bcuill?[eè]res?\s+(?:a|à)\s+soupe\b", "cuillere_soupe"), (r"\bcuill?[eè]res?\s+(?:a|à)\s+caf[eé]\b", "cuillere_cafe"),
                       (r"\bmetric\s+tons?\b|\btonnes?\s+metriques?\b", "tonne"), (r"\blong\s+tons?\b", "long_ton"),
-                      (r"\bshort\s+tons?\b", "ton"), (r"\bfl(?:uid)?\.?\s*(?:oz|ounces?)\b", "floz")):
+                      (r"\bshort\s+tons?\b", "ton"), (r"\bfl(?:uid)?\.?\s*(?:oz|ounces?)\b", "floz"),
+                      (r"\bmilles?\s+marins?\b|\bmiles?\s+marins?\b|\bmilles?\s+nautiques?\b|\bnautical\s+miles?\b", "mile_marin"),
+                      (r"\b(?:imperial|uk|british)\s+gallons?\b|\bgallons?\s+(?:imperiale?s?|uk)\b", "gallon_uk"),
+                      (r"\bus\s+gallons?\b|\bgallons?\s+(?:us|americains?)\b", "gallon"),
+                      (r"\b(?:imperial|uk|british)\s+pints?\b|\bpintes?\s+(?:imperiales?|anglaises?|uk)\b", "pint_uk"),
+                      (r"\bus\s+pints?\b", "pint"), (r"\bcheva(?:l|ux)[- ]vapeurs?\b", "ch")):
         text = re.sub(pat, name, text, flags=re.I)
     expr = parse_math(text, local=_unit_local(), exclude={"e", "i", "C", "S", "N", "O", "Q", "ch", "th", "sh"})
     expr = expr.subs({s: UNIT_NAMES[s.name] for s in expr.free_symbols if s.name in UNIT_NAMES})
@@ -193,7 +254,7 @@ def parse_quantity(text: str):
 
 
 _HOW_MANY = re.compile(
-    r"^(?:combien\s+(?:de\s+|d['’]\s*)|how\s+many\s+)(?P<u>[A-Za-zÀ-ÿ\s²³]+?)\s+"
+    r"^(?:combien\s+(?:de\s+|d['’]\s*)|how\s+many\s+)(?P<u>[A-Za-zÀ-ÿ\s²³/]+?)\s+"
     r"(?:y\s+a[- ]t[- ]il\s+)?(?:(?:are|is)\s+(?:there\s+)?)?(?:dans|en|in|per|par|pour|for)\s+"
     r"(?:(?:une|un|an|a|one|1|le|la|the)\s+|l['’]\s*)?(?P<v>.+?)\s*\??$", re.I)
 _COMPOUND = re.compile(r"^(?P<left>(?:\s*\d+(?:[.,]\d+)?\s*(?:[A-Za-zÀ-ÿ]+|['\"′″])\s*(?:,|et|and)?){2,})\s*"
@@ -258,6 +319,8 @@ def try_unit_conversion(query: str):
     source = source.xreplace({f: Rational(str(f)) for f in source.atoms(sympy.Float)})   # 2.5 j -> 5/2 j, exact
     converted = convert_to(source, target)
     ratio = sympy.simplify(converted / target)
+    if ratio.is_Float and abs(ratio - round(ratio)) < 1e-9 * max(1, abs(ratio)):     # 1 siècle = 100.000 an (SymPy's year is a float)
+        ratio = sympy.Integer(round(ratio))
     if _has_units(ratio):
         raise ParseError(T("Unités incompatibles : les dimensions ne correspondent pas."))
     return source, target, ratio
@@ -268,7 +331,7 @@ _RELATED = [
     [u.meter, u.km, u.cm, u.mile, u.foot, u.inch],
     [u.kg, u.gram, u.pound, u.tonne],
     [u.second, u.minute, u.hour, u.day, u.year],
-    [u.meter / u.second, u.km / u.hour, u.mile / u.hour, u.nautical_mile / u.hour],
+    [u.meter / u.second, u.km / u.hour, u.mile / u.hour, _KNOT],
     [u.joule, 1000 * u.joule, 1000 * u.watt * u.hour, Rational(4184) * u.joule, u.electronvolt],
     [u.pascal, u.bar, u.atm, u.psi, u.mmHg],
     [u.liter, u.meter**3, u.milliliter, Rational("3.785411784") * u.liter],

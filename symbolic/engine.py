@@ -32,6 +32,7 @@ from .handlers.chemistry import handle_chemistry_kinetics, handle_chemistry_calc
 from .handlers.complex_analysis import handle_complex_analysis
 from .handlers.complex_numbers import handle_complex_forms, handle_complex_parts, handle_nth_roots
 from .handlers.computing import handle_computing
+from .handlers.practical import handle_practical
 from .handlers.checkdigits import handle_check_digits
 from .handlers.voting import handle_voting
 from .handlers.puzzles import handle_puzzles
@@ -127,6 +128,7 @@ HANDLERS[:] = [
     handle_operations_research,
     handle_signals_electronics,
     handle_check_digits,
+    handle_practical,
     handle_computing,
     handle_voting,
     handle_puzzles,
@@ -298,7 +300,9 @@ _STEPS_SUFFIX = re.compile(rf"\s*[,:(]?\s*{_STEPS_WORDS}\s*\)?$", re.I)
 
 def split_steps_request(q: str):
     """'étapes dérivée de x^2' -> ('dérivée de x^2', True)."""
-    new = _STEPS_PREFIX.sub("", q, count=1)
+    if re.match(r"^\s*(?:convert\s+)?(?:steps?|pas)\s+(?:to|in|into|en)\s+(?:km|kilom[eè]t(?:er|re)s?|miles?|mi)\s+\d[\d\s,]*(?:steps?|pas)?\s*$", q, re.I):
+        return q.strip(), False                    # pedometer: "steps to km 10000 steps"
+    new =_STEPS_PREFIX.sub("", q, count=1)
     if not (re.search(r"(?:^|[\s,;])\d+\s+(?:steps?|pas|[ée]tapes?)\s*$", new, re.I) and re.search(r"euler|\bh\s*=", new, re.I)):   # « Euler …, 3 steps »
         new = _STEPS_SUFFIX.sub("", new, count=1)
     return new.strip(), new.strip() != q.strip()
@@ -469,6 +473,43 @@ def _rw_recurring(m):
     return f"{whole}.({dec}) as a fraction"
 
 
+_RW_DUR = (r"\d+(?:\.\d+)?\s*(?:h|heures?|hours?|hrs?)(?:\s*(?:et\s+|and\s+)?\d+\s*(?:min(?:utes?)?)?)?|\d+\s*min(?:utes?)?|"
+           r"\d{1,2}:\d{2}")
+_RW_DIST = r"\d+(?:\.\d+)?\s*(?:km|miles?|mi)"
+_RW_SPEED = r"\d+(?:\.\d+)?\s*(?:km/h|mph)"
+
+
+def _rw_dur(s):
+    """« 1:20 » -> « 1 h 20 » (h:mm durations are read as clock times elsewhere)."""
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", s.strip())
+    return f"{int(m.group(1))} h {m.group(2)}" if m else s.strip()
+
+
+def _rw_speed_fr(m):
+    return f"vitesse moyenne pour {m.group(1)} en {_rw_dur(m.group(2))}"
+
+
+def _rw_speed_en(m):
+    return f"average speed for {m.group(1)} in {_rw_dur(m.group(2))}"
+
+
+def _rw_permille(m):
+    return f"{float(m.group(1)) / 10:g} %"
+
+
+def _rw_discounts(count, word, p, base):
+    """Two or three equal successive changes -> « remise de p % puis remise de p % sur base »."""
+    n = {"deux": 2, "trois": 3, "two": 2, "three": 3}.get(count.lower()) or int(count)
+    word = word.lower()
+    if re.match(r"(?:remise|r[ée]duction|rabais|baisse|discount|reduction|decrease)", word):
+        if re.match(r"(?:discount|reduction|decrease)", word):
+            return " then ".join([f"{p}% discount"] * n) + f" on {base}"
+        return " puis ".join([f"remise de {p} %"] * n) + f" sur {base}"
+    if re.match(r"(?:increase|rise)", word):
+        return " then ".join([f"{p}% increase"] * n) + f" on {base}"
+    return " puis ".join([f"hausse de {p} %"] * n) + f" sur {base}"
+
+
 def _rw_series_terms(m):
     terms = [t_.strip() for t_ in m.group(1).split("+") if t_.strip()]
     return f"sum of the first {m.group(2)} terms of {', '.join(terms)}"
@@ -610,6 +651,37 @@ _HOMEWORK_RULES = [
     (r"^(?:pression\s+(?:des\s+pneus|d'un\s+pneu|de\s+gonflage)|tyre\s+pressure|tire\s+pressure)\s+(?:de\s+|of\s+)?(?=\d)", ""),
     # « pourboire 15 % sur 64 € » -> « pourboire de 15 % sur 64 € »
     (r"^pourboire\s+(?=\d)", "pourboire de "),
+    # « de combien de % passe-t-on de 40 à 50 » -> « évolution de 40 à 50 en pourcentage »
+    (r"^(?:de\s+)?combien\s+(?:de\s+)?(?:%|pour\s*cent|pourcents?)\s+(?:passe-t-on|augmente-t-on|baisse-t-on|varie-t-on|d'augmentation|"
+     r"de\s+variation|de\s+hausse|de\s+baisse)?\s*(?:pour\s+(?:passer|aller)\s+)?(?:de|entre)\s+(.+?)\s+(?:à|a|et)\s+(.+?)\s*\??$",
+     r"évolution de \1 à \2 en pourcentage"),
+    (r"^by\s+(?:how\s+many\s+percent|what\s+percent(?:age)?)\s+(?:does\s+it\s+(?:change|increase|decrease|go)|is\s+the\s+change)\s+"
+     r"from\s+(.+?)\s+to\s+(.+?)\s*\??$", r"percent change from \1 to \2"),
+    # « 3 ‰ de 2000 », « 1 pour mille de 25000 » -> « 0.3 % de 2000 »
+    (r"(\d+(?:\.\d+)?)\s*(?:‰|pour\s*mille|per\s*mil(?:l?e)?)(?=\s+(?:de|d'|du|des|of)\s)", _rw_permille),
+    # « prix après deux remises de 10 % sur 50 € » -> « remise de 10 % puis remise de 10 % sur 50 € »
+    (r"^(?:(?:le\s+)?prix\s+(?:apr[eè]s|avec)\s+|(?:the\s+)?price\s+(?:after|with)\s+)?(deux|trois|two|three|2|3)\s+(?:successive\s+)?"
+     r"(remises|r[ée]ductions|rabais|baisses|hausses|augmentations)\s+(?:successives\s+)?de\s+(\d+(?:\.\d+)?)\s*%\s+(?:successives\s+)?"
+     r"(?:sur|de)\s+(.+)$", lambda m: _rw_discounts(m.group(1), m.group(2), m.group(3), m.group(4))),
+    (r"^(?:(?:the\s+)?price\s+(?:after|with)\s+)?(two|three|2|3)\s+(?:successive\s+|consecutive\s+)?(\d+(?:\.\d+)?)%\s+"
+     r"(discounts|reductions|decreases|increases|rises)\s+(?:on|of|from)\s+(.+)$",
+     lambda m: _rw_discounts(m.group(1), m.group(3), m.group(2), m.group(4))),
+    # « 90 km en 1 h 15 », « vitesse moyenne 100 km en 1:20 », "150 km in 2.5 hours speed"
+    (rf"^(?:(?:la\s+)?vitesse\s+(?:moyenne\s+)?(?:pour\s+|sur\s+|de\s+)?)?({_RW_DIST})\s+(?:parcourus?\s+)?en\s+({_RW_DUR})"
+     r"(?:\s*,?\s*(?:quelle\s+)?vitesse(?:\s+moyenne)?)?\s*\??$", _rw_speed_fr),
+    (rf"^(?:(?:the\s+)?average\s+speed\s+(?:for\s+|over\s+|of\s+)?|speed\s+(?:for\s+)?)?({_RW_DIST})\s+in\s+({_RW_DUR})"
+     r"(?:\s*,?\s*(?:what\s+is\s+the\s+)?(?:average\s+)?speed)?\s*\??$", _rw_speed_en),
+    # "distance in 2 h 30 min at 80 km/h" -> "distance traveled at 80 km/h in 2 h 30 min"
+    (rf"^(?:the\s+)?distance\s+(?:traveled\s+|travelled\s+|covered\s+)?in\s+({_RW_DUR})\s+at\s+({_RW_SPEED})\s*\??$",
+     lambda m: f"distance traveled at {m.group(2)} in {_rw_dur(m.group(1))}"),
+    (rf"^(?:la\s+)?distance\s+(?:parcourue\s+)?en\s+({_RW_DUR})\s+(?:à|a)\s+({_RW_SPEED})\s*\??$",
+     lambda m: f"distance parcourue à {m.group(2)} en {_rw_dur(m.group(1))}"),
+    # « 1000 € par mois pendant 3 ans à 4 % » -> « épargne de … »; "save 1000 per month for 3 years at 4%" -> "future value of …"
+    (r"^(?:[ée]pargner\s+|placer\s+|verser\s+|[ée]conomiser\s+|mettre\s+de\s+c[ôo]t[ée]\s+)?(?=\d[\d\s.]*\s*(?:€|euros?)?\s+(?:par|chaque)\s+"
+     r"(?:mois|an|ann[ée]e)\s+(?:pendant|sur|durant)\s+\d+\s+ans?\s+(?:à|a|au\s+taux\s+de)\s+\d)", "épargne de "),
+    (r"^(?:save\s+|saving\s+|savings\s+of\s+|invest\s+|investing\s+|deposit\s+|depositing\s+|put\s+(?:aside|away)\s+)?"
+     r"(?=[$€£]?\d[\d,.]*\s*(?:€|\$|£|euros?|dollars?)?\s+(?:per|a|each|every)\s+(?:month|year)\s+for\s+\d+\s+years?\s+at\s+\d)",
+     "future value of "),
 ]
 _EXERCISE_RULES += _HOMEWORK_RULES
 _GEOMETRY_WORDS = re.compile(r"vecteur|vector|scalaire|vectoriel|colin[ée]aire|orthogon|align|plan\b|plane\b|droite|line\b|"

@@ -1215,7 +1215,7 @@ class NinthRoundTests(unittest.TestCase):
         self.assertIn("13.8", texts(pods("moyenne pondérée de 12 coefficient 2 et 15 coefficient 3")[1]["Résultat"]))
         self.assertIn("= 60 €", texts(pods("partager 120 € en parts proportionnelles à 2, 3 et 5")[1]["Parts"]))
         self.assertIn("45 mL", texts(pods("3 cuillères à soupe en mL")[1]["Résultat"]))
-        self.assertIn("1.8519648 km/h", texts(pods("1 nœud en km/h")[1]["Résultat"]))
+        self.assertIn("1.852 km/h", texts(pods("1 nœud en km/h")[1]["Résultat"]))
         self.assertIn("2000 lb", texts(answer_pods("1 ton in pounds", "en")["Result"]))
         self.assertIn("1 × 10^-5 m^3", texts(pods("2 cuillères à café en mL")[1]["Autres conversions"]))   # not 10 × 10^-6
 
@@ -3386,8 +3386,8 @@ class EverydayPhysicsTests(unittest.TestCase):
         self.assertIn("= 1.6 kWh", self.first("solar panel output 400 W 5 sun hours", "en")[1])
 
     def test_units_and_rewrites(self):
-        self.assertIn("34.52272727", self.first("knots to mph 30", "en")[1])
-        self.assertIn("37.039296", self.first("nœuds en km/h 20 nœuds")[1])
+        self.assertIn("34.52338344", self.first("knots to mph 30", "en")[1])
+        self.assertIn("37.04 km/h", self.first("nœuds en km/h 20 nœuds")[1])
         self.assertIn("62.13711922", self.first("km/h to mph 100", "en")[1])
         self.assertIn("31.9083023", self.first("pression des pneus 2,2 bar en psi")[1])
 
@@ -3766,6 +3766,213 @@ class SilentErrorTests(unittest.TestCase):
         self.assertIn("779.469", self.first("variation d'entropie pour chauffer 1 kg d'eau de 20 °C à 80 °C")[1])
         self.assertIn("1.6448536", self.first("quantile à 95 % de la loi normale")[1])
         self.assertEqual(self.first("inverse de 3 modulo 11")[1], "4")
+
+
+class UnitPhrasingTests(unittest.TestCase):
+    """Round 24 (part A): unit names and word orders, the exact nautical mile, temperature differences."""
+
+    def primary(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertIsNone(out.get("error"), query)
+        return " | ".join(texts(p) for p in out["pods"] if p.get("primary"))
+
+    def test_unit_names_and_orders(self):
+        cases = {
+            ("combien de km/h dans 60 mph", "fr"): "96.56064 km/h",
+            ("how many km/h in 30 knots", "en"): "55.56 km/h",
+            ("16 onces en g", "fr"): "453.59237 g",
+            ("ounces to g 16", "en"): "453.59237 g",
+            ("1 Gio en Mio", "fr"): "1024 Mio",
+            ("how many MiB in 1 GiB", "en"): "1024 MiB",
+            ("1 mile marin en km", "fr"): "1.852 km",
+            ("1 nœud en km/h", "fr"): "1.852 km/h",
+            ("100 kph to mph", "en"): "62.13711922 mi/h",
+            ("12 po en cm", "fr"): "30.48 cm",
+            ("1 stone to kg", "en"): "6.35029318 kg",
+            ("1 pint to ml", "en"): "473.176473 mL",
+            ("1 UK pint to ml", "en"): "568.26125 mL",
+            ("1 imperial gallon to litres", "en"): "4.54609 L",
+            ("1 cheval-vapeur en W", "fr"): "735.49875 W",
+            ("100 Mbps to MB/s", "en"): "12.5 MB/s",
+            ("1 siècle en années", "fr"): "100 an",
+            ("1 fortnight in days", "en"): "14 d",
+            ("1 kgf to N", "en"): "9.80665 N",
+            ("1 mAh en C", "fr"): "3.6 C",
+            ("combien de radians dans 180 degrés", "fr"): "pi rad",
+            ("radian en degrés 1", "fr"): "57.29577951",
+        }
+        for (q, lang), want in cases.items():
+            self.assertIn(want, self.primary(q, lang), q)
+
+    def test_temperatures(self):
+        cases = {
+            ("°F en °C 72", "fr"): "22.222222 °C",
+            ("how many °F in -40 °C", "en"): "-40 °F",
+            ("K to °C 300", "en"): "26.85 °C",
+            ("20 degrés en fahrenheit", "fr"): "68 °F",
+            ("écart de 10 °C en °F", "fr"): "18 °F",
+            ("a 10 °C difference in fahrenheit", "en"): "18 °F",
+            ("variation de 5 °C en kelvins", "fr"): "5 K",
+            ("hausse de 2 °C en °F", "fr"): "3.6 °F",
+        }
+        for (q, lang), want in cases.items():
+            self.assertIn(want, self.primary(q, lang), q)
+        self.assertIn("33.8 °F", self.primary("1 °C en °F"))         # a temperature keeps its offset
+        pods_ = answer_pods("écart de 10 °C en °F", "fr")
+        self.assertIn("Écart de température", pods_)
+
+    def test_notes_and_unrelated(self):
+        self.assertIn("Unités", answer_pods("1 pinte en litres", "fr"))
+        self.assertNotIn("Unités", answer_pods("2 km en m", "fr"))
+        self.assertIn("2000 m", self.primary("2 km en m"))
+        self.assertIn("pi/4", self.primary("45 degrés en radians"))
+
+
+class PhrasingNutritionTests(unittest.TestCase):
+    """Round 24 (part B): percentage, money and speed phrasings; calorie needs, ideal weight, protein, steps."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return pod["title"], texts(pod)
+
+    def test_percentages(self):
+        self.assertIn("+25 %", self.first("de combien de % passe-t-on de 40 à 50")[1])
+        self.assertIn("-25 %", self.first("de combien de % passe-t-on de 80 à 60")[1])
+        self.assertIn("+20 %", self.first("de combien de % passe-t-on de 2,5 à 3")[1])
+        self.assertIn("= 200", self.first("40 est 20 % de combien")[1])
+        self.assertIn("= 200", self.first("40 is 20% of what", "en")[1])
+        self.assertIn("= 230", self.first("a 15% increase from 200", "en")[1])
+        self.assertIn("= 170", self.first("a 15% decrease from 200", "en")[1])
+        self.assertEqual(self.first("1 pour mille de 25000")[1], "25")
+        self.assertEqual(self.first("3 ‰ de 2000")[1], "6")
+        self.assertIn("= 87.5 %", self.first("7/8 en pourcentage")[1])
+        self.assertIn("= 35 %", self.first("0.35 as a percentage", "en")[1])
+        self.assertIn("≈ 33.33333333 %", self.first("1/3 en pourcentage")[1])
+        self.assertIn("= 40.50", self.first("prix après deux remises de 10 % sur 50 €")[1])
+        self.assertIn("= 72.90", self.first("three successive 10% discounts on 100", "en")[1])
+
+    def test_money_per_period(self):
+        self.assertIn("38\u202f181,56", self.first("1000 € par mois pendant 3 ans à 4 %")[1])
+        self.assertIn("38,181.56", self.first("save 1000 per month for 3 years at 4%", "en")[1])
+        self.assertIn("= 36\u202f000 €", self.first("salaire 3000 € par mois en annuel")[1])
+        self.assertIn("= 36,000", self.first("3000 per month in yearly", "en")[1])
+        self.assertIn("= 2\u202f600 €", self.first("50 € par semaine par an")[1])
+        self.assertIn("= 2,600", self.first("50 per week per year", "en")[1])
+        self.assertIn("2\u202f607,14", " | ".join(texts(p) for p in answer("50 € par semaine par an")["pods"]))
+        self.assertIn("÷ 12 = 2\u202f500", self.first("salaire 30000 € par an en mensuel")[1])
+
+    def test_speed_and_distance(self):
+        self.assertIn("72 km/h", self.first("90 km en 1 h 15")[1])
+        self.assertIn("75 km/h", self.first("vitesse moyenne 100 km en 1:20")[1])
+        self.assertIn("75 km/h", self.first("average speed 100 km in 1:20", "en")[1])
+        self.assertIn("60 km/h", self.first("150 km in 2.5 hours speed", "en")[1])
+        self.assertIn("200 km", self.first("distance in 2 h 30 min at 80 km/h", "en")[1])
+        self.assertIn("200 km", self.first("distance en 2 h 30 à 80 km/h")[1])
+
+    def test_calorie_needs(self):
+        title, t = self.first("apport calorique pour perdre du poids 80 kg 180 cm 40 ans homme")
+        self.assertEqual(title, "Objectif : perte de poids")
+        self.assertIn("2076 − 500 ≈ 1576", t)
+        out = str(answer("apport calorique pour perdre du poids 80 kg 180 cm 40 ans homme"))
+        self.assertIn("1730 × 1.2 ≈ 2076", out)
+        self.assertNotIn("784", out)
+        self.assertIn("1730 × 1.55 ≈ 2682", self.first("daily calories man 80 kg 180 cm 40 years active", "en")[1])
+        self.assertIn("1295 × 1.2 ≈ 1554", self.first("besoins caloriques femme 60 kg 165 cm 35 ans")[1])
+        self.assertIn("1200 kcal", str(answer("calories pour maigrir femme 45 kg 150 cm 70 ans")))
+        # unchanged: the BMR alone and the weight force
+        self.assertIn("= 1730", self.first("métabolisme de base homme 80 kg 180 cm 40 ans")[1])
+        self.assertIn("784.532 N", self.first("poids 80 kg")[1])
+
+    def test_ideal_weight_and_protein(self):
+        t = self.first("ideal weight for 180 cm man", "en")[1]
+        for v in ("≈ 75 kg", "≈ 72.6 kg", "≈ 71.5 kg", "≈ 72.5 kg"):
+            self.assertIn(v, t)
+        self.assertIn("81 kg", str(answer("ideal weight for 180 cm man", "en")))
+        self.assertIn("45.5 + 2.3", self.first("poids idéal femme 1,65 m")[1])
+        self.assertIn("84–140 g/day", self.first("protein intake 70 kg athlete", "en")[1])
+        self.assertIn("≈ 56 g/j", self.first("besoins en protéines 70 kg")[1])
+        self.assertIn("112–140", self.first("protéines par jour musculation 70 kg")[1])
+
+    def test_steps(self):
+        self.assertIn("6\u202f667 pas", self.first("combien de pas pour 5 km")[1])
+        self.assertIn("≈ 7.5 km", self.first("steps to km 10000 steps", "en")[1])
+        self.assertIn("≈ 7.47 km", self.first("10000 steps in km height 180 cm", "en")[1])
+        self.assertIn("≈ 7 km", self.first("10000 pas en km foulée 70 cm")[1])
+
+    def test_child_bmi_note(self):
+        self.assertIn("17.9", self.first("IMC enfant 10 ans 35 kg 140 cm")[1])
+        self.assertIn("courbes de corpulence", str(answer("IMC enfant 10 ans 35 kg 140 cm")))
+        self.assertNotIn("courbes de corpulence", str(answer("IMC 70 kg 1,75 m")))
+
+    def test_unrelated_queries(self):
+        self.assertIn("2*x", self.first("dérivée de x^2 étapes")[1])
+        self.assertIn("Euler", str(answer("Euler y' = y, y(0) = 1, h = 0.1, 3 steps", "en")))
+        self.assertIn("100", self.first("10 % de 1000")[1])
+        self.assertIn("50 %", self.first("1 sur 2 en pourcentage")[1])
+        self.assertIn("= 153", self.first("remise de 15 % puis 10 % sur 200 €")[1])
+        self.assertIn("+25 %", self.first("évolution de 40 à 50 en pourcentage")[1])
+        self.assertIn("1000 m", str(answer("1 km en m")))
+
+
+class PracticalTests(unittest.TestCase):
+    """Round 24 (part C): fuel range, size comparisons, UV index, indoor humidity, knitting gauge, URL encoding, letter case."""
+
+    def first(self, query, lang="fr"):
+        out = answer(query, lang)
+        self.assertNotIn("error", out, query)
+        pod = next(p for p in out["pods"] if p.get("primary"))
+        return texts(pod)
+
+    def test_fuel_range(self):
+        self.assertIn("833.3 km", self.first("autonomie réservoir 50 L à 6 L/100 km"))
+        self.assertIn("892.8 km", self.first("range of a 60 L tank at 35 mpg", "en"))          # US gallon
+        self.assertIn("743.4 km", self.first("range of a 60 L tank at 35 mpg uk", "en"))       # imperial gallon
+        self.assertIn("724.2 km", self.first("range of a 15 gallon tank at 30 mpg", "en"))
+
+    def test_sizes(self):
+        self.assertIn("7140 m²", self.first("surface d'un terrain de football"))
+        self.assertIn("1.76 acres", self.first("how big is a football field in acres", "en"))
+        self.assertIn("5348 m²", self.first("area of an american football field", "en"))
+        self.assertIn("140.1", self.first("combien de terrains de foot dans 1 km²"))
+        self.assertIn("0.4", self.first("combien de piscines olympiques dans 1 million de litres"))
+        self.assertIn("16667", self.first("how many bathtubs in an olympic pool", "en"))
+        self.assertIn("660430 US gallons", self.first("how many gallons in an olympic pool", "en"))
+
+    def test_uv_and_humidity(self):
+        self.assertIn("very high", self.first("UV index meaning 8", "en"))
+        self.assertIn("élevé", self.first("indice UV 6"))
+        self.assertIn("extrême", self.first("indice UV 11"))
+        self.assertIn("40 à 60", self.first("taux d'humidité confortable"))
+        self.assertIn("40 to 60", self.first("ideal indoor humidity", "en"))
+
+    def test_knitting(self):
+        self.assertIn("→ 44", self.first("nombre de mailles pour 20 cm échantillon 22 mailles pour 10 cm"))
+        self.assertIn("→ 90", self.first("knitting gauge 18 stitches per 4 inches for 20 inches", "en"))
+        self.assertIn("→ 75", self.first("30 rangs pour 10 cm, combien de rangs pour 25 cm"))
+
+    def test_text(self):
+        self.assertIn("8364", self.first("unicode of the euro sign", "en"))
+        self.assertIn("176", self.first("code unicode du symbole degré"))
+        self.assertIn("8212", self.first("unicode of em dash", "en"))
+        self.assertIn("caf%C3%A9%20au%20lait", self.first("URL encoder café au lait"))
+        self.assertIn("café", self.first("url decode caf%C3%A9", "en"))
+        self.assertIn("BONJOUR", self.first("majuscules de bonjour"))
+        self.assertIn("HELLO WORLD", self.first("uppercase hello world", "en"))
+        self.assertIn("bonjour le monde", self.first("minuscules de BONJOUR LE MONDE"))
+        self.assertIn("Bonjour Le Monde", self.first("capitaliser bonjour le monde"))
+
+    def test_unrelated(self):
+        from symbolic.handlers.common import Result
+        from symbolic.handlers.practical import handle_practical
+        from symbolic.i18n import using
+        for lang, q in [("fr", "point de code Unicode de é"), ("en", "ascii code of A"), ("fr", "range de la matrice [[1,2],[3,4]]"),
+                        ("en", "range of f(x) = x^2"), ("fr", "aire d'un cercle de rayon 3"), ("fr", "humidité relative à 25 °C avec un point de rosée de 15 °C"),
+                        ("en", "feels like temperature 30 C 70% humidity"), ("en", "base64 encode hello"), ("fr", "autonomie d'une batterie 5000 mAh à 200 mA"),
+                        ("en", "how many liters in a gallon"), ("fr", "20 cm en pouces"), ("fr", "majuscules"), ("en", "uv index")]:
+            with using(lang):
+                self.assertFalse(handle_practical(q, Result()), q)
 
 
 if __name__ == "__main__":

@@ -939,11 +939,13 @@ def _rate_or_size(q, low, res):
 def _url_code(q, low, res):
     from urllib.parse import quote, quote_plus, unquote_plus
     s = q.strip()
-    m = (re.match(r"^(?:l'\s*)?(?:encodage|codage)\s+(?:url|pourcent|des\s+url)\s+(?:de|du\s+texte|d')\s*(.+)$", s, re.I)
+    m = (re.match(r"^encoder\s+en\s+url\s+(.+)$", s, re.I)
+         or re.match(r"^(?:l'\s*)?(?:encodage|codage)\s+(?:url|pourcent|des\s+url)\s+(?:de|du\s+texte|d')\s*(.+)$", s, re.I)
          or re.match(r"^(?:encoder|encode|percent[- ]encode|url[- ]?encode|urlencode)\s+(?:pour\s+une\s+url\s+)?(.+?)(?:\s+(?:pour\s+une\s+url|en\s+url|for\s+a\s+url|as\s+a\s+url))?$", s, re.I)
-         or re.match(r"^url\s+encode\s+(.+)$", s, re.I) or re.match(r"^(.+?)\s+(?:url[- ]encoded|en\s+encodage\s+url)$", s, re.I))
+         or re.match(r"^url\s+(?:encode|encoder|encodage)\s+(?:de\s+|d'\s*)?(.+)$", s, re.I)
+         or re.match(r"^(.+?)\s+(?:url[- ]encoded|en\s+encodage\s+url)$", s, re.I))
     dec = (re.match(r"^(?:d[eé]coder|decode|url[- ]?decode|urldecode)\s+(?:l'\s*url\s+|the\s+url\s+)?(.+)$", s, re.I)
-           or re.match(r"^url\s+decode\s+(.+)$", s, re.I) or re.match(r"^(?:le\s+)?d[eé]codage\s+url\s+(?:de\s+)?(.+)$", s, re.I))
+           or re.match(r"^url\s+(?:decode|d[eé]coder|d[eé]codage)\s+(?:de\s+|d'\s*)?(.+)$", s, re.I) or re.match(r"^(?:le\s+)?d[eé]codage\s+url\s+(?:de\s+)?(.+)$", s, re.I))
     if dec and re.search(r"url|%[0-9a-f]{2}", low) and not re.search(r"base\s*64|morse", low):
         raw = _payload(dec.group(1))
         out = unquote_plus(raw)

@@ -238,6 +238,172 @@ def _water(low, res):
     return True
 
 
+# ================================================================== ideal weight, protein, steps
+
+_MALE = r"\b(?:homme|male|man|masculin|men|garcon)\b"
+_FEMALE = r"\b(?:femme|female|woman|feminin|women|fille)\b"
+
+
+def _height_cm(low):
+    """Height in cm from « 180 cm », « 1,80 m », « 1 m 80 », « 5'11" », "5 ft 11 in" (None when absent)."""
+    m = re.search(r"(\d)\s*m\s*(\d{2})\b", low)
+    if m:
+        return int(m.group(1)) * 100 + int(m.group(2))
+    m = re.search(rf"{_NUM}\s*(cm|m)\b(?!\s*\d)", low)
+    if m:
+        return _f(m.group(1)) * (100 if m.group(2) == "m" else 1)
+    m = re.search(r"(\d)\s*(?:ft|'|feet|foot)\s*(?:(\d{1,2})\s*(?:in|\"|inches?)?)?", low)
+    if m:
+        return (int(m.group(1)) * 12 + int(m.group(2) or 0)) * 2.54
+    return None
+
+
+def _ideal_weight(low, res):
+    if not re.search(r"poids\s+(?:ideal|de\s+forme|sante)|ideal\s+(?:body\s+)?weight|healthy\s+weight\s+(?:for|range)", low):
+        return False
+    h = _height_cm(low)
+    if h is None:
+        raise ParseError(T("Donnez la taille, par ex. « poids idéal homme 175 cm »."))
+    if not 120 <= h <= 230:
+        raise ParseError(T("Taille non plausible : donnez-la en centimètres (120 à 230 cm)."))
+    male, female = re.search(_MALE, low), re.search(_FEMALE, low)
+    sexes = ["m"] if male and not female else ["f"] if female and not male else ["m", "f"]
+    sex_word = {"m": T("homme"), "f": T("femme")}
+    inch = h / 2.54
+    over = inch - 60
+    _interp(res, f"{T('poids idéal')}{colon()}" + (f"{sex_word[sexes[0]]}, " if len(sexes) == 1 else "") + f"{_g(h, 1)} cm")
+    rows = []
+    for s in sexes:
+        tag = f" ({sex_word[s]})" if len(sexes) > 1 else ""
+        for name, (a, b) in (("Devine (1974)", (50, 2.3) if s == "m" else (45.5, 2.3)),
+                             ("Robinson (1983)", (52, 1.9) if s == "m" else (49, 1.7)),
+                             ("Miller (1983)", (56.2, 1.41) if s == "m" else (53.1, 1.36))):
+            v = a + b * over
+            rows.append(item(latex=rf"{_g(a, 1)} + {_g(b, 2)} \times ({_g(inch, 1)} - 60) \approx {_g(v, 1)}\ \mathrm{{kg}}",
+                             text=f"{_g(a, 1)} + {_g(b, 2)} × ({_g(inch, 1)} − 60) ≈ {_g(v, 1)} kg", caption=name + tag))
+        d = 4 if s == "m" else 2.5
+        v = h - 100 - (h - 150) / d
+        rows.append(item(latex=rf"{_g(h, 1)} - 100 - \frac{{{_g(h, 1)} - 150}}{{{_g(d, 1)}}} \approx {_g(v, 1)}\ \mathrm{{kg}}",
+                         text=f"{_g(h, 1)} − 100 − ({_g(h, 1)} − 150) / {_g(d, 1)} ≈ {_g(v, 1)} kg", caption="Lorentz (1929)" + tag))
+    res.add(T("Poids idéal (formules)"), rows, primary=True)
+    m2 = (h / 100) ** 2
+    res.add(T("Fourchette d'IMC normal (18,5 à 25)"),
+            item(latex=rf"18.5 \times {_g(h / 100, 2)}^2 \approx {_g(18.5 * m2, 1)}\ \mathrm{{kg}},\quad 25 \times {_g(h / 100, 2)}^2 \approx {_g(25 * m2, 1)}\ \mathrm{{kg}}",
+                 text=f"18.5 × {_g(h / 100, 2)}² ≈ {_g(18.5 * m2, 1)} kg ; 25 × {_g(h / 100, 2)}² ≈ {_g(25 * m2, 1)} kg"
+                 if pick(True, False) else f"18.5 × {_g(h / 100, 2)}² ≈ {_g(18.5 * m2, 1)} kg; 25 × {_g(h / 100, 2)}² ≈ {_g(25 * m2, 1)} kg"))
+    res.add(T("Formules"), [note(T("Devine, Robinson et Miller : une base (en kg) plus un nombre de kg par pouce (2,54 cm) au-delà de 5 pieds "
+                                   "(152,4 cm) ; homme 50 + 2,3, 52 + 1,9, 56,2 + 1,41 ; femme 45,5 + 2,3, 49 + 1,7, 53,1 + 1,36.")),
+                            note(T("Lorentz : taille − 100 − (taille − 150) / 4 pour un homme, / 2,5 pour une femme (taille en cm).")),
+                            note(T("Repères conçus pour des adultes (à l'origine pour doser des médicaments) ; ils ne tiennent compte ni de la "
+                                   "morphologie ni de la masse musculaire."))])
+    return True
+
+
+def _protein(low, res):
+    if not re.search(r"\bproteines?\b|\bproteins?\b", low) or re.search(r"g/mol|molaire|molar|sequence|adn|\bdna\b|acides?\s+amines|amino", low):
+        return False
+    mw = re.search(rf"{_NUM}\s*(?:kg|kilos?)\b", low)
+    mlb = re.search(rf"{_NUM}\s*(?:lbs?|pounds?)\b", low)
+    if not (mw or mlb):
+        return False
+    kg = _f(mw.group(1)) if mw else _f(mlb.group(1)) * 0.45359237
+    profiles = [("sed", T("sédentaire"), 0.8, 0.8), ("old", T("plus de 65 ans"), 1.0, 1.2), ("end", T("endurance, activité régulière"), 1.2, 1.4),
+                ("str", T("musculation, sports de force"), 1.6, 2.0)]
+    if re.search(r"musculation|force|strength|bodybuild|prise\s+de\s+masse|muscle|weightlift|resistance", low):
+        key, label, lo, hi = "str", T("musculation, sports de force"), 1.6, 2.0
+    elif re.search(r"endurance|running|course|coureur|runner|cycl|velo|actif|active", low):
+        key, label, lo, hi = "end", T("endurance, activité régulière"), 1.2, 1.4
+    elif re.search(r"athlete|sporti(?:f|ve)|\bsport|training|entrainement", low):
+        key, label, lo, hi = "ath", T("sportif"), 1.2, 2.0
+    elif re.search(r"\bage(?:e|s)?\b|senior|elderly|older|personne\s+agee|(?:6[5-9]|[7-9]\d)\s*(?:ans|years?)", low):
+        key, label, lo, hi = "old", T("plus de 65 ans"), 1.0, 1.2
+    else:
+        key, label, lo, hi = "sed", T("sédentaire"), 0.8, 0.8
+    unit = pick("g/j", "g/day")
+    _interp(res, f"{T('besoins en protéines')}{colon()}{_g(kg, 1)} kg, {label}")
+    if lo == hi:
+        main = item(latex=rf"{_g(lo, 1)}\ \mathrm{{g/kg}} \times {_g(kg, 1)}\ \mathrm{{kg}} \approx {_g(lo * kg, 0)}\ \mathrm{{g}}",
+                    text=f"{_g(lo, 1)} g/kg × {_g(kg, 1)} kg ≈ {_g(lo * kg, 0)} {unit}", caption=label)
+    else:
+        to = T("à")
+        main = item(latex=rf"{_g(lo, 1)}\text{{ {to} }}{_g(hi, 1)}\ \mathrm{{g/kg}} \times {_g(kg, 1)}\ \mathrm{{kg}} \approx {_g(lo * kg, 0)}\text{{ {to} }}"
+                          rf"{_g(hi * kg, 0)}\ \mathrm{{g}}",
+                    text=f"{_g(lo, 1)}–{_g(hi, 1)} g/kg × {_g(kg, 1)} kg ≈ {_g(lo * kg, 0)}–{_g(hi * kg, 0)} {unit}", caption=label)
+    res.add(T("Protéines par jour"), main, primary=True)
+    rows = [item(latex=rf"\text{{{name}}}\colon\ {_g(a, 1)}" + (rf"-{_g(b, 1)}" if b != a else "") + r"\ \mathrm{g/kg}",
+                 text=f"{name}{colon()}{_g(a, 1)}" + (f"–{_g(b, 1)}" if b != a else "") + f" g/kg ≈ {_g(a * kg, 0)}"
+                 + (f"–{_g(b * kg, 0)}" if b != a else "") + " g") for k, name, a, b in profiles if k != key]
+    res.add(T("Autres repères"), rows)
+    res.add(T("Remarque"), [note(T("Apport de référence 0,8 g/kg par jour pour un adulte (OMS, EFSA) ; 1,2 à 2,0 g/kg pour les sportifs "
+                                   "(ACSM, ISSN), en répartissant sur les repas (20 à 40 g par repas).")),
+                            note(T("1 g de protéines apporte 4 kcal. Avis médical en cas de maladie rénale."))])
+    return True
+
+
+_DIST_U = r"(km|kilometres?|kilometers?|miles?|mi|m|metres?|meters?)"
+
+
+def _steps(low, res):
+    if not re.search(r"\bpas\b|\bsteps?\b", low):
+        return False
+    low2 = re.sub(r"(?<=\d) (?=\d{3}\b)", "", low)                     # 10 000 pas
+    d = re.match(rf"^(?:combien\s+(?:de\s+)?pas|nombre\s+de\s+pas|how\s+many\s+steps|number\s+of\s+steps|steps?)\s+"
+                 rf"(?:(?:faut-il\s+)?(?:pour|dans|en|sur)|in|for|per|to\s+(?:walk|cover|do)|are\s+in|is)\s+"
+                 rf"(?:faire\s+|parcourir\s+|marcher\s+|a\s+|un\s+)?{_NUM}\s*{_DIST_U}\b(.*)$", low2)
+    n = (re.match(rf"^(\d+)\s*(?:pas|steps?)\s*,?\s+(?:en|=|a|in|to|into|is|are|equals?|correspond(?:ent)?\s+a|combien\s+de|how\s+many|font)"
+                  rf"(?:\s+combien\s+de|\s+how\s+many)?\s+{_DIST_U}\b(.*)$", low2)
+         or re.match(rf"^(?:convertir\s+|convert\s+)?(?:pas|steps?)\s+(?:en|to|in)\s+{_DIST_U}\s+(\d+)\s*(?:pas|steps?)?\b(.*)$", low2))
+    if not d and not n:
+        return False
+    rest = (d or n).group((d or n).lastindex)
+    stride, why = None, None
+    ms = re.search(rf"(?:foulee|stride|longueur\s+(?:de\s+|du\s+)?pas|pas\s+de|step\s+length)\s*(?:de\s+|of\s+|=\s*)?{_NUM}\s*(cm|m)\b", rest)
+    if ms:
+        stride = _f(ms.group(1)) / (100 if ms.group(2) == "cm" else 1)
+        why = T("longueur de pas donnée")
+        rest = rest[:ms.start()] + rest[ms.end():]
+    h = _height_cm(rest) if stride is None else None
+    female = re.search(_FEMALE, rest)
+    if stride is None and h and 120 <= h <= 230:
+        k = 0.413 if female else 0.415
+        stride = k * h / 100
+        why = T("pas ≈ %(k)s × taille (%(h)s cm)", k=_g(k, 3), h=_g(h, 1))
+    if stride is None:
+        stride, why = 0.75, T("longueur de pas moyenne d'un adulte qui marche : 0,75 m")
+    if not 0.2 <= stride <= 2.5:
+        raise ParseError(T("Longueur de pas non plausible (0,2 à 2,5 m)."))
+    to_m = {"km": 1000, "mi": 1609.344, "m": 1}
+
+    def unit_key(u):
+        return "km" if u.startswith("k") else "mi" if u.startswith("mi") else "m"
+
+    def big(v, latex=False):
+        return f"{v:,}".replace(",", (pick(r"\,", "{,}") if latex else pick("\u202f", ",")))
+
+    if d:
+        dist, u = _f(d.group(1)), unit_key(d.group(2))
+        meters = dist * to_m[u]
+        steps = round(meters / stride)
+        _interp(res, f"{T('nombre de pas')}{colon()}{_g(dist, 3)} {u}, {T('pas de %(s)s m', s=_g(stride, 2))}")
+        res.add(T("Nombre de pas"), item(latex=rf"\frac{{{_g(meters, 1)}\ \mathrm{{m}}}}{{{_g(stride, 3)}\ \mathrm{{m}}}} \approx {big(steps, True)}",
+                                         text=f"{_g(meters, 1)} m / {_g(stride, 3)} m ≈ {big(steps)} {T('pas')}", caption=why),
+                primary=True)
+        res.add(T("Repère"), _txt(T("10 000 pas ≈ %(d)s km avec ce pas", d=_g(10000 * stride / 1000, 2))))
+    else:
+        if n.group(1).isdigit():
+            count, u = int(n.group(1)), unit_key(n.group(2))
+        else:
+            count, u = int(n.group(2)), unit_key(n.group(1))
+        val = count * stride / to_m[u]
+        res.interpretation(rf"{big(count, True)}\ \text{{{T('pas')}, {T('pas de %(s)s m', s=_g(stride, 2))}}}",
+                           f"{big(count)} {T('pas')}, {T('pas de %(s)s m', s=_g(stride, 2))}")
+        res.add(T("Distance"), item(latex=rf"{big(count, True)} \times {_g(stride, 3)}\ \mathrm{{m}} \approx {_g(val, 2)}\ \mathrm{{{u}}}",
+                                    text=f"{big(count)} × {_g(stride, 3)} m ≈ {_g(val, 2)} {u}", caption=why), primary=True)
+    res.add(T("Remarque"), note(T("Longueur de pas en marchant : environ 0,415 × la taille pour un homme, 0,413 × la taille pour une femme "
+                                  "(0,75 m par défaut) ; en courant, le pas est plus long. Précisez « foulée 70 cm » ou la taille.")))
+    return True
+
+
 def _cm(m):
     """cm from a match (value, unit)."""
     v, u = _f(m.group(1)), (m.group(2) or "cm")
@@ -708,7 +874,8 @@ def _ring(low, res):
 _CUE = re.compile(r"accouchement|terme|grossesse|\bddr\b|regles|due\s+date|pregnan|lmp|last\s+(?:menstrual\s+)?period|alcool|alcohol|\bbac\b|"
                   r"drinks?|eau|water|masse\s+grasse|graisse|body\s+fat|navy|sommeil|coucher|dormir|reveil|lever|sleep|bed|wake|asleep|"
                   r"tasses?|cups?|cuilleres?|tbsp|tsp|tablespoon|teaspoon|grammes?|grams?|thermostat|\bth\.?\s*\d|gas\s+mark|gaz|"
-                  r"recette|recipe|oeufs?|eggs?|pointure|shoe|chaussure|pied|foot|taille|size|bague|ring|doigt|finger", re.I)
+                  r"recette|recipe|oeufs?|eggs?|pointure|shoe|chaussure|pied|foot|taille|size|bague|ring|doigt|finger|poids\s+(?:ideal|de\s+forme|sante)|"
+                  r"ideal\s+(?:body\s+)?weight|healthy\s+weight|proteines?|proteins?|\bpas\b|\bsteps?\b", re.I)
 
 
 def handle_health_kitchen(q, res):
@@ -716,8 +883,8 @@ def handle_health_kitchen(q, res):
     low = re.sub(r"\s+", " ", low)
     if not _CUE.search(low):
         return False
-    for f in (_due_date, _blood_alcohol, _alcohol_units, _water, _navy_body_fat, _sleep, _cups_grams, _oven, _eggs, _ring, _shoe,
-              _clothing):
+    for f in (_due_date, _blood_alcohol, _alcohol_units, _water, _navy_body_fat, _ideal_weight, _protein, _steps, _sleep, _cups_grams, _oven,
+              _eggs, _ring, _shoe, _clothing):
         if f(low, res):
             return True
     return _scale_recipe(q, low, res)

@@ -8,7 +8,7 @@ import sympy as sp
 
 from ..i18n import T, pick
 from ..parsing import ParseError, strip_accents
-from ..units import (split_conversion, convert_temperature, find_constant, related_conversions, try_unit_conversion,
+from ..units import (split_conversion, convert_temperature, temperature_difference, find_constant, related_conversions, try_unit_conversion,
                      unit_label, unit_text)
 from .common import colon, item, note, _num_after, num_str, _sci, sci, _sym_text, tex
 
@@ -17,6 +17,9 @@ from .common import colon, item, note, _num_after, num_str, _sci, sci, _sym_text
 
 def handle_temperature(q, res):
     r = convert_temperature(q)
+    delta = None if r else temperature_difference(q)
+    if delta:
+        r = delta
     if not r:
         return False
     value, src, dst, results = r
@@ -33,6 +36,9 @@ def handle_temperature(q, res):
 
     res.add(T("Résultat"), [fmt(dst)], primary=True)
     res.add(T("Autres unités"), [fmt(k) for k in "CFK" if k not in (src, dst)])
+    if delta:
+        res.add(T("Écart de température"), note(T("Un écart se convertit sans décalage : 1 °C = 1 K = 1,8 °F "
+                                                 "(et non 33,8 °F, qui est la température de 1 °C).")))
     return True
 
 
@@ -57,6 +63,19 @@ def handle_constant(q, res):
     return True
 
 
+# units whose size depends on the country or the period: say which one was taken
+_UNIT_NOTES = [
+    (r"\bpintes?\b", lambda: T("Pinte prise au sens impérial (britannique) : 568,261 mL. La pinte américaine vaut 473,176 mL ; "
+                               "au Québec, la pinte légale ancienne valait 1,136 L.")),
+    (r"\bpints?\b(?!.*\b(?:uk|imperial|british)\b)", lambda: T("Pinte américaine : 473,176 mL (la pinte impériale vaut 568,261 mL).")),
+    (r"\bgallons?\b(?!.*\b(?:imperial|imp[eé]rial|uk|british)\b)", lambda: T("Gallon américain : 3,785 L (le gallon impérial vaut 4,546 L).")),
+    (r"\blieues?\b", lambda: T("Lieue métrique : 4 km (l'ancienne lieue de poste valait environ 3,9 km, la lieue commune environ 4,4 km).")),
+    (r"\bmilles?\s+marins?\b|\bmiles?\s+marins?\b|\bnautical\s+miles?\b|\bnmi\b|\bn[oœ]uds?\b|\bknots?\b",
+     lambda: T("Mille marin international : 1 852 m exactement ; 1 nœud = 1 mille marin par heure.")),
+    (r"\b[KMGT]i[oB]\b", lambda: T("Préfixes binaires : 1 Kio = 1 024 octets, 1 Mio = 1 024 Kio ; 1 Mo = 10⁶ octets.")),
+    (r"\bbtu\b", lambda: T("BTU international (IT) : 1 055,056 J.")),
+]
+
 _TRAILING_AMOUNT = re.compile(r"^\s*(?P<src>[^\d=]+?)\s+(?P<op>to|in|into|en|vers)\s+(?P<tgt>[^\d=]+?)\s+(?P<n>\d+(?:\.\d+)?)"
                               r"(?:\s+(?P<again>[^\d=]+?))?\s*$", re.I)
 
@@ -78,6 +97,9 @@ def handle_units(q, res):
     source, target, ratio = r
     tl, tt = unit_label(target), unit_text(target)
     raw = split_conversion(q)
+    if raw and re.match(r"\d", tt) and re.fullmatch(r"[A-Za-zÀ-ÿ/]+", raw[1].strip()):   # Mio, Mo/s, kgf: as written, not "1048576 o"
+        tt = raw[1].strip()
+        tl = r"\text{" + tt + "}"
     coeff = source.as_coeff_Mul()[0]
     if raw and (coeff == 1 or str(coeff) not in raw[0]):        # 1 cal = 523/125 J, 1 To = 10^12 o: as written
         # 1 cal -> J would read "523/125 J"; 2.5 jours -> "2.50000 j": show the quantity as written
@@ -89,6 +111,9 @@ def handle_units(q, res):
     if ratio.is_Rational and ratio.q != 1 and ratio.q < 10**6:
         items.append(item(latex=f"{tex(ratio)}\\;{tl}", text=f"{ratio} {tt}", caption=T("Valeur exacte")))
     res.add(T("Résultat"), items, primary=True)
+    told = [text() for pat, text in _UNIT_NOTES if re.search(pat, strip_accents(q), re.I)]
+    if told:
+        res.add(T("Unités"), [note(t) for t in told[:2]])
 
     def others():
         excluded = [target, source.as_coeff_Mul()[1]]
@@ -303,7 +328,9 @@ def handle_physics(q, res):
                    rf"E_p = {_sci(m)[0]} \times {g_tex} \times {_sci(h)[0]}", E, r"\mathrm{J}", "J",
                    [note(T("g = %(g)s m/s²", g=_sci(g)[1]))])
         return True
-    if re.search(r"\b(?:poids|weight)\b", low) and "m" in vals:
+    if (re.search(r"\b(?:poids|weight)\b", low) and "m" in vals
+            and not re.search(r"calori|kcal|apports?\b|besoins?\b|r[eé]gime|maigrir|perdre\s+du\s+poids|lose\s+weight|weight\s+loss|\bdiet|"
+                              r"id[eé]al|prot[eé]in|\bimc\b|\bbmi\b", low)):
         m = vals["m"][0]
         P = m * g
         place = {"lune": T("sur la Lune"), "moon": T("sur la Lune"), "mars": T("sur Mars"), "jupiter": T("sur Jupiter")}.get(

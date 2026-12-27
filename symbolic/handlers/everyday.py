@@ -59,7 +59,7 @@ _PERCENT_PATTERNS = [
     ("up", rf"^{_X}\s+(?:augment[eé]e?s?|major[eé]e?s?)\s+de\s+{_P}$"),
     ("up", rf"^(?:augmente[rz]?|increase)\s+{_X}\s+(?:de|by)\s+{_P}$"),
     ("up", rf"^{_X}\s+increased\s+by\s+{_P}$"),
-    ("up", rf"^{_P}\s+(?:increase|more)\s+(?:on|of|over|than)\s+{_X}$"),
+    ("up", rf"^(?:an?\s+)?{_P}\s+(?:increase|rise|raise|more)\s+(?:on|of|over|than|from)\s+{_X}$"),
     ("up", rf"^{_X}\s*(?:\+|plus)\s*{_P}$"),
     # decreases
     ("down", rf"^(?:une\s+)?(?:diminution|baisse|r[eé]duction|remise|rabais|ristourne|d[eé]marque|soldes?)\s+de\s+{_P}\s+"
@@ -67,7 +67,7 @@ _PERCENT_PATTERNS = [
     ("down", rf"^{_X}\s+(?:diminu[eé]e?s?|r[eé]duite?s?|baiss[eé]e?s?|sold[eé]e?s?|remis[eé]e?s?)\s+de\s+{_P}$"),
     ("down", rf"^(?:diminue[rz]?|r[eé]duire|baisse[rz]?|decrease|reduce)\s+{_X}\s+(?:de|by)\s+{_P}$"),
     ("down", rf"^{_X}\s+(?:decreased|reduced|discounted)\s+by\s+{_P}$"),
-    ("down", rf"^{_P}\s+(?:off|discount\s+on|decrease\s+(?:on|of)|less\s+than)\s+{_X}$"),
+    ("down", rf"^(?:an?\s+)?{_P}\s+(?:off|discount\s+(?:on|from)|(?:decrease|reduction|drop)\s+(?:on|of|from)|less\s+than)\s+{_X}$"),
     ("down", rf"^{_P}\s+de\s+(?:r[eé]duction|remise|rabais)\s+sur\s+{_X}$"),
     ("down", rf"^{_X}\s*(?:-|minus|moins)\s*{_P}$"),
     # tips
@@ -96,6 +96,19 @@ _SHARE = [
     rf"^{_X.replace('<x>', '<a>')}\s+is\s+what\s+percent(?:age)?\s+of\s+{_X.replace('<x>', '<b>')}$",
     rf"^{_X.replace('<x>', '<a>')}\s+as\s+a\s+percent(?:age)?\s+of\s+{_X.replace('<x>', '<b>')}$",
 ]
+
+# « 40 est 20 % de combien », "40 is 20% of what": the whole from a part and its percentage
+_BASE = [
+    rf"^{_X}\s+(?:est|repr[eé]sente|fait|font|correspond\s+[àa]|vaut|valent)\s+{_P}\s+(?:de|d')\s*(?:combien|quel\s+(?:nombre|montant|total|prix)|"
+    rf"quoi)\s*\??$",
+    rf"^{_P}\s+de\s+(?:combien|quel\s+(?:nombre|montant))\s+(?:font|fait|égalent|égale|valent|vaut|donnent|donne)\s+{_X}\s*\??$",
+    rf"^{_X}\s+(?:is|are|equals?|represents?)\s+{_P}\s+of\s+(?:what|which\s+number|what\s+(?:number|amount|total))\s*\??$",
+    rf"^{_P}\s+of\s+what\s+(?:number\s+|amount\s+)?(?:is|equals|gives)\s+{_X}\s*\??$",
+]
+# « 7/8 en pourcentage », "0.35 as a percentage"
+_AS_PERCENT = (r"^(?:convertir\s+|convert\s+|[eé]crire\s+|write\s+|exprimer\s+|express\s+)?(?P<n>-?\d+(?:\.\d+)?(?:\s*/\s*\d+(?:\.\d+)?)?)\s+"
+               r"(?:en\s+(?:pourcentage|%|pour\s*cent)|as\s+an?\s+percent(?:age)?|in(?:to)?\s+(?:a\s+)?percent(?:age)?|"
+               r"to\s+(?:a\s+)?percent(?:age)?)\s*\??$")
 
 
 def handle_percentages(q, res):
@@ -163,6 +176,39 @@ def handle_percentages(q, res):
                     primary=True)
             res.add(T("Fraction"), item(a / b))
             return True
+    for pat in _BASE:
+        m = re.match(pat, q, re.I)
+        if m:
+            p, x = _amount(m.group("p")), _amount(m.group("x"))
+            if p is None or x is None or p == 0:
+                return False
+            whole = x / (p / 100)
+            ps, xs = _pct_num(p), _money(x)
+            exact, s = _decimal(whole)
+            res.interpretation(rf"{ps}\,\% \times x = {xs}", f"{ps} % × x = {xs}")
+            res.add(T("Valeur totale (100 %)"), item(latex=rf"x = \frac{{{xs}}}{{{_pct_num(p / 100)}}} " + ("=" if exact else r"\approx") + f" {s}",
+                                                    text=f"x = {xs} / {_pct_num(p / 100)} " + ("=" if exact else "≈") + f" {s}"), primary=True)
+            res.add(T("Vérification"), item(latex=rf"{ps}\,\% \times {s} = {xs}", text=f"{ps} % × {s} = {xs}"))
+            return True
+    m = re.match(_AS_PERCENT, q, re.I)
+    if m:
+        n = m.group("n").replace(" ", "")
+        num, _, den = n.partition("/")
+        if den and float(den) == 0:
+            return False
+        v = sp.nsimplify(num) / (sp.nsimplify(den) if den else 1)
+        pct = v * 100
+        exact, s = _decimal(pct)
+        shown = (rf"\frac{{{num}}}{{{den}}}" if den else num)
+        res.interpretation(rf"{shown} \times 100", f"{n} × 100")
+        res.add(T("Pourcentage"), item(latex=rf"{shown} \times 100 " + ("=" if exact else r"\approx") + rf" {s}\,\%",
+                                       text=f"{n} × 100 " + ("=" if exact else "≈") + f" {s} %"), primary=True)
+        if den:
+            res.add(T("Écriture décimale"), item(latex=rf"{shown} " + ("=" if _decimal(v)[0] else r"\approx") + f" {_decimal(v)[1]}",
+                                                text=f"{n} " + ("=" if _decimal(v)[0] else "≈") + f" {_decimal(v)[1]}"))
+        else:
+            res.add(T("Fraction"), item(v))
+        return True
     return False
 
 
@@ -279,6 +325,14 @@ _RAD_WORD = r"(?:radians?|rad)"
 
 def handle_angle_conversion(q, res):
     """45 degrés en radians -> pi/4 ; pi/3 rad en degrés -> 60°."""
+    # « combien de radians dans 180 degrés », « radian en degrés 1 »: put the amount first
+    m = re.match(rf"^(?:combien\s+(?:de\s+|d['’]\s*)|how\s+many\s+)(?P<dst>{_DEG_WORD}|{_RAD_WORD})\s+(?:dans|en|in|pour|for)\s+"
+                 rf"(?:(?:un|une|an|a|one)\s+(?=(?:{_DEG_WORD}|{_RAD_WORD})$))?(?P<v>[^a-zA-Z°]*?)\s*(?P<src>{_DEG_WORD}|{_RAD_WORD})\s*\??$",
+                 q, re.I) or \
+        re.match(rf"^(?P<src>{_DEG_WORD}|{_RAD_WORD})\s+(?:en|to|in|into)\s+(?P<dst>{_DEG_WORD}|{_RAD_WORD})\s+(?P<v>-?\d+(?:[.,]\d+)?)$",
+                 q, re.I)
+    if m:
+        return handle_angle_conversion(f"{m.group('v').strip() or '1'} {m.group('src')} en {m.group('dst')}", res)
     m = re.match(rf"^(?:convert(?:ir|is|issez)?\s+)?(?:(?:un\s+|l'\s*|an\s+|the\s+)?angle\s+(?:de\s+|of\s+)?)?"
                  rf"(?P<v>.+?)\s*(?P<src>{_DEG_WORD}|{_RAD_WORD})\s+"
                  rf"(?:en|to|in|into)\s+(?P<dst>{_DEG_WORD}|{_RAD_WORD})$", q, re.I)
@@ -802,7 +856,13 @@ def handle_everyday_phrasings(q, res):
         res.add(T("Catégorie (OMS)"), [note(cat),
                                        item(latex=rf"{float(lo):.1f} - {float(hi):.1f}\ \mathrm{{kg}}", text=f"{float(lo):.1f} – {float(hi):.1f} kg",
                                             caption=T("masses correspondant à un IMC de 18,5 à 25 pour cette taille"))])
-        res.add(T("Remarque"), note(T("Indicateur pour les adultes : il ne distingue pas la masse musculaire de la masse grasse.")))
+        ma = re.search(r"(\d+(?:\.\d+)?)\s*(?:ans|years?(?:\s+old)?|yo\b|y/o)", rest)
+        child = re.search(r"\b(?:enfants?|child(?:ren)?|kids?|ado(?:lescent)?e?s?|teen(?:ager)?s?|b[ée]b[ée]s?|toddler|gar[cç]on|fille|boy|girl)\b", low)
+        notes = [note(T("Indicateur pour les adultes : il ne distingue pas la masse musculaire de la masse grasse."))]
+        if child or (ma and float(ma.group(1)) < 18):
+            notes.append(note(T("Enfant ou adolescent (2 à 18 ans) : l'IMC se lit sur les courbes de corpulence par âge et par sexe "
+                                "(percentiles de l'OMS ou du carnet de santé) ; les seuils adultes 18,5, 25 et 30 ne s'appliquent pas.")))
+        res.add(T("Remarque"), notes)
         return True
     # clock time after a duration: « quelle heure sera-t-il 3 h 20 après 22 h 50 », « 22 h 50 + 3 h 20 heure »
     m = (re.match(r"^(?:quelle\s+heure\s+(?:sera-t-il|sera\s+t\s*-?\s*il|il\s+sera|est-il)\s+)?(?:dans\s+)?" + _DUR +
@@ -1201,8 +1261,66 @@ def _hm(minutes):
     return f"{sign}{h} h {num_str(mn, 4)[0]} min"
 
 
+_PERIODS = {"jour": 365, "journalier": 365, "quotidien": 365, "day": 365, "daily": 365,
+            "semaine": 52, "hebdomadaire": 52, "week": 52, "weekly": 52,
+            "mois": 12, "mensuel": 12, "month": 12, "monthly": 12,
+            "trimestre": 4, "trimestriel": 4, "quarter": 4, "quarterly": 4,
+            "an": 1, "annee": 1, "année": 1, "annuel": 1, "year": 1, "yearly": 1, "annual": 1, "annually": 1}
+_PERIOD_FR = r"jour|semaine|mois|trimestre|an|ann[ée]e"
+_PERIOD_EN = r"day|week|month|quarter|year"
+
+
+def _periodic_amount(low, res):
+    """« salaire 3000 € par mois en annuel », "50 per week per year": an amount per period converted to another period."""
+    m = (re.match(r"^(?:(?:un\s+|le\s+|mon\s+)?(?P<w>salaire|revenu|loyer|budget|abonnement|d[ée]pense|co[uû]t|gain|[ée]pargne)s?\s+"
+                  r"(?:de\s+)?)?(?P<x>\d[\d\s]*(?:[.,]\d+)?)\s*(?P<c>€|euros?|\$|dollars?)?\s*(?:par|/|chaque)\s*(?P<a>" + _PERIOD_FR + r")"
+                  r"\s*,?\s+(?:en|par|sur\s+(?:un|une)|combien\s+par|converti\s+en|soit\s+combien\s+par)\s+"
+                  r"(?P<b>annuel|mensuel|hebdomadaire|journalier|quotidien|trimestriel|" + _PERIOD_FR + r")\s*\??$", low)
+         or re.match(r"^(?:(?:a\s+|my\s+)?(?P<w>salary|income|rent|budget|subscription|cost|spending|wage|savings?)\s+(?:of\s+)?)?"
+                     r"(?P<c>[$€£])?\s*(?P<x>\d[\d,]*(?:\.\d+)?)\s*(?:€|euros?|dollars?)?\s*(?:per|a|/|each|every)\s*(?P<a>" + _PERIOD_EN + r")"
+                     r"\s*,?\s+(?:in|per|to|into|as|a|over\s+a|how\s+much\s+(?:per|a))\s+"
+                     r"(?P<b>yearly|annual|annually|monthly|weekly|daily|quarterly|" + _PERIOD_EN + r")(?:\s+terms)?\s*\??$", low))
+    if not m:
+        return False
+    x = _amount(m.group("x"))
+    a, b = m.group("a"), m.group("b")
+    fa, fb = _PERIODS.get(a), _PERIODS.get(b)
+    if x is None or not fa or not fb or fa == fb:
+        return False
+    cur = m.group("c") or ""
+    cur = "€" if cur.startswith("eur") else "$" if cur.startswith("dollar") else cur
+
+    def amt(v, latex=False):
+        v = sp.nsimplify(v)
+        out = _fmt_money(v, latex=latex, cents=not v.is_integer)
+        return out + ((r"\ \text{" + cur.replace("$", r"\$") + "}" if latex else " " + cur) if cur else "")
+
+    names = {365: (T("par jour"), "jour"), 52: (T("par semaine"), "semaine"), 12: (T("par mois"), "mois"), 4: (T("par trimestre"), "trimestre"),
+             1: (T("par an"), "an")}
+    val = x * fa / fb
+    op = (rf"\times {fa // fb}" if fa % fb == 0 else rf"\div {fb // fa}" if fb % fa == 0 else rf"\times \frac{{{fa}}}{{{fb}}}")
+    op_t = (f"× {fa // fb}" if fa % fb == 0 else f"÷ {fb // fa}" if fb % fa == 0 else f"× {fa}/{fb}")
+    res.interpretation(rf"{amt(x, True)}\ \text{{{names[fa][0]}}} \to \text{{{names[fb][0]}}}", f"{amt(x)} {names[fa][0]} → {names[fb][0]}")
+    res.add(T("Montant %(p)s", p=names[fb][0]), item(latex=rf"{amt(x, True)} {op} " + ("=" if (val * 100).is_integer else r"\approx") + f" {amt(val, True)}",
+                                                     text=f"{amt(x)} {op_t} " + ("=" if (val * 100).is_integer else "≈") + f" {amt(val)}"),
+            primary=True)
+    rows = [item(latex=rf"\text{{{names[f][0]}}}\colon\ {amt(x * fa / f, True)}", text=f"{names[f][0]}{colon()}{amt(x * fa / f)}")
+            for f in (365, 52, 12, 1)]
+    res.add(T("Tous les rythmes"), rows)
+    notes = [note(T("1 an = 12 mois = 52 semaines (52,14 exactement, soit 365/7) = 365 jours."))]
+    if 52 in (fa, fb):
+        exact_week = x * fa / fb * (sp.Rational(365, 7 * 52) if fa == 52 else sp.Rational(52 * 7, 365))
+        notes.append(note(T("Avec 365/7 semaines par an : %(v)s.", v=amt(exact_week))))
+    if m.group("w") and re.match(r"salaire|revenu|salary|income|wage", m.group("w")):
+        notes.append(note(T("Brut ou net selon le montant saisi ; un 13e mois ou des primes s'ajoutent.")))
+    res.add(T("Remarque"), notes)
+    return True
+
+
 def handle_everyday_extras(q, res):
     low = q.lower().replace("’", "'")
+    if _periodic_amount(low, res):
+        return True
     # VAT
     m = (re.match(r"^(?:la\s+)?tva\s+(?:de\s+)?" + _P + r"\s+(?:sur|pour)\s+" + _X + r"(?:\s+ht)?$", q, re.I)
          or re.match(r"^" + _P + r"\s+(?:vat|tva|sales\s+tax|tax)\s+on\s+" + _X + r"$", q, re.I))

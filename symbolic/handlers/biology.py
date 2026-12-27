@@ -470,24 +470,90 @@ def _pharmaco(q, low, res):
 
 # ================================================================== physiology
 
+_CALORIE_CUE = (r"apports?\s+(?:calorique|[eé]nerg[eé]tique)s?|besoins?\s+(?:caloriques?|[eé]nerg[eé]tiques?|en\s+calories|journaliers\s+en\s+calories)|"
+                r"calories?\s+(?:par\s+jour|journali[eè]res?|quotidiennes?|pour\s+(?:perdre|maigrir|maintenir|prendre))|combien\s+de\s+calories|"
+                r"daily\s+calori(?:es|c\s+(?:needs?|intake))|calori(?:e|c)\s+(?:needs?|intake|requirements?)|"
+                r"calories?\s+(?:per\s+day|a\s+day|to\s+(?:lose|maintain|gain))|how\s+many\s+calories|\btdee\b|maintenance\s+calories|"
+                r"d[eé]pense\s+[eé]nerg[eé]tique\s+(?:totale|journali[eè]re|quotidienne)|total\s+daily\s+energy")
+
+
+def _activity_factor(low):
+    """(factor, label, given?) from words such as « sédentaire », « modéré », "active"."""
+    for pat, f, name in ((r"extr[eê]mement\s+actif|extremely\s+active|athl[eè]tes?\b|athletes?\b", "1.9", T("extrêmement actif")),
+                         (r"tr[eè]s\s+actif|very\s+active|tr[eè]s\s+sportif", "1.725", T("très actif")),
+                         (r"l[eé]g[eè]re|l[eé]ger|peu\s+actif|lightly\s+active|light\s+activity|light\b", "1.375", T("activité légère")),
+                         (r"s[eé]dentaire|sedentary", "1.2", T("sédentaire")),
+                         (r"mod[eé]r[eé]|moderate|\bactif\b|\bactive\b|sportif", "1.55", T("activité modérée"))):
+        if re.search(pat, low):
+            return sp.Rational(f), f, name, True
+    return sp.Rational("1.2"), "1.2", T("sédentaire"), False
+
+
+def _calorie_needs(res, sexes, values, low):
+    """Daily calorie needs (BMR × activity factor) and a weight-loss or weight-gain target."""
+    fac, fs, name, given = _activity_factor(low)
+    lose = re.search(r"perdre\s+(?:du\s+)?poids|perte\s+de\s+poids|maigrir|mincir|r[eé]gime|lose\s+weight|weight\s+loss|losing\s+weight|"
+                     r"d[eé]ficit|deficit|\bcut(?:ting)?\b", low)
+    gain = re.search(r"prendre\s+(?:du\s+)?(?:poids|masse)|prise\s+de\s+(?:poids|masse)|grossir|gain\s+weight|weight\s+gain|\bbulk", low)
+    sex_word = {"m": T("homme"), "f": T("femme")}
+    kcal = pick("kcal/j", "kcal/day")
+    keep, goal = [], []
+    for s in sexes:
+        b = values[s]
+        need = float(b * fac)
+        cap = T("%(a)s, × %(f)s", a=name, f=fs) + (f" ({sex_word[s]})" if len(sexes) > 1 else "")
+        keep.append(item(latex=rf"{float(b):.0f} \times {fs} \approx {need:.0f}\ \mathrm{{kcal}}",
+                         text=f"{float(b):.0f} × {fs} ≈ {need:.0f} {kcal}", caption=cap))
+        if lose:
+            floor = 1500 if s == "m" else 1200
+            target = need - 500
+            goal.append(item(latex=rf"{need:.0f} - 500 \approx {target:.0f}\ \mathrm{{kcal}}", text=f"{need:.0f} − 500 ≈ {target:.0f} {kcal}",
+                             caption=T("déficit d'environ 500 kcal par jour") + (f" ({sex_word[s]})" if len(sexes) > 1 else "")))
+            if target < max(floor, float(b)):
+                goal.append(note(T("Sous le repère minimal (%(m)s kcal par jour, ou le métabolisme de base) : viser plutôt %(v)s kcal par jour.",
+                                   m=floor, v=f"{max(floor, float(b)):.0f}")))
+        elif gain:
+            goal.append(item(latex=rf"{need:.0f} + 300 \text{{ {T('à')} }} 500 \approx {need + 300:.0f} \text{{ {T('à')} }} {need + 500:.0f}\ \mathrm{{kcal}}",
+                             text=f"{need:.0f} + 300 {T('à')} 500 ≈ {need + 300:.0f} {T('à')} {need + 500:.0f} {kcal}",
+                             caption=T("surplus de 300 à 500 kcal par jour") + (f" ({sex_word[s]})" if len(sexes) > 1 else "")))
+    res.add(T("Besoins caloriques quotidiens"), keep, primary=not goal)
+    if goal:
+        res.add(T("Objectif : perte de poids") if lose else T("Objectif : prise de poids"), goal, primary=True)
+    notes = []
+    if not given:
+        notes.append(note(T("Activité non précisée : sédentaire (× 1,2). Facteurs : 1,375 activité légère, 1,55 modérée, 1,725 très actif, "
+                            "1,9 extrêmement actif.")))
+    if lose:
+        notes.append(note(T("500 kcal de moins par jour font environ 0,5 kg par semaine (1 kg de graisse ≈ 7 700 kcal). Sans suivi médical, "
+                            "ne pas descendre sous environ 1 500 kcal par jour (homme) ou 1 200 (femme), ni sous le métabolisme de base.")))
+    notes.append(note(T("Estimation statistique : écart de ±10 % courant d'une personne à l'autre.")))
+    res.add(T("Remarque"), notes)
+
+
 def _bmr(q, low, res):
-    if not re.search(r"m[eé]tabolisme\s+(?:de\s+base|basal)|basal\s+metabolic|\bbmr\b|mifflin|harris[- ]benedict|d[eé]pense\s+[eé]nerg[eé]tique\s+de\s+repos|resting\s+(?:metabolic|energy)", low):
+    cal = re.search(_CALORIE_CUE, low)
+    if not cal and not re.search(r"m[eé]tabolisme\s+(?:de\s+base|basal)|basal\s+metabolic|\bbmr\b|mifflin|harris[- ]benedict|d[eé]pense\s+[eé]nerg[eé]tique\s+de\s+repos|resting\s+(?:metabolic|energy)", low):
         return False
     mw = re.search(rf"{_N}\s*kg\b", low)
     mh = re.search(rf"{_N}\s*cm\b", low) or re.search(r"(\d\.\d+)\s*m\b", low)
     ma = re.search(rf"(\d+)\s*(?:ans|years?|yo\b|y/o)|(?:[âa]ge|aged?)\s*(?:de\s+|of\s+|=\s*)?(\d+)", low)
     male = re.search(r"\b(?:homme|male|man|masculin|men|gar[cç]on)\b", low)
     female = re.search(r"\b(?:femme|female|woman|f[eé]minin|women|fille)\b", low)
+    if cal and not (mw and mh and ma) and not (mw and (male or female)):
+        return False                                       # « combien de calories dans une pomme »: not a body
     if not mw or not mh or not ma:
+        if cal:
+            raise ParseError(T("Donnez le sexe, la masse, la taille et l'âge, par ex. « apport calorique femme 60 kg 165 cm 35 ans »."))
         raise ParseError(T("Donnez le sexe, la masse, la taille et l'âge, par ex. « métabolisme de base homme 70 kg 175 cm 30 ans »."))
     W = _r(mw.group(1))
     H = _r(mh.group(1)) * (100 if mh.re.pattern.startswith(r"(\d\.") else 1)
     A = _r(ma.group(1) or ma.group(2))
     sexes = (["m"] if male and not female else ["f"] if female and not male else ["m", "f"])
     sex_word = {"m": T("homme"), "f": T("femme")}
-    res.interpretation(rf"\text{{{T('métabolisme de base')}}}\colon\; " + (rf"\text{{{sex_word[sexes[0]]}}},\ " if len(sexes) == 1 else "")
+    label = T("besoins caloriques") if cal else T("métabolisme de base")
+    res.interpretation(rf"\text{{{label}}}\colon\; " + (rf"\text{{{sex_word[sexes[0]]}}},\ " if len(sexes) == 1 else "")
                        + rf"{_f(W)[0]}\ \mathrm{{kg}},\ {_f(H)[0]}\ \mathrm{{cm}},\ {_f(A)[0]}\ \text{{{T('ans')}}}",
-                       f"{T('métabolisme de base')}{colon()}" + (f"{sex_word[sexes[0]]}, " if len(sexes) == 1 else "") + f"{_f(W)[1]} kg, {_f(H)[1]} cm, {_f(A)[1]} {T('ans')}")
+                       f"{label}{colon()}" + (f"{sex_word[sexes[0]]}, " if len(sexes) == 1 else "") + f"{_f(W)[1]} kg, {_f(H)[1]} cm, {_f(A)[1]} {T('ans')}")
     lines, hb = [], []
     kcal = pick("kcal/j", "kcal/day")
     for s in sexes:
@@ -505,6 +571,10 @@ def _bmr(q, low, res):
     res.add(T("Formule"), item(latex=r"MB = 10\,m + 6.25\,h - 5\,a + s" if pick("fr", "en") == "fr" else r"BMR = 10\,m + 6.25\,h - 5\,a + s",
                                text=pick("MB = 10 m + 6.25 h − 5 a + s", "BMR = 10 m + 6.25 h − 5 a + s"),
                                caption=T("m en kg, h en cm, a en années ; s = +5 (homme), −161 (femme)")))
+    if cal:
+        _calorie_needs(res, sexes, {s: 10 * W + sp.Rational(25, 4) * H - 5 * A + (5 if s == "m" else -161) for s in sexes}, low)
+        res.add(T("Métabolisme de base"), lines)
+        return True
     res.add(T("Métabolisme de base"), lines, primary=True)
     v0 = 10 * W + sp.Rational(25, 4) * H - 5 * A + (5 if sexes[0] == "m" else -161)
     acts = [("1.2", T("sédentaire")), ("1.375", T("activité légère")), ("1.55", T("activité modérée")), ("1.725", T("très actif")), ("1.9", T("extrêmement actif"))]
@@ -712,7 +782,7 @@ def handle_biology(q, res):
     low = q.lower().replace("’", "'")
     if not re.search(r"\bsir\b|reproduction|immunit|hardy|punnett|[eé]chiquier|croisement|\bcross\b|hybrid|plasma|pharmaco|dose|m[eé]tabolisme|metabolic|"
                      r"\bbmr\b|mifflin|harris|lotka|pr[eé]dat|bact[eé]ri|doubl|g[eé]n[eé]ration|cardiaque|heart|\bhr\b|karvonen|perfusion|drip|infusion|\br_?0\b|"
-                     r"[eé]pid[eé]mi|energ", low):
+                     r"[eé]pid[eé]mi|energ|calori|tdee", low):
         return False
     return bool(_sir(q, low, res) or _reproduction(q, low, res) or _hardy_weinberg(q, low, res) or _punnett(q, low, res)
                 or _pharmaco(q, low, res) or _bmr(q, low, res) or _lotka(q, low, res) or _bacteria(q, low, res)
