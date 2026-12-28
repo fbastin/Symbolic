@@ -35,9 +35,9 @@ that, a query waits 10 s and then gets “server busy”), `--sandbox auto|requi
 Online: <https://www.slashbin.net/symbolic/> (see *Hosting on slashbin.net*).
 
 Tests: `python3 -m unittest -v`; the README examples: `python3 tools/check_readme.py`; reference
-answers: `python3 tools/golden.py check`, which reports any changed answer among more than 2,000 queries
-(`tests/golden.json`; `python3 tools/golden.py update` records a wanted change). GitHub runs all three on
-every push to `main`, with Ubuntu 24.04's packages (`.github/workflows/tests.yml`), and
+answers: `python3 tools/golden.py check`, which reports any changed answer among more than 4,000 queries
+(`tests/golden.json`; `python3 tools/golden.py update` records a wanted change). GitHub runs them on
+every push to `main` (in parallel: `tools/run_tests.py` and `tools/golden.py check --readme`), with Ubuntu 24.04's packages (`.github/workflows/tests.yml`), and
 `deploy/deploy_slashbin.sh` publishes nothing if one of them fails. Faster on a multi-core machine:
 `python3 tools/run_tests.py` (the same tests, one class per process) and `python3 tools/golden.py check --readme`
 (the reference answers and the README examples in one pass). The deployment runs both through

@@ -22,13 +22,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends python3-sympy python3-numpy python3-scipy python3-mpmath
       - name: Versions
         run: /usr/bin/python3 -c "import sys, sympy, numpy, scipy, mpmath; print(sys.version); print('sympy', sympy.__version__, '· numpy', numpy.__version__, '· scipy', scipy.__version__, '· mpmath', mpmath.__version__)"
-      - name: Tests (engine, sandbox, translations)
-        run: /usr/bin/python3 -m unittest -v
-      - name: README examples
-        run: /usr/bin/python3 tools/check_readme.py
+      - name: Tests (engine, sandbox, translations), one class per process on every core
+        run: /usr/bin/python3 tools/run_tests.py
 
   golden:
-    # Every reference answer of tests/golden.json, recomputed: any change in what the engine answers fails.
+    # Every reference answer of tests/golden.json, recomputed: any change in what the engine answers fails. The README
+    # and docs/ examples are checked on the same answers (--readme), as tools/check_readme.py would.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -37,8 +36,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-sympy python3-numpy python3-scipy python3-mpmath
-      - name: Reference answers
-        run: /usr/bin/python3 tools/golden.py check
+      - name: Reference answers and README examples
+        run: /usr/bin/python3 tools/golden.py check --readme
 
   dates:
     # The same answers with the engine's clock 200 days ahead: one that changes depends on today's date and must be
