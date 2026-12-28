@@ -59,6 +59,9 @@ def handle_integral_transforms(q, res):
             res.interpretation(rf"\mathcal{{L}}^{{-1}}\left\{{{shown}\right\}}({tex(t)})", f"ilaplace({text})")
 
             def compute(f=f, s=s, t=t, shown=shown):
+                residues = _residue_sum(f, s, t, shown)
+                if residues is not None:
+                    return residues
                 g = sp.inverse_laplace_transform(f, s, t)
                 if g.has(sp.InverseLaplaceTransform):
                     return note(T("Pas de forme close trouvée."))
@@ -84,6 +87,43 @@ def handle_integral_transforms(q, res):
             res.attach_steps(pod, lambda: st.laplace_steps(f, t, s))
         return True
     return False
+
+
+def _residue_sum(F, s, t, shown):
+    """L⁻¹{N/D} when D is irreducible of degree ≥ 5 with simple roots (1/(s⁷ + s + 1)): no closed form, but
+    f(t) = Σ N(r)/D′(r) e^(rt) over the roots r of D, exactly and with the roots computed numerically. SymPy's own
+    attempt runs out of time on these. None for anything else."""
+    N, D = sp.fraction(sp.cancel(sp.together(F)))
+    if not (N.is_polynomial(s) and D.is_polynomial(s)) or (N.free_symbols | D.free_symbols) - {s}:
+        return None
+    Pn, Pd = sp.Poly(N, s), sp.Poly(D, s)
+    if Pd.degree() < 5 or Pn.degree() >= Pd.degree():
+        return None
+    _, factors = sp.factor_list(Pd)
+    if len(factors) != 1 or factors[0][1] != 1:
+        return None
+    r = sp.Symbol("r")
+    dD = Pd.diff(s)
+    term = sp.cancel(Pn.as_expr().subs(s, r) / dD.as_expr().subs(s, r))
+    eq = sp.Eq(Pd.as_expr().subs(s, r), 0)
+    exact = item(latex=rf"\mathcal{{L}}^{{-1}}\left\{{{shown}\right\}}({tex(t)}) = \sum_{{{tex(eq)}}} "
+                       rf"{tex(term * sp.exp(r * t))}",
+                 text=T("somme, sur les racines r de %(p)s = 0, de %(f)s", p=txt(Pd.as_expr().subs(s, r)),
+                        f=txt(term * sp.exp(r * t))),
+                 caption=T("somme sur les %(n)s racines (simples) r du dénominateur", n=Pd.degree()))
+    parts = []
+    for z in Pd.nroots(n=15):
+        a, b = sp.re(z), sp.im(z)
+        if b < 0:
+            continue
+        c = sp.N(Pn.eval(z) / dD.eval(z), 15)
+        if b == 0:
+            parts.append(sp.Float(sp.re(c), 6) * sp.exp(sp.Float(a, 6) * t))
+        else:
+            parts.append(2 * sp.exp(sp.Float(a, 6) * t) * (sp.Float(sp.re(c), 6) * sp.cos(sp.Float(b, 6) * t)
+                                                            - sp.Float(sp.im(c), 6) * sp.sin(sp.Float(b, 6) * t)))
+    approx = sp.Add(*parts, evaluate=False)
+    return [exact, item(latex=rf"\approx {tex(approx)}", text=f"≈ {txt(approx)}", caption=T("pour t > 0"))]
 
 
 def _fourier(f, x, k, forward=True):

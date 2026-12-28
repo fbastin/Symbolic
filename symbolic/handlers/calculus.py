@@ -95,7 +95,8 @@ def handle_derivative(q, res):
     if "d" not in holder:
         return True
     d = holder["d"]
-    res.attach_steps(pod, lambda: st.derivative_steps(f, x, n, target=d))
+    if n <= 6:                 # twenty orders written out one by one are no help, and take the whole time budget
+        res.attach_steps(pod, lambda: st.derivative_steps(f, x, n, target=d))
     if at is not None:
         a = parse_math(at)
         def value_at():
@@ -425,6 +426,25 @@ def handle_sum(q, res):
     return True
 
 
+def _ring_series(f, x, n):
+    """The Taylor series at 0 up to x^(n−1) by SymPy's ring series, which computes exp(sin(x)) to order 40 in
+    hundredths of a second where series() takes minutes; None for a function it does not handle or a pole."""
+    from sympy.polys.ring_series import rs_series
+    if f.free_symbols != {x}:
+        return None
+    try:
+        with time_limit(2):
+            p = rs_series(f, x, n)
+            p = sp.expand(p.as_expr() if hasattr(p, "as_expr") else p)
+    except Timeout:
+        return None
+    except Exception:
+        return None
+    if not p.is_polynomial(x) or p.has(sp.log) or sp.degree(p, x) >= n:
+        return None
+    return p + sp.O(x ** n)
+
+
 def _shifted_series_item(f, x, x0, order):
     """The Taylor polynomial at x0 ≠ 0 written in powers of (x − x0), as in textbooks, or None."""
     h = sp.Dummy("h")
@@ -495,7 +515,8 @@ def handle_series(q, res):
     holder = {}
 
     def compute():
-        s = sp.series(f, x, x0, order + 1)
+        s = _ring_series(f, x, order + 1) if x0 == 0 and order >= 10 else None
+        s = s if s is not None else sp.series(f, x, x0, order + 1)
         holder["s"] = s
         if x0.is_finite and x0 != 0:
             shifted = _shifted_series_item(f, x, x0, order)
@@ -504,7 +525,8 @@ def handle_series(q, res):
         return item(s)
 
     pod = res.pod(T("Développement en série"), compute, budget=10, primary=True)
-    res.attach_steps(pod, lambda: st.series_steps(f, x, x0, order))
+    if order <= 10:            # thirty successive derivatives are no help, and take the whole steps budget
+        res.attach_steps(pod, lambda: st.series_steps(f, x, x0, order))
     s = holder.get("s")
     if s is not None:
         poly = s.removeO()

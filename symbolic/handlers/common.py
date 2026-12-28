@@ -305,12 +305,17 @@ class Result:
         self.pods.append(pod)
         return pod
 
+    def _budget(self, budget):
+        """Once two computations have run out of time, the expression is hard for SymPy: the next ones get one second
+        and a half each, so that a dozen nested sines answers in seconds rather than at the total time limit."""
+        return min(budget, 1.5) if len(self.timed_out) + getattr(self, "steps_timed_out", 0) >= 2 else budget
+
     def pod(self, title, fn, budget=4.0, primary=False):
         """Compute a pod under a time budget; silently skip it on failure."""
         if time.monotonic() - self.start > (TOTAL_BUDGET - 1) * _time_scale():
             return None
         try:
-            with time_limit(budget):
+            with time_limit(self._budget(budget)):
                 content = fn()
         except Timeout:
             self.timed_out.append(title)
@@ -328,9 +333,10 @@ class Result:
         if not pod or time.monotonic() - self.start > (TOTAL_BUDGET - 2) * _time_scale():
             return
         try:
-            with time_limit(budget):
+            with time_limit(self._budget(budget)):
                 tree = fn()
         except Timeout:
+            self.steps_timed_out = getattr(self, "steps_timed_out", 0) + 1
             return
         except Exception:
             return

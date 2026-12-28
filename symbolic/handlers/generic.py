@@ -17,7 +17,7 @@ from ..numbers import english_words, french_words, roman
 from ..parsing import ParseError, make_relation, parse_math, pick_var, preprocess, split_relation, split_top
 from .common import (_cmd, colon, _decimal, different, eq_item, extract_range, _implicit_window, is_simple_number, item,
                      _named, note, num_str, _ordinal, parse_display, _roman_parts, _set_text, _SOLVE, tex, time_limit,
-                     txt)
+                     Timeout, txt)
 
 
 # ================================================================== generic pods
@@ -50,6 +50,16 @@ def alternate_forms(e, x=None, exclude=()):
 def _series_item(f, x):
     ser = sp.series(f, x, 0, 6)
     return None if ser.has(sp.Subs, sp.Derivative) else item(ser)
+
+
+def _quick_simplify(e, seconds=1.0):
+    """simplify(e) when it is quicker than ``seconds`` and shorter; else e (a product of twelve nested cosines)."""
+    try:
+        with time_limit(seconds):
+            s_ = sp.simplify(e)
+    except Timeout:
+        return e
+    return s_ if sp.count_ops(s_) <= sp.count_ops(e) else e
 
 
 def expression_pods(f, text, res, label=None):
@@ -105,8 +115,7 @@ def expression_pods(f, text, res, label=None):
             d = sp.diff(f, x)
             if d.has(sp.Subs, sp.Derivative):
                 return None        # not differentiable in closed form (Mod, floor…): no pod rather than noise
-            ds = sp.simplify(d)
-            d = ds if sp.count_ops(ds) <= sp.count_ops(d) else d
+            d = _quick_simplify(d)
             return item(latex=rf"\frac{{d}}{{d{tex(x)}}}\left({tex(shown)}\right) = {tex(d)}", text=txt(d))
 
         pod = res.pod(T("Dérivée"), deriv, budget=3)
@@ -742,30 +751,47 @@ def matrix_pods(M, text, res, primary=None):
             res.add(T("Résultat"), item(M), primary=primary is None)
     rows, cols = M.shape
     square = rows == cols
+    # many letters (a 4×4 of a…p): simplify, eigenvalues and row reduction take minutes; the determinant expanded and
+    # the inverse as adjugate / determinant take milliseconds
+    letters = rows >= 4 and len(M.free_symbols) >= rows
+    det = (lambda: sp.expand(M.det(method="berkowitz"))) if letters else (lambda: sp.simplify(M.det()))
+
+    def inverse():
+        d = det()
+        if d == 0:
+            return note(T("La matrice n'est pas inversible (déterminant nul)."))
+        if letters:
+            return item(latex=rf"\frac{{1}}{{{tex(d)}}} {tex(M.adjugate(method='berkowitz').applyfunc(sp.expand))}",
+                        text=f"(1/({txt(d)})) * {txt(M.adjugate(method='berkowitz').applyfunc(sp.expand))}")
+        return item(sp.simplify(M.inv()))
+
     ops = []
     ops.append(("dims", T("Dimensions"), lambda: note(f"{rows} × {cols}" + (T(" (matrice carrée)") if square else ""))))
     if square:
         ops += [
-            ("det", T("Déterminant"), lambda: item(latex=rf"\det = {tex(sp.simplify(M.det()))}", text=txt(M.det()))),
+            ("det", T("Déterminant"), lambda: item(latex=rf"\det = {tex(det())}", text=txt(det()))),
             ("trace", T("Trace"), lambda: item(latex=rf"\operatorname{{tr}} = {tex(M.trace())}", text=txt(M.trace()))),
-            ("inv", T("Inverse"), lambda: item(sp.simplify(M.inv())) if M.det() != 0 else
-             note(T("La matrice n'est pas inversible (déterminant nul)."))),
-            ("eigenvals", T("Valeurs propres"), lambda: _eigenvals(M)),
-            ("eigenvects", T("Vecteurs propres"), lambda: _eigenvects(M)),
-            ("charpoly", T("Polynôme caractéristique"), lambda: item(M.charpoly(Symbol("lambda")).as_expr())),
-            ("diag", T("Diagonalisation"), lambda: _diag(M)),
+            ("inv", T("Inverse"), inverse),
         ]
-    ops += [
-        ("rank", T("Rang"), lambda: item(M.rank())),
-        ("transpose", T("Transposée"), lambda: item(M.T)),
-        ("rref", T("Forme échelonnée réduite"), lambda: item(M.rref()[0])),
-        ("nullspace", T("Noyau"), lambda: [item(v) for v in M.nullspace()] or note(T("Noyau réduit au vecteur nul."))),
-    ]
+        if not letters or rows <= 4:
+            ops.append(("charpoly", T("Polynôme caractéristique"), lambda: item(M.charpoly(Symbol("lambda")).as_expr())))
+        if not letters:
+            ops[-1:-1] = [("eigenvals", T("Valeurs propres"), lambda: _eigenvals(M)),
+                          ("eigenvects", T("Vecteurs propres"), lambda: _eigenvects(M))]
+            ops.append(("diag", T("Diagonalisation"), lambda: _diag(M)))
+    ops += [("transpose", T("Transposée"), lambda: item(M.T))]
+    if not letters:
+        ops[-1:-1] = [("rank", T("Rang"), lambda: item(M.rank()))]
+        ops += [("rref", T("Forme échelonnée réduite"), lambda: item(M.rref()[0])),
+                ("nullspace", T("Noyau"), lambda: [item(v) for v in M.nullspace()] or
+                 note(T("Noyau réduit au vecteur nul.")))]
     ops += [(key, title, fn) for key, title, fn in _decompositions(M) if key == primary]
     if primary:
         ops.sort(key=lambda t: t[0] != primary)
     for key, title, fn in ops:
         pod = res.pod(title, fn, budget=4 if rows <= 4 else 2, primary=(key == primary))
+        if letters:
+            continue           # steps for a 4×4 of sixteen letters: pages of cofactors, and minutes
         if key == "det" and rows <= 6:
             res.attach_steps(pod, lambda: st.det_steps(M))
         elif key == "inv" and rows <= 5:
@@ -1265,6 +1291,50 @@ _FOR_VARS = re.compile(r"^(.+?)\s+(?:for|pour|en|with\s+respect\s+to|par\s+rappo
                        r"([a-z](?:\s*(?:,|and|et)\s*[a-z])*)$", re.I)
 
 
+_MATRIX_POWER = re.compile(r"^\s*(\[\[[-\d\s,\[\]]+\]\])\s*(?:\^|\*\*)\s*\(?\s*(\d+)\s*\)?\s*$")
+
+
+def _integer_matrix_power(q, res):
+    """[[1,2],[3,4]]^1000000: SymPy diagonalizes large powers into radicals (√33); an integer matrix to an integer
+    power is computed exactly by squaring, and described when its entries are too long to write."""
+    m = _MATRIX_POWER.match(q)
+    if not m or int(m.group(2)) <= 50:
+        return False
+    from sympy.polys.matrices import DomainMatrix
+    M = parse_math(m.group(1))
+    n = int(m.group(2))
+    if not isinstance(M, sp.MatrixBase) or M.rows != M.cols or not all(v.is_Integer for v in M):
+        return False
+    a = max((abs(int(v)) for v in M), default=0)
+    if a > 1 and n * M.rows * math.log10(a * M.rows) > 5 * 10 ** 6:
+        return False           # entries of millions of digits: too long even to compute
+    P = DomainMatrix.from_Matrix(M).convert_to(sp.ZZ) ** n
+    entries = [[int(v) for v in row] for row in P.to_list()]
+    digits = max(_digit_count(abs(v)) if v else 1 for row in entries for v in row)
+    if digits <= 300:
+        matrix_pods(sp.Matrix(entries), q, res)
+        return True
+    res.interpretation(tex(parse_display(m.group(1))) + f"^{{{n}}}", q)
+
+    def sci(v):
+        if not v:
+            return "0", "0"
+        d = _digit_count(abs(v))
+        lead = str(abs(v) // 10 ** max(d - 10, 0))
+        mant = ("-" if v < 0 else "") + lead[0] + "." + lead[1:]
+        return rf"{mant} \times 10^{{{d - 1}}}", f"{mant} × 10^{d - 1}"
+    cells = [[sci(v) for v in row] for row in entries]
+    body = r" \\ ".join(" & ".join(c[0] for c in row) for row in cells)
+    res.add(T("Résultat"), [item(latex=r"\approx \begin{pmatrix} " + body + r" \end{pmatrix}",
+                                 text="≈ [" + ", ".join("[" + ", ".join(c[1] for c in row) + "]" for row in cells) + "]"),
+                            note(T("Coefficients entiers exacts de %(n)s chiffres au plus : trop pour les écrire tous.",
+                                   n=_grouped(digits)))], primary=True)
+    d0 = M.det()
+    res.add(T("Déterminant"), item(latex=rf"\det = ({tex(d0)})^{{{n}}}" if d0 < 0 else rf"\det = {tex(d0)}^{{{n}}}",
+                                   text=f"({d0})^{n}" if d0 < 0 else f"{d0}^{n}"))
+    return True
+
+
 def handle_generic(q, res):
     if _interval_solve(q, res):
         return True
@@ -1293,6 +1363,8 @@ def handle_generic(q, res):
             res.pod(T("Statistiques"), lambda: _stats_items(_stats(nums)))
         return True
     if huge_power(q, res):
+        return True
+    if _integer_matrix_power(q, res):
         return True
     e = parse_math(q)
     if isinstance(e, sp.MatrixBase):

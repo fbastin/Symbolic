@@ -5,6 +5,7 @@ repeating decimals, integer functions, bits.
 from __future__ import annotations
 
 import functools
+import itertools
 import math
 import re
 
@@ -323,13 +324,16 @@ def handle_number_extras(q, res):
                 hi -= 1
         if not (lo.is_Integer and hi.is_Integer) or hi - lo > 10**7:
             raise ParseError(T("Un nombre entier est attendu."))
-        primes = list(sp.primerange(max(lo, 2), hi + 1))
+        # the first 301 primes to show, and π(hi) − π(lo − 1) to count them: listing the 664 579 primes below 10⁷
+        # took seconds
+        shown = list(itertools.islice(sp.primerange(max(lo, 2), hi + 1), 301))
+        count = len(shown) if len(shown) <= 300 else int(sp.primepi(hi) - sp.primepi(max(lo, 2) - 1))
+        shown = shown[:300]
         res.interpretation(rf"\{{ p \in \mathbb{{P}} : {tex(lo)} \leq p \leq {tex(hi)} \}}", f"ℙ ∩ [{lo}, {hi}]")
-        shown = primes[:300]
-        out = [item(latex=", ".join(map(str, shown)) + (r", \ldots" if len(primes) > 300 else ""),
-                    text=", ".join(map(str, shown)) + (", …" if len(primes) > 300 else ""))] if primes else []
-        out.append(note(T("Aucun nombre premier dans cet intervalle.") if not primes else T("Un seul nombre premier.")
-                        if len(primes) == 1 else T("%(n)s nombres premiers.", n=len(primes))))
+        out = [item(latex=", ".join(map(str, shown)) + (r", \ldots" if count > 300 else ""),
+                    text=", ".join(map(str, shown)) + (", …" if count > 300 else ""))] if shown else []
+        out.append(note(T("Aucun nombre premier dans cet intervalle.") if not count else T("Un seul nombre premier.")
+                        if count == 1 else T("%(n)s nombres premiers.", n=count)))
         res.add(T("Résultat"), out, primary=True)
         return True
     root = None

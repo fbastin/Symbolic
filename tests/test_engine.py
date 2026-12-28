@@ -5,6 +5,8 @@ import re
 import sys
 import unittest
 
+import sympy as sp
+
 from symbolic.engine import answer
 from symbolic.numbers import french_words, roman
 from symbolic.parsing import ParseError, parse_math
@@ -4846,6 +4848,60 @@ class Round27SciencesEverydayTests(unittest.TestCase):
         self.assertIn("Z = 26", self.text("fiche du fer"))
         self.assertIn("C2H6O", self.text("masse molaire de l'éthanol"))
         self.assertIn("4 L", self.text("peinture pour 20 m²"))
+
+
+class SlowQueriesTests(unittest.TestCase):
+    """Second pass on slow queries: answers that ran out of time (or close to it), with values checked independently.
+    Times are measured by the stress list, not here: a loaded machine makes any time assertion flaky."""
+
+    def pods(self, q, lang="fr"):
+        out = answer(q, lang)
+        self.assertFalse(out.get("error"), f"{q}: {out.get('error')}")
+        return {p["title"]: " | ".join(i.get("text", "") for i in p["items"]) for p in out["pods"]}, out
+
+    def test_integer_matrix_power(self):
+        p, _ = self.pods("[[1,1],[1,0]]^100")            # Fibonacci: F(101), F(100), F(99)
+        self.assertEqual(p["Résultat"], "[[573147844013817084101, 354224848179261915075], "
+                                        "[354224848179261915075, 218922995834555169026]]")
+        p, _ = self.pods("[[1,2],[3,4]]^1000000")        # no √33: exact integers, too long, described
+        self.assertIn("× 10^730158", p["Résultat"])
+        self.assertNotIn("sqrt", p["Résultat"])
+        self.assertEqual(p["Déterminant"], "(-2)^1000000")
+
+    def test_letter_matrices(self):
+        p, _ = self.pods("inverse de [[a,b,c,d],[e,f,g,h],[i,j,k,l],[m,n,o,p]]")
+        self.assertIn("Inverse", p)
+        p, _ = self.pods("déterminant de [[a,b,c,d,e],[f,g,h,i,j],[k,l,m,n,o],[p,q,r,s,t],[u,v,w,x,y]]")
+        self.assertIn("a*g*m*s*y", p["Déterminant"])
+
+    def test_high_order_series(self):
+        # rs_series (orders are capped at 30): the x^30 coefficient of exp(sin(x)), checked against mpmath's numerical
+        # Taylor coefficients, and the x^29 one of tan(x) = 2^30 (2^30 − 1) |B_30| / 30!
+        import mpmath
+        p, _ = self.pods("taylor series of exp(sin(x)) at 0 order 30", "en")
+        c30 = re.search(r"([-\d]+)\*x\^30/(\d+)", p["Series expansion"])
+        mpmath.mp.dps = 40
+        self.assertAlmostEqual(int(c30.group(1)) / int(c30.group(2)) / float(mpmath.taylor(lambda u: mpmath.exp(mpmath.sin(u)), 0, 30)[30]), 1, places=8)
+        mpmath.mp.dps = 15
+        coeff = 2 ** 30 * (2 ** 30 - 1) * abs(sp.bernoulli(30)) / sp.factorial(30)
+        p, _ = self.pods("DL à l'ordre 30 en 0 de tan(x)")
+        self.assertIn(f"{sp.numer(coeff)}*x^29/{sp.denom(coeff)}", p["Développement en série"])
+
+    def test_inverse_laplace_by_residues(self):
+        p, _ = self.pods("transformée de Laplace inverse de 1/(s^7 + s + 1)")
+        self.assertIn("r^7 + r + 1 = 0", p["Résultat"])
+        s, t = sp.symbols("s t")       # f(1) = Σ e^r / P'(r) ≈ 0.00138889 (mpmath's Talbot inversion agrees)
+        P = sp.Poly(s ** 7 + s + 1, s)
+        approx = parse_math(p["Résultat"].split("≈ ")[1])
+        self.assertAlmostEqual(float(approx.subs(t, 1)), 0.0013888866, places=5)
+        self.assertAlmostEqual(complex(sum(sp.exp(z) / P.diff(s).eval(z) for z in P.nroots(n=20))).real,
+                               0.0013888866, places=9)
+
+    def test_primes_below_ten_million(self):
+        p, _ = self.pods("nombres premiers entre 1 et 10000000")
+        self.assertIn("664579 nombres premiers.", p["Résultat"])
+        p, _ = self.pods("nombres premiers entre 100 et 200")
+        self.assertIn("21 nombres premiers.", p["Résultat"])
 
 
 if __name__ == "__main__":
