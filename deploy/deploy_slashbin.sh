@@ -13,15 +13,12 @@ set -euo pipefail
 SOURCE="$(cd "$(dirname "$0")/.." && pwd)"
 TARGET="${SYMBOLIC_TARGET:-/var/www/slashbin.net/symbolic}"
 
-echo "=== Tests ==="
 cd "$SOURCE"
-# Une classe de tests par processus, sur tous les cœurs (python3 -m unittest : les mêmes, l'une après l'autre).
-python3 -W ignore tools/run_tests.py 2>&1 | tail -40
-
-echo "=== Réponses de référence (tests/golden.json) et exemples des README ==="
-# Toute réponse changée arrête la publication : si le changement est voulu, tools/golden.py update.
-# --readme : les contrôles de tools/check_readme.py, sur les mêmes réponses (chaque exemple n'est calculé qu'une fois).
-python3 -W ignore tools/golden.py check --readme 2>&1 | tail -60
+# Tests (une classe par processus, sur tous les cœurs), puis réponses de référence (tests/golden.json) et exemples des
+# README : toute réponse changée arrête la publication (si le changement est voulu : tools/golden.py update).
+# Une version des fichiers déjà vérifiée (dans une copie de travail, par exemple) ne l'est pas une seconde fois :
+# voir tools/verify.py ; SYMBOLIC_FORCE_CHECKS=1 pour tout relancer.
+python3 tools/verify.py
 
 echo "=== Données d'Earth ==="
 python3 deploy/sync_earth.py --check "${EARTH_DIR:-$HOME/Earth}" \

@@ -4215,5 +4215,45 @@ class Round25StatsDatesTests(unittest.TestCase):
         self.assertIn("90 jours", self.primary("nombre de jours entre le 1er janvier 2027 et le 1er avril 2027"))
 
 
+class VerifyToolTests(unittest.TestCase):
+    """tools/verify.py: the fingerprint follows the contents of the files; tools/golden.py's reused workers answer like
+    fresh processes and survive a query that kills its worker."""
+
+    def test_fingerprint(self):
+        import pathlib
+        import shutil
+        import subprocess
+        import sys
+        import tempfile
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+        import verify
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            if not shutil.which("git"):
+                self.skipTest("git missing")
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            (root / "a.txt").write_text("1")
+            first = verify.fingerprint(root)
+            self.assertRegex(first, r"^[0-9a-f]{64}$")
+            self.assertEqual(first, verify.fingerprint(root))
+            (root / "a.txt").write_text("2")
+            self.assertNotEqual(first, verify.fingerprint(root))
+            (root / ".gitignore").write_text("ignored.txt\n")
+            second = verify.fingerprint(root)
+            (root / "ignored.txt").write_text("x")
+            self.assertEqual(second, verify.fingerprint(root))
+        self.assertFalse(verify.passed_before("0" * 64))
+
+    def test_golden_workers(self):
+        import pathlib
+        import sys
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+        import golden
+        out = golden.compute([("fr", "2+2"), ("en", "derivative of x^2"), ("fr", "pgcd(12, 18)")])
+        self.assertEqual(len(out), 3)
+        self.assertIn("4", str(out["fr|2+2"]))
+        self.assertIn("6", str(out["fr|pgcd(12, 18)"]))
+
+
 if __name__ == "__main__":
     unittest.main()

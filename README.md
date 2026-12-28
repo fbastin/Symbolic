@@ -41,7 +41,9 @@ référence : `python3 tools/golden.py check`, qui signale toute réponse chang�
 trois à chaque envoi sur `main`, avec les paquets d'Ubuntu 24.04 (`.github/workflows/tests.yml`), et
 `deploy/deploy_slashbin.sh` ne publie rien si l'un d'eux échoue. Plus rapides sur une machine à plusieurs cœurs :
 `python3 tools/run_tests.py` (les mêmes tests, une classe par processus) et `python3 tools/golden.py check --readme`
-(les réponses de référence et les exemples des README en un seul passage) ; c'est ce que lance la publication.
+(les réponses de référence et les exemples des README en un seul passage). La publication lance les deux par
+`python3 tools/verify.py`, qui retient l'empreinte des fichiers d'une version qui les a passés : la même version,
+déjà vérifiée dans une copie de travail, n'est pas recalculée (`SYMBOLIC_FORCE_CHECKS=1` pour tout relancer).
 
 ## Ce qu'il sait faire
 
@@ -136,6 +138,7 @@ tests/          tests de bout en bout du moteur, du confinement et des traductio
 tools/          check_readme.py : passe chaque exemple des deux README au moteur ;
                 golden.py : compare les réponses à celles de tests/golden.json ;
                 run_tests.py : les tests unitaires sur tous les cœurs ;
+                verify.py : run_tests.py puis golden.py check --readme, une fois par version des fichiers ;
                 phone_audit.py : affiche chaque exemple à la largeur d'un téléphone et signale ce qui dépasse ;
                 handler_overlap.py : passe chaque requête à tous les modules, signale ceux qui répondent aussi
                 (masqués par un module placé avant), les erreurs qui cachent une réponse plus loin, et les

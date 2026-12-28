@@ -15,6 +15,7 @@ A panel cut short by the time limit, on either side, is left out of the comparis
 
 import json
 import multiprocessing
+import multiprocessing.connection
 import os
 import pathlib
 import re
@@ -51,63 +52,108 @@ def digest(out):
     return d
 
 
-def _run(lang, q, conn, readme=False):
-    warnings.simplefilter("ignore")
+def _answer_one(lang, q, readme):
+    """(digest, problems) for one query."""
     try:
         from symbolic.engine import answer
         out = answer(q, lang)
     except Exception as e:              # noqa: BLE001 - recorded as the answer
-        conn.send(({"error": f"exception {type(e).__name__}", "pods": []}, [f"{q!r}: exception {e!r}"]))
-        return
+        return {"error": f"exception {type(e).__name__}", "pods": []}, [f"{q!r}: exception {e!r}"]
     if readme:
         from check_readme import problems
-        conn.send((digest(out), problems(lang, q, out)))
-    else:
-        conn.send((digest(out), []))
+        return digest(out), problems(lang, q, out)
+    return digest(out), []
+
+
+def _worker(conn):
+    """Answer the queries sent on ``conn`` one after the other, in the same process: SymPy's caches stay warm (a fresh
+    process per query took twice as long)."""
+    warnings.simplefilter("ignore")
+    while True:
+        try:
+            task = conn.recv()
+        except EOFError:
+            return
+        if task is None:
+            return
+        conn.send(_answer_one(*task))
+
+
+RECYCLE = 150                   # queries per worker before a fresh one (bounds memory and any state a query leaves)
 
 
 def compute(queries, readme=(), problems=None):
-    """{"lang|query": digest}, each query in its own forked process (a crash or a hang stays there). For the queries
-    in ``readme``, the problems found by tools/check_readme.py go to ``problems`` ({(lang, query): [lines]})."""
+    """{"lang|query": digest}, answered by ``width`` worker processes forked once the engine is imported. A worker that
+    crashes, or takes more than TIMEOUT seconds on a query, is killed and replaced; the query is recorded as a crash or a
+    timeout. For the queries in ``readme``, the problems found by tools/check_readme.py go to ``problems``
+    ({(lang, query): [lines]})."""
     from symbolic import engine         # noqa: F401 - imported once, before forking
     ctx = multiprocessing.get_context("fork")
-    out, running, todo = {}, [], list(queries)
     width = min(8, os.cpu_count() or 1)
-    while todo or running:
-        while todo and len(running) < width:
-            lang, q = todo.pop(0)
-            a, b = ctx.Pipe(False)
-            p = ctx.Process(target=_run, args=(lang, q, b, (lang, q) in readme))
-            p.start()
-            b.close()
-            running.append(((lang, q), p, a, time.monotonic()))
-        time.sleep(0.02)
-        still = []
-        for lq, p, a, t0 in running:
-            key, failed = f"{lq[0]}|{lq[1]}", None
-            if a.poll():
+    out, todo = {}, list(queries)
+
+    def spawn():
+        a, b = ctx.Pipe()
+        p = ctx.Process(target=_worker, args=(b,), daemon=True)
+        p.start()
+        b.close()
+        return {"p": p, "conn": a, "task": None, "t0": 0.0, "done": 0}
+
+    def retire(w):
+        try:
+            w["conn"].send(None)
+        except (BrokenPipeError, OSError):
+            pass
+        w["conn"].close()
+        w["p"].join(2)
+        if w["p"].is_alive():
+            w["p"].kill()
+            w["p"].join()
+
+    def record(lq, digest_, found):
+        out[f"{lq[0]}|{lq[1]}"] = digest_
+        if found and problems is not None:
+            problems[lq] = found
+
+    workers = [spawn() for _ in range(min(width, len(todo)) or 1)]
+    while todo or any(w["task"] for w in workers):
+        for k, w in enumerate(workers):
+            if w["task"] is None and todo:
+                if w["done"] >= RECYCLE:
+                    retire(w)
+                    w = workers[k] = spawn()
+                lq = todo.pop(0)
+                w["task"], w["t0"] = lq, time.monotonic()
+                w["conn"].send((lq[0], lq[1], lq in readme))
+        busy = [w["conn"] for w in workers if w["task"]]
+        if not busy:
+            break
+        multiprocessing.connection.wait(busy, timeout=0.5)
+        for k, w in enumerate(workers):
+            lq = w["task"]
+            if lq is None:
+                continue
+            failed = None
+            if w["conn"].poll():
                 try:
-                    out[key], found = a.recv()
-                    if found and problems is not None:
-                        problems[lq] = found
-                except EOFError:
+                    record(lq, *w["conn"].recv())
+                    w["task"], w["done"] = None, w["done"] + 1
+                    continue
+                except (EOFError, OSError):
                     failed = "crash"
-            elif not p.is_alive():
+            elif not w["p"].is_alive():
                 failed = "crash"
-            elif time.monotonic() - t0 > TIMEOUT:
-                p.kill()
+            elif time.monotonic() - w["t0"] > TIMEOUT:
                 failed = "timeout"
             else:
-                still.append((lq, p, a, t0))
                 continue
-            if failed:
-                out[key] = {"error": failed, "pods": []}
-                if lq in readme and problems is not None:
-                    problems[lq] = [f"{lq[1]!r}: {failed}"]
-            p.join(1)
-            if p.is_alive():
-                p.kill()
-        running = still
+            record(lq, {"error": failed, "pods": []}, [f"{lq[1]!r}: {failed}"] if lq in readme else [])
+            w["p"].kill()
+            w["p"].join()
+            w["conn"].close()
+            workers[k] = spawn()
+    for w in workers:
+        retire(w)
     return out
 
 

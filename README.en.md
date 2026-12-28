@@ -40,7 +40,9 @@ answers: `python3 tools/golden.py check`, which reports any changed answer among
 every push to `main`, with Ubuntu 24.04's packages (`.github/workflows/tests.yml`), and
 `deploy/deploy_slashbin.sh` publishes nothing if one of them fails. Faster on a multi-core machine:
 `python3 tools/run_tests.py` (the same tests, one class per process) and `python3 tools/golden.py check --readme`
-(the reference answers and the README examples in one pass); this is what the deployment runs.
+(the reference answers and the README examples in one pass). The deployment runs both through
+`python3 tools/verify.py`, which remembers the fingerprint of the files of a version that passed them: the same
+version, already checked in a working copy, is not computed again (`SYMBOLIC_FORCE_CHECKS=1` runs everything).
 
 ## What it can do
 
@@ -137,6 +139,7 @@ tests/          end-to-end tests of the engine, the confinement and the translat
 tools/          check_readme.py: runs every example of both READMEs through the engine;
                 golden.py: compares the answers with those of tests/golden.json;
                 run_tests.py: the unit tests on every core;
+                verify.py: run_tests.py then golden.py check --readme, once per version of the files;
                 phone_audit.py: shows every example at phone width and reports what sticks out;
                 handler_overlap.py: runs each query through every handler and reports those that also answer
                 (shadowed by an earlier handler), errors that hide a later answer, and competing answers whose
