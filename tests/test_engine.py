@@ -143,7 +143,7 @@ class EngineTests(unittest.TestCase):
         self.assertIn("error", out)
 
     def test_timeout_is_reported(self):
-        out = answer("9^9^9^9")
+        out = answer("9^9^9^9^9")          # 9^9^9^9 is answered from logarithms; one more level is out of reach
         self.assertTrue(out.get("warning") or out.get("error"))
 
 
@@ -4280,6 +4280,36 @@ class TodayDependentTests(unittest.TestCase):
         self.assertRegex(rest, r"^in \d+ days")
         now = next(p for p in answer("next solar eclipse", "en")["pods"] if p["title"] == "Next eclipse")
         self.assertNotEqual(rest, now["items"][1]["text"] + "\n")
+
+
+class HugeNumberTests(unittest.TestCase):
+    """Integers too long to write (Python refuses more than 4,300 digits): size, first and last digits, quickly, instead
+    of « Erreur interne : ValueError » or the 20 s time limit."""
+
+    def text(self, q, lang="fr"):
+        out = answer(q, lang)
+        self.assertFalse(out.get("error") or out.get("warning"), q)
+        return " | ".join(it.get("text", "") for p in out["pods"] for it in p["items"])
+
+    def test_exact(self):
+        t = self.text("100000!")
+        self.assertIn("456\u202f574 chiffres", t)
+        self.assertIn("282422940796034787429342157802", t)
+        self.assertIn("24\u202f999 zéros", t)
+        self.assertIn("Il se termine par un zéro.", self.text("binomial(100000, 50000)"))
+        self.assertIn("…573872009289119068940335579136", self.text("2^(2^20)"))
+
+    def test_logarithms(self):
+        t = self.text("9^9^9")
+        self.assertIn("369\u202f693\u202f100 chiffres", t)
+        self.assertIn("428124773175747048036987115930", t)
+        self.assertIn("10,000,000,000 zeros", self.text("10^10^10", "en"))
+        self.assertIn("5\u202f565\u202f709 chiffres", self.text("1000000!"))
+        self.assertIn("6.03123 × 10^19727", self.text("2^2^2^2^2^2"))
+
+    def test_small_stay_written(self):
+        self.assertIn("1267650600228229401496703205376", self.text("2^100"))
+        self.assertIn("2568 chiffres", self.text("1000!"))
 
 
 if __name__ == "__main__":

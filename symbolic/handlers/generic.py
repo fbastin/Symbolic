@@ -190,7 +190,150 @@ def _extrema(f, x):
     return out
 
 
+_HUGE_DIGITS = 4000            # Python will not write an integer of more than 4300 digits: above this, it is described
+_POWER_DIGITS = 10 ** 6        # a power with more digits than this is not computed: its digits come from logarithms
+
+
+def _digit_count(n):
+    """Number of decimal digits of the positive integer ``n``, without writing it out."""
+    d = int(n.bit_length() * 0.30102999566398120) + 1
+    while d > 1 and n < 10 ** (d - 1):
+        d -= 1
+    while n >= 10 ** d:
+        d += 1
+    return d
+
+
+def _grouped(n):
+    """12 345 678 (narrow spaces) in French, 12,345,678 in English."""
+    return f"{n:,}".replace(",", pick("\u202f", ","))
+
+
+def _huge_number_pods(res, digits, lead, last, zeros=None):
+    """Pods for an integer too big to write: its size, scientific form, first and last digits. ``lead`` is a decimal
+    string of its first digits, ``last`` its last ones (or None)."""
+    mant = f"{lead[0]}.{lead[1:16]}"
+    res.add(T("Résultat"), [item(latex=rf"\approx {mant} \times 10^{{{digits - 1}}}", text=f"≈ {mant} × 10^{digits - 1}"),
+                           note(T("Ce nombre a %(n)s chiffres : trop pour les écrire tous.", n=_grouped(digits)))],
+            primary=True)
+    lines = [item(latex=rf"\mathtt{{{lead[:30]}\ldots}}", text=f"{lead[:30]}…", caption=T("premiers chiffres"))]
+    if last is not None:
+        lines.append(item(latex=rf"\mathtt{{\ldots{last}}}", text=f"…{last}", caption=T("derniers chiffres")))
+    if zeros:
+        lines.append(note(T("Il se termine par un zéro.") if zeros == 1 else T("Il se termine par %(n)s zéros.", n=_grouped(zeros))))
+    res.add(T("Chiffres"), lines)
+
+
+def _huge_integer(n, text, res):
+    """An exact integer too long to write (100000!, binomial(100000, 50000), 2^(2^20))."""
+    res.interpretation(tex(parse_display(text)) if len(text) < 200 else text, text)
+    a = abs(int(n))
+    digits = _digit_count(a)
+    zeros, m = 0, a
+    for k in (10 ** 1000, 10 ** 100, 10 ** 10, 10):
+        while m % k == 0:
+            m //= k
+            zeros += len(str(k)) - 1
+    lead = str(a // 10 ** (digits - 30))
+    _huge_number_pods(res, digits, lead, str(a % 10 ** 30).zfill(30), zeros)
+    if n < 0:
+        res.add(T("Signe"), note(T("Négatif.")))
+
+
+def _power_size(e):
+    """(base, exponent) as Python integers when ``e`` (unevaluated) is a power of positive integers whose exponent is
+    itself small enough to compute; None otherwise."""
+    if not isinstance(e, sp.Pow) or not e.base.is_Integer or e.base <= 1:
+        return None
+    x = e.exp
+    if not x.is_number or x.free_symbols or not (x.is_Integer or isinstance(x, sp.Pow)):
+        return None
+    if isinstance(x, sp.Pow):
+        inner = _power_size(x)
+        if inner is None or inner[1] * math.log10(inner[0]) > 30:
+            return None
+        x = sp.Integer(inner[0] ** inner[1])
+    return (int(e.base), int(x)) if x > 0 else None
+
+
+def huge_power(text, res):
+    """9^9^9, 10^10^10: too long to compute, but the number of digits and the first and last ones come from logarithms
+    and modular powers."""
+    mf = re.fullmatch(r"\s*(\d{6,9})\s*!\s*", text)
+    if mf and int(mf.group(1)) >= 200000:       # 1000000!: Stirling, through log Γ
+        import mpmath
+        n = int(mf.group(1))
+        with mpmath.workdps(60):
+            lg = mpmath.loggamma(n + 1) / mpmath.ln(10)
+            digits = int(mpmath.floor(lg)) + 1
+            lead = mpmath.nstr(mpmath.power(10, lg - mpmath.floor(lg) + 29), 40, strip_zeros=False).split(".")[0]
+        zeros, k = 0, 5
+        while k <= n:
+            zeros, k = zeros + n // k, k * 5
+        res.interpretation(f"{n}!", text)
+        _huge_number_pods(res, digits, lead[:30], None, zeros)
+        return True
+    if "^" not in text and "**" not in text:
+        return False
+    try:
+        e = parse_math(text, evaluate=False)
+    except Exception:
+        return False
+    size = _power_size(e)
+    if not size:
+        return _power_tower(e, text, res)
+    b, x = size
+    log10 = x * math.log10(b)
+    if log10 < _POWER_DIGITS:
+        return False
+    import mpmath
+    with mpmath.workdps(40 + len(str(x))):
+        lg = x * mpmath.log10(b)
+        digits = int(mpmath.floor(lg)) + 1
+        lead = mpmath.nstr(mpmath.power(10, lg - mpmath.floor(lg) + 29), 40, strip_zeros=False).split(".")[0]
+    last = str(pow(b, x, 10 ** 30)).zfill(30)
+    res.interpretation(tex(e), text)
+    zeros = None
+    if b % 10 == 0:
+        last, zeros = None, x * (len(str(b)) - len(str(b).rstrip("0")))
+    _huge_number_pods(res, digits, lead[:30], last, zeros)
+    return True
+
+
+def _log10_log10(e):
+    """log10(log10(e)) for a tower of positive integer powers (2^2^2^2^2^2), as an mpmath number; None if not one."""
+    import mpmath
+    if not isinstance(e, sp.Pow) or not e.base.is_Integer or e.base <= 1:
+        return None
+    x = e.exp
+    if x.is_Integer and x > 0:
+        return mpmath.log10(int(x)) + mpmath.log10(mpmath.log10(int(e.base)))
+    inner = _power_size(x)
+    if inner:                       # log10(x) = f log10(c)
+        return inner[1] * mpmath.log10(inner[0]) + mpmath.log10(mpmath.log10(int(e.base)))
+    return None
+
+
+def _power_tower(e, text, res):
+    """A power whose exponent is itself too long to compute: only the order of magnitude of its number of digits."""
+    import mpmath
+    with mpmath.workdps(30):
+        ll = _log10_log10(e)
+        if ll is None or ll < 15:
+            return False
+        k = int(mpmath.floor(ll))
+        mant = mpmath.nstr(mpmath.power(10, ll - k), 6)
+    res.interpretation(tex(e), text)
+    res.add(T("Résultat"), [item(latex=rf"\approx 10^{{{mant} \times 10^{{{k}}}}}", text=f"≈ 10^({mant} × 10^{k})"),
+                           note(T("Ce nombre a environ %(m)s × 10^%(k)s chiffres : bien trop pour être calculé.", m=mant, k=k))],
+            primary=True)
+    return True
+
+
 def number_pods(v, text, res, primary=None):
+    if v.is_Integer and abs(v).p.bit_length() > _HUGE_DIGITS * 3.33:
+        _huge_integer(v, text, res)
+        return
     shown = parse_display(text)
     mlog = re.fullmatch(r"\s*log_\{?(\w+)\}?\s*\((.+)\)\s*", text)
     if mlog:                                   # log_2(64): show the logarithm, then its value
@@ -1083,6 +1226,8 @@ def handle_generic(q, res):
         nums = [v for v in values if getattr(v, "is_number", False) and v.is_real]
         if len(nums) == len(values):
             res.pod(T("Statistiques"), lambda: _stats_items(_stats(nums)))
+        return True
+    if huge_power(q, res):
         return True
     e = parse_math(q)
     if isinstance(e, sp.MatrixBase):
