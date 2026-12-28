@@ -5,6 +5,7 @@
     python3 tools/golden.py add fr 'query' ... # add queries to the reference set
     python3 tools/golden.py check --readme     # also the checks of tools/check_readme.py, on the same answers
     python3 tools/golden.py check --shift-days 200   # as if today were 200 days (and 7 h 13 min) later
+    python3 tools/golden.py check --shard 1/2  # one query in two (the second half): CI jobs share the work
 
 
 The reference set holds the queries of tests/golden.json, plus every example of the web interface
@@ -253,16 +254,32 @@ def main(argv):
         if command != "check":
             sys.exit("--shift-days: only with check (the references are recorded at the real date)")
         shift_clock(shift)
+    shard = None
+    if "--shard" in args:
+        k = args.index("--shard")
+        try:
+            i, n = (int(v) for v in args[k + 1].split("/"))
+        except (IndexError, ValueError):
+            sys.exit(__doc__)
+        if command != "check" or not 0 <= i < n:
+            sys.exit("--shard I/N (0 ≤ I < N): only with check")
+        shard = (i, n)
+        del args[k:k + 2]
     with_readme = "--readme" in args
     if command not in ("check", "update") or any(a != "--readme" for a in args):
         sys.exit(__doc__)
     keys = [tuple(k.split("|", 1)) for k in golden]
     queries = list(dict.fromkeys(keys + examples()))
+    if shard:
+        queries = sorted(queries)[shard[0]::shard[1]]
     readme, problems = [], {}
     if with_readme:
         from check_readme import SECTIONS
         from check_readme import examples as readme_examples
         readme = [e for name in SECTIONS for e in readme_examples(ROOT / name)]
+        if shard:
+            mine = set(queries)
+            readme = [e for e in readme if e in mine]
     t0 = time.monotonic()
     current = compute(queries, set(readme), problems)
     changed = differences(golden, current)

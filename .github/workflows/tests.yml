@@ -28,6 +28,9 @@ jobs:
   golden:
     # Every reference answer of tests/golden.json, recomputed: any change in what the engine answers fails. The README
     # and docs/ examples are checked on the same answers (--readme), as tools/check_readme.py would.
+    strategy:
+      matrix:
+        shard: ["0/2", "1/2"]        # each job answers one query in two
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -37,11 +40,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-sympy python3-numpy python3-scipy python3-mpmath
       - name: Reference answers and README examples
-        run: /usr/bin/python3 tools/golden.py check --readme
+        run: /usr/bin/python3 tools/golden.py check --readme --shard ${{ matrix.shard }}
 
   dates:
     # The same answers with the engine's clock 200 days ahead: one that changes depends on today's date and must be
     # marked volatile (the server would cache it, and the golden job would fail on the next day).
+    strategy:
+      matrix:
+        shard: ["0/2", "1/2"]        # each job answers one query in two
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -51,4 +57,4 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-sympy python3-numpy python3-scipy python3-mpmath
       - name: Reference answers, 200 days later
-        run: /usr/bin/python3 tools/golden.py check --shift-days 200
+        run: /usr/bin/python3 tools/golden.py check --shift-days 200 --shard ${{ matrix.shard }}
