@@ -795,6 +795,9 @@ def _dur_minutes(m, i):
 
 
 def handle_everyday_phrasings(q, res):
+    from .sciences_everyday import handle_sciences_everyday     # round 26: science and everyday wordings
+    if handle_sciences_everyday(q, res):
+        return True
     low = q.lower().replace("’", "'").strip()
     # « prix après une remise de 20 % sur 45 € », « price after a 20% discount on $45 »
     m = re.match(r"^(?:quel\s+est\s+|what\s+is\s+)?(?:le\s+|the\s+)?(?:nouveau\s+|new\s+|final\s+)?(?:prix|price|montant|amount)\s+(?:final\s+|sold[eé]\s+)?"
@@ -2001,7 +2004,8 @@ def handle_word_problems(q, res):
         d = float(m.group(1)) * {"m": 0.001, "mile": 1.609344, "miles": 1.609344, "mi": 1.609344}.get(m.group(2), 1)
         tm = m.group(3)
         hh = re.search(r"(\d+)\s*h(?:eures?|ours?|rs?)?", tm)
-        mm_ = re.search(r"(\d+(?:\.\d+)?)\s*(?:min(?:utes?)?|mn|')", tm)
+        mm_ = (re.search(r"(\d+(?:\.\d+)?)\s*(?:min(?:utes?)?|mn|')", tm)
+               or re.search(r"(?<=h)\s*(\d{1,2})\s*$", tm))           # « 1 h 45 »: the minutes after h, unit left out
         ss = re.search(r"(\d+)\s*(?:s(?:ec(?:onds?|ondes?)?)?|\")(?!\w)", tm)
         hms = re.match(r"^(\d+):(\d{2})(?::(\d{2}))?$", tm.strip())
         if hms:

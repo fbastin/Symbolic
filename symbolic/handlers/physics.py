@@ -1398,11 +1398,19 @@ def handle_physics_formulas(q, res):
         if "v" not in vals or "f" not in vals:
             raise ParseError(T("Donnez la vitesse de la source et la fréquence émise, par ex. « effet Doppler, source à 30 m/s, f = 500 Hz »."))
         v, f = vals["v"][0], vals["f"][0]
-        c = sp.Integer(340)
+        c, c_given, v_raw = sp.Integer(340), None, raw["v"][0]
+        if len(vals["v"]) >= 2:                  # « 340 m/s, source à 20 m/s »: the speed after « source » is the source's, the other the sound's
+            ms = re.search(r"(?:source|émetteur|emitter)\s+(?:à|a|at|de|moving\s+at|qui\s+(?:roule|avance)\s+à)?\s*(\d+(?:\.\d+)?)\s*m/s", q, re.I)
+            if ms:
+                k = next((i for i, r in enumerate(raw["v"]) if r.replace(" ", "").startswith(ms.group(1))), None)
+                if k is not None:
+                    v, v_raw = vals["v"][k], raw["v"][k]
+                    c, c_given = vals["v"][1 - k] if k < 2 else vals["v"][0], raw["v"][1 - k] if k < 2 else raw["v"][0]
         if v >= c:
             raise ParseError(T("La source doit aller moins vite que le son (340 m/s)."))
         toward, away = f * c / (c - v), f * c / (c + v)
-        _interp_parts(res, T("effet Doppler"), [("v", raw["v"][0]), ("f", raw["f"][0])], T("son dans l'air, c = 340 m/s"))
+        _interp_parts(res, T("effet Doppler"), [("v", v_raw), ("f", raw["f"][0])],
+                      T("son, c = %(c)s", c=c_given) if c_given else T("son dans l'air, c = 340 m/s"))
         res.add(T("Formule"), item(latex=r"f' = f\,\frac{c}{c \mp v}", text="f' = f c / (c ∓ v)",
                                    caption=T("source mobile, observateur immobile")))
         res.add(T("Fréquence perçue"), [_q(sp.N(toward, 15), r"\mathrm{Hz}", "Hz", caption=T("source qui s'approche")),

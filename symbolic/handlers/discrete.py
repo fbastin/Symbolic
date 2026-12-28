@@ -1397,6 +1397,36 @@ def _elgamal(res, t, low):
     return True
 
 
+def _discrete_log_walk(res, g, h, p):
+    """Base not invertible modulo p (2 modulo 16): its powers are not periodic from the start; they are walked one by one
+    until they repeat."""
+    if p > 10**6:
+        raise ParseError(T("La base doit être inversible modulo %(p)s.", p=p))
+    seen, powers, v = {}, [], 1 % p
+    while v not in seen:
+        seen[v] = len(powers)
+        powers.append(v)
+        v = v * g % p
+    res.interpretation(rf"{g}^x \equiv {h} \pmod{{{p}}}", f"{g}^x ≡ {h} (mod {p})")
+    shown = ", ".join(str(u) for u in powers[:24]) + (", …" if len(powers) > 24 else "")
+    start, period = seen[v], len(powers) - seen[v]
+    if h not in seen:
+        res.add(T("Logarithme discret"), note(T("Aucune solution : %(h)s n'est pas une puissance de %(g)s modulo %(p)s.", h=h, g=g, p=p)), primary=True)
+    else:
+        x = seen[h]
+        lines = [item(latex=rf"x = {x}", text=f"x = {x}", caption=T("%(g)s^%(x)s ≡ %(h)s (mod %(p)s)", g=g, x=x, h=h, p=p))]
+        if x >= start and period == 1:
+            lines.append(item(latex=rf"x \geq {start}", text=f"x ≥ {start}", caption=T("toutes les solutions")))
+        elif x >= start:
+            lines.append(item(latex=rf"x \equiv {x} \pmod{{{period}}},\ x \geq {start}", text=f"x ≡ {x} (mod {period}), x ≥ {start}",
+                              caption=T("toutes les solutions")))
+        res.add(T("Logarithme discret"), lines, primary=True)
+    res.add(T("Puissances successives"), [note(f"{g}^0, {g}^1, … ≡ {shown} (mod {p})"),
+                                          note(T("%(g)s n'est pas inversible modulo %(p)s (pgcd = %(d)s) : la suite des puissances devient périodique "
+                                                 "à partir de l'exposant %(s)s, de période %(t)s.", g=g, p=p, d=math.gcd(g, p), s=start, t=period))])
+    return True
+
+
 def _discrete_log(res, t, low):
     m = (re.search(r"(?:logarithme\s+discret|log\s+discret)\s+(?:de\s+)?(\d+)\s+(?:en\s+)?base\s+(\d+)\s+(?:modulo|mod)\s+(\d+)", low)
          or re.search(r"discrete\s+log(?:arithm)?\s+(?:of\s+)?(\d+)\s+(?:to\s+)?(?:the\s+)?base\s+(\d+)\s+(?:modulo|mod)\s+(\d+)", low))
@@ -1412,7 +1442,7 @@ def _discrete_log(res, t, low):
     g, h = g % p, h % p
     order = sp.n_order(g, p) if math.gcd(g, p) == 1 else None
     if order is None:
-        raise ParseError(T("La base doit être inversible modulo %(p)s.", p=p))
+        return _discrete_log_walk(res, g, h, p)
     N = order
     mstep = math.isqrt(N - 1) + 1
     baby = {}

@@ -281,7 +281,7 @@ def huge_power(text, res):
         return False
     size = _power_size(e)
     if not size:
-        return _power_tower(e, text, res)
+        return _scientific_power(e, text, res) or _power_tower(e, text, res)
     b, x = size
     log10 = x * math.log10(b)
     if log10 < _POWER_DIGITS:
@@ -297,6 +297,38 @@ def huge_power(text, res):
     if b % 10 == 0:
         last, zeros = None, x * (len(str(b)) - len(str(b).rstrip("0")))
     _huge_number_pods(res, digits, lead[:30], last, zeros)
+    return True
+
+
+def _scientific_power(e, text, res):
+    """2.5^(10^7), 2^-(10^7): a positive base other than an integer, or a negative exponent; too long to write exactly,
+    shown in scientific notation from its logarithm."""
+    if not isinstance(e, sp.Pow) or not e.base.is_number or not e.exp.is_number or e.exp.free_symbols:
+        return False
+    try:
+        b = sp.nsimplify(sp.sympify(str(e.base)), rational=True)
+        if not (b.is_Rational and b > 0 and b != 1):
+            return False
+        lx = float(sp.N(sp.log(sp.Abs(e.exp), 10)))
+        if lx > 15:
+            return False
+        x = int(sp.sympify(e.exp).doit())
+    except Exception:           # noqa: BLE001 - not a power of this kind
+        return False
+    if b.is_Integer and x > 0:
+        return False
+    import mpmath
+    with mpmath.workdps(40 + len(str(abs(x)))):
+        lg = x * (mpmath.log10(int(b.p)) - mpmath.log10(int(b.q)))
+        if abs(lg) < _HUGE_DIGITS:
+            return False
+        k = int(mpmath.floor(lg))
+        mant = mpmath.nstr(mpmath.power(10, lg - k), 16, strip_zeros=False)
+    base_tex = tex(e.base) if e.base.is_Atom and not e.base.is_Rational or e.base.is_Integer else rf"\left({tex(e.base)}\right)"
+    res.interpretation(rf"{base_tex}^{{{tex(e.exp)}}}", text)       # tex(e) would write out 1/2^20000
+    res.add(T("Résultat"), item(latex=rf"\approx {mant} \times 10^{{{k}}}", text=f"≈ {mant} × 10^{k}"), primary=True)
+    res.add(T("Taille"), note(T("Nombre strictement positif mais très proche de 0 : %(n)s zéros après la virgule avant le premier chiffre non nul.",
+                                n=_grouped(-k - 1)) if k < 0 else T("Sa partie entière a %(n)s chiffres.", n=_grouped(k + 1))))
     return True
 
 
@@ -1099,23 +1131,37 @@ def _interval_solve(text, res):
     # sin(x) = 0.5: SymPy's solveset finds nothing with a float on [0, 2π]; 0.5 is meant as 1/2
     expr = expr.xreplace({f: sp.Rational(str(f)) for f in expr.atoms(sp.Float)})
     a, b = parse_math(lo), parse_math(hi)
-    if not (a.is_real and b.is_real and a.is_number and b.is_number and a < b):
+    if not (a.is_extended_real and b.is_extended_real and a.is_number and b.is_number and a < b):
         raise ParseError(T("Intervalle invalide."))
+    # ]0, +∞[ (« x^2 = 4 si x > 0 »): an infinite end is open; the numerical search and the plot keep a finite window
+    lopen, ropen = lopen or a is S.NegativeInfinity, ropen or b is S.Infinity
+    wa = float(a) if a.is_finite else (float(b) - 10 if b.is_finite else -10.0)
+    wb = float(b) if b.is_finite else (float(a) + 10 if a.is_finite else 10.0)
     x = Symbol(var_name) if var_name else pick_var(expr)
     if expr.free_symbols - {x}:
         return False
     shown = make_relation(parse_display(r[0]), "=", parse_display(r[2]))
     lb, rb = "]" if lopen else "[", "[" if ropen else "]"
     res.interpretation(rf"{tex(shown)},\quad {tex(x)} \in \left{lb}{tex(a)},\, {tex(b)}\right{rb}",
-                       f"{r[0]} = {r[2]}, {x} ∈ {lb}{lo}, {hi}{rb}")
+                       f"{r[0]} = {r[2]}, {x} ∈ {lb}{lo.replace('oo', '∞')}, {hi.replace('oo', '∞')}{rb}")
     found = {}
     keep = lambda v: not ((lopen and abs(v - float(a)) < 1e-9) or (ropen and abs(v - float(b)) < 1e-9))
 
     def solutions():
         ss = None
+        dom = sp.Interval(a, b, lopen, ropen)
         try:
             with time_limit(5):
-                ss = sp.solveset(expr, x, sp.Interval(a, b, lopen, ropen))
+                if a.is_finite and b.is_finite:
+                    ss = sp.solveset(expr, x, dom)
+                else:                       # SymPy answers EmptySet for sin(x) = 0 on ]0, oo[: solve on ℝ, then keep the interval
+                    ss = sp.solveset(expr, x, S.Reals)
+                    if isinstance(ss, sp.FiniteSet):
+                        ss = sp.FiniteSet(*[v for v in ss if v.is_real and dom.contains(v) is S.true])
+                        ss = ss if ss else S.EmptySet
+                    elif ss is not S.EmptySet:
+                        found["general"] = ss
+                        ss = None
         except Exception:
             ss = None
         if isinstance(ss, sp.FiniteSet) and all(v.is_real for v in ss):
@@ -1125,7 +1171,12 @@ def _interval_solve(text, res):
         if ss is S.EmptySet:
             found["x"] = []
             return note(T("Aucune solution sur cet intervalle."))
-        roots = [v for v in _roots_in_interval(expr, x, float(a), float(b)) if keep(v)]
+        roots = [v for v in _roots_in_interval(expr, x, wa, wb) if keep(v)]
+        if "general" in found:              # infinitely many: the general form (x = nπ, n ∈ ℤ), then the first ones in the interval
+            general = _periodic_items(found["general"], x) or [item(latex=tex(found["general"]), text=txt(found["general"]))]
+            general.append(note(T("Une infinité de solutions : on garde celles de l'intervalle ; les premières :")))
+            return general + [item(latex=rf"{tex(x)} \approx {v:.10g}", text=f"{x} ≈ {v:.10g}", caption=T("numérique"))
+                              for v in roots][:12]
         found["x"] = roots
         if not roots:
             return note(T("Aucune solution trouvée numériquement sur cet intervalle."))
@@ -1136,7 +1187,7 @@ def _interval_solve(text, res):
     if "x" in found:
         res.add(T("Nombre de solutions"), item(latex=str(len(found["x"])), text=str(len(found["x"]))))
     res.pod(T("Tracé"), lambda: plotting.line_plot(
-        x, [(tex(shown.lhs - shown.rhs) if shown.rhs != 0 else tex(shown.lhs), expr)], (float(a), float(b)),
+        x, [(tex(shown.lhs - shown.rhs) if shown.rhs != 0 else tex(shown.lhs), expr)], (wa, wb),
         points=[(v, 0.0, "") for v in found.get("x", [])]), budget=4)
     return True
 

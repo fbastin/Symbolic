@@ -72,7 +72,15 @@ def _reading(low, res):
     if n <= 0:
         return False
     speech = bool(ms) and not m
+    mr = re.search(r"(\d+)\s*(?:mots|words)\s*(?:par|per|/|a|an?)\s*min(?:ute)?\b|(\d+)\s*wpm\b", low)
+    rate = int(mr.group(1) or mr.group(2)) if mr else 0
     res.add(T("Interprétation"), _plain(T("%(n)s mots", n=f"{n:,}".replace(",", pick(" ", ",")))))
+    if rate > 0 and str(rate) != raw.replace(" ", "").replace(",", ""):      # « … à 250 mots par minute »: that rate first
+        res.add(T("Temps de lecture"), [_plain(_mmss(n / rate), caption=T("à %(r)s mots/min", r=rate))], primary=True)
+        res.add(T("Remarque"), note(T("Moyennes d'adultes : environ 240 mots/min en lecture silencieuse (Brysbaert, 2019 : 238 pour un "
+                                      "texte documentaire, 260 pour un roman), 180 à voix haute, 120 à 150 pour un discours. "
+                                      "Un texte technique se lit plus lentement.")))
+        return True
     rows = [_plain(_mmss(n / _READ_SILENT), caption=T("lecture silencieuse (%(r)s mots/min)", r=_READ_SILENT)),
             _plain(_mmss(n / _READ_ALOUD), caption=T("lecture à voix haute (%(r)s mots/min)", r=_READ_ALOUD)),
             _plain(_mmss(n / _SPEECH), caption=T("discours, débit posé (%(r)s mots/min)", r=_SPEECH))]

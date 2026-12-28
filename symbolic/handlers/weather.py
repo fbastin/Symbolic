@@ -42,7 +42,7 @@ def _magnus_es(t):
 # ================================================================== humidity
 
 def _dew_point(q, low, res):
-    if not re.search(r"point\s+de\s+ros[ée]e|dew\s*point|temp[ée]rature\s+de\s+ros[ée]e", low):
+    if not re.search(r"point\s+de\s+ros[ée]e|dew\s*point|temp[ée]rature\s+de\s+ros[ée]e", low) or "humidex" in low:
         return False
     temps = _temps(low)
     mh = re.search(r"(\d+(?:\.\d+)?)\s*%", low)
@@ -98,6 +98,8 @@ def _rel_humidity(q, low, res):
     if not re.search(r"humidit[ée]\s+relative|relative\s+humidity", low) or not re.search(r"ros[ée]e|dew", low):
         return False
     temps = _temps(low)
+    if len(temps) < 2 and re.search(r"\d\s*%", low):
+        return False                    # "dew point 20 C 50% relative humidity": the dew point is asked
     if len(temps) < 2:
         raise ParseError(T("Donnez la température et le point de rosée, par ex. « humidité relative à 25 °C avec un point de rosée de 15 °C »."))
     return _rh_from_dew(low, temps, res)
@@ -121,6 +123,9 @@ def _heat_index_f(tf, rh):
 def _heat_index(q, low, res):
     if not re.search(r"indice\s+de\s+chaleur|heat\s+index|humidex|temp[ée]rature\s+ressentie\s+(?:avec|à|a)\s+.*%|apparent\s+temperature|feels\s+like.*%", low):
         return False
+    from .sciences_everyday import _humidex_dew      # « humidex 30 °C point de rosée 20 °C »: from the dew point
+    if _humidex_dew(q, low, res):
+        return True
     temps = _temps(low)
     mh = re.search(r"(\d+(?:\.\d+)?)\s*%", low)
     if not temps or not mh:

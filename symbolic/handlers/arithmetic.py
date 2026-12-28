@@ -419,6 +419,26 @@ def _from_base(text, b):
     return sign * int(t, b)
 
 
+def _large_base(value, num, src, dst, res):
+    """255 en base 64: past base 36 there are no usual digit symbols; each digit is written in decimal, (3, 63)_64."""
+    if value > 10 ** 60:
+        raise ParseError(T("Nombre trop grand."))
+    digits, n = [], value
+    while n:
+        n, r = divmod(n, dst)
+        digits.append(r)
+    digits = digits[::-1] or [0]
+    res.interpretation(rf"{num.upper()}_{{{src}}} \;\to\; \text{{{T('base')}}}\ {dst}", f"{num.upper()} ({T('base')} {src}) → {T('base')} {dst}")
+    res.add(T("Résultat"), item(latex=r"(" + r",\ ".join(map(str, digits)) + rf")_{{{dst}}}", text=f"({', '.join(map(str, digits))}) ({T('base')} {dst})",
+                                caption=T("chiffres en base %(b)s, chacun écrit en décimal", b=dst)), primary=True)
+    k = len(digits) - 1
+    res.add(T("Développement"), item(latex=" + ".join(rf"{d} \times {dst}^{{{k - i}}}" for i, d in enumerate(digits) if d) + f" = {value}",
+                                     text=" + ".join(f"{d}·{dst}^{k - i}" for i, d in enumerate(digits) if d) + f" = {value}"))
+    if dst == 64:
+        res.add(T("Remarque"), note(T("À ne pas confondre avec l'encodage Base64 d'un texte, qui code des octets avec les symboles A–Z, a–z, 0–9, + et /.")))
+    return True
+
+
 def handle_bases(q, res):
     m = _BASES_FULL.match(q.strip())
     if m:
@@ -435,6 +455,8 @@ def handle_bases(q, res):
         src = {"b": 2, "x": 16, "o": 8}[prefix.group(2).lower()]
         num = prefix.group(1) + prefix.group(3)
     src = src or 10
+    if 2 <= src <= 36 and 36 < dst <= 10 ** 6 and (src != 10 or re.fullmatch(r"\d+", num)):
+        return _large_base(_from_base(num, src), num, src, dst, res)
     if not (2 <= src <= 36 and 2 <= dst <= 36):
         raise ParseError(T("Les bases vont de 2 à 36."))
     if src == 10 and not re.fullmatch(r"-?\d+", num):
@@ -1169,9 +1191,9 @@ def handle_number_theory_extras(q, res):
         x1, y1 = (int(v) for v in fund[0])
         res.add(T("Solution fondamentale"), item(latex=rf"(x_1, y_1) = ({x1}, {y1})", text=f"({x1}, {y1})"), primary=True)
         sols, xk, yk = [], x1, y1
-        for _ in range(5):
-            sols.append((xk, yk))
+        for _ in range(5):                  # (x_2, y_2) … (x_6, y_6): the fundamental solution is shown above
             xk, yk = x1 * xk + D * y1 * yk, x1 * yk + y1 * xk
+            sols.append((xk, yk))
         res.add(T("Solutions suivantes"), [item(latex=f"({a}, {b})", text=f"({a}, {b})") for a, b in sols])
         res.add(T("Formule"), item(latex=rf"x_k + y_k\sqrt{{{D}}} = \left({x1} + {y1}\sqrt{{{D}}}\right)^k",
                                    text=f"x_k + y_k √{D} = ({x1} + {y1}√{D})^k"))

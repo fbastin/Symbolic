@@ -235,8 +235,13 @@ def _case(q, low, res):
     text = m.group(2)
     if len(text) >= 2 and text[0] in "«\"'“" and text[-1] in "»\"'”":
         text = text[1:-1].strip(" \u00a0")
-    if not text or not re.search(r"[^\W\d_]", text):
+    if not text:
         return False
+    if not re.search(r"[^\W\d_]", text):          # « uppercase 123 »: digits and symbols have no case
+        res.interpretation(r"\text{" + T("Majuscules et minuscules") + "}", T("Majuscules et minuscules"))
+        res.add(T("Résultat"), [{"plain": text, "text": text, "lang": "und"}, note(T("Pas de lettres : les chiffres et les symboles n'ont pas de casse, le texte reste le même."))],
+                primary=True)
+        return True
     if kind.startswith(("maj", "upper", "to upper")):
         out, title = text.upper(), T("En majuscules")
     elif kind.startswith(("min", "lower", "to lower")):

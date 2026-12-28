@@ -269,10 +269,20 @@ def _cosine(res, a, b):
 
 def _sigmoid(res, x):
     xf = float(x)
-    if abs(xf) > 700:
+    if abs(xf) > 1e6:
         raise ParseError(T("Valeur trop grande."))
-    s = 1 / (1 + math.exp(-xf))
     res.interpretation(rf"\sigma({_gt(x)})", f"σ({_g(x)})")
+    if abs(xf) > 700:              # e^(-x) overflows a float: σ is 1 (or 0) to within e^(-|x|)
+        import mpmath
+        tail = mpmath.exp(-abs(mpmath.mpf(xf)))
+        tail_s = mpmath.nstr(tail, 4, min_fixed=0, max_fixed=0).replace("e-", "×10^−")
+        side = "1 - " if xf > 0 else ""
+        res.add(T("Résultat"), [item(latex=rf"\sigma({_gt(x)}) = \frac{{1}}{{1 + e^{{{-xf:g}}}}} \approx {side}{tail_s.replace('×10^−', r' \times 10^{-') + '}'}",
+                                     text=f"σ({_g(x)}) ≈ {side.replace('-', '−')}{tail_s}"),
+                                note(T("Arrondi à 1 en virgule flottante : l'écart est bien plus petit que la précision d'un nombre à virgule.") if xf > 0 else
+                                     T("Arrondi à 0 en virgule flottante : la valeur est bien plus petite que le plus petit nombre à virgule."))], primary=True)
+        return True
+    s = 1 / (1 + math.exp(-xf))
     res.add(T("Résultat"), item(latex=rf"\sigma({_gt(x)}) = \frac{{1}}{{1 + e^{{-{_gt(x)}}}}} \approx {_gt(s)}".replace("--", ""),
                                 text=f"σ({_g(x)}) = 1/(1 + e^(−{_g(x)})) ≈ {_g(s)}".replace("−-", "")), primary=True)
     res.add(T("Dérivée"), item(latex=rf"\sigma'({_gt(x)}) = \sigma(1 - \sigma) \approx {_gt(s * (1 - s))}", text=f"σ'({_g(x)}) = σ(1 − σ) ≈ {_g(s * (1 - s))}"))

@@ -56,6 +56,7 @@ from .handlers.functions import (handle_extremum, handle_full_study, handle_func
 from .handlers.geometry import (handle_solids_space, handle_analytic_geometry, handle_geometry, handle_geometry_extras, handle_geometry_radii, handle_line_tools,
                                 handle_golden_rectangle, handle_right_triangle, handle_polygon_angles, handle_triangle_sides, _planes_intersection, _sphere_questions)
 from .handlers.homework import handle_homework
+from .handlers.notation26 import handle_notation26
 from .handlers.induction import handle_induction
 from .handlers.linear_algebra import (handle_bilinear, handle_linear_algebra_exercises, handle_linear_algebra_extras, handle_linear_algebra_more,
                                       handle_matrix_command, handle_matrix_equation, handle_matrix_extras,
@@ -64,6 +65,7 @@ from .handlers.logic_sets import handle_logic, handle_sets, handle_shortest_path
 from .handlers.discrete import handle_algorithms, handle_coding, handle_counting_principles, handle_cryptography, handle_graphs
 from .handlers.inference import handle_inference, handle_inference_more, handle_time_series
 from .handlers.learning import handle_learning
+from .handlers.round26b import handle_round26b
 from .handlers.multivariable import (handle_multiple_integral, handle_vector_calculus, handle_multivariable, handle_polar_integral, handle_multivariate_series,
                                      _line_integral)
 from .handlers.markets import handle_market_finance
@@ -112,9 +114,11 @@ HANDLERS[:] = [
     handle_geography,
     handle_out_of_scope,
     handle_early_requests,
+    handle_round26b,
     handle_induction,
     handle_exercises,
     handle_homework,
+    handle_notation26,
     handle_number_theory_extras,
     handle_number_theory_more,
     handle_counting_extras,
@@ -398,8 +402,8 @@ _EXERCISE_RULES = [
     (r"\s+(?:selon|suivant|en\s+fonction\s+de)\s+les\s+valeurs\s+de\s+[a-z]$", ""),
     (r"\s+avec\s+les\s+formules\s+d'euler$", ""),
     # « sur ]-π, π] »: the interval solver reads brackets the usual way
-    (r"\b(sur|dans|on|in|over)\s+\]\s*", r"\1 ["),
-    (r"(\[[^\[\]]+)\[\s*$", r"\1]"),
+    (r"\b(sur|dans|on|in|over)\s+\](?![^\[\]]*oo)\s*", r"\1 ["),          # an infinite end (]0, +oo[) is left to the solver
+    (r"(\[(?![^\[\]]*oo)[^\[\]]+)\[\s*$", r"\1]"),
     # integrals
     (r"^int[ée]grale\s+impropre\b", "intégrale"),
     (r"^(int[ée]grale\s+.+?)\s+converge(?:-t-elle)?$", r"\1"),
@@ -731,6 +735,112 @@ _EXERCISE_RULES += [
     (r"^(?:binary|binaire)\s+([01]+)\s+(?:en|to|in)\s+(?:d[ée]cimal|base\s+10)$", r"0b\1 en décimal"),
     (r"^(?:octal)\s+([0-7]+)\s+(?:en|to|in)\s+(?:d[ée]cimal|base\s+10)$", r"0o\1 en décimal"),
     (r"\b(sin|cos|tan|cot|sec|csc)\s*\(\s*([^()]+?)\s*(?:rad|radians?)\s*\)", r"\1(\2)"),
+]
+
+
+# round 26 (part A): more notations and phrasings (« carré de 5 », « quotient de 17 par 5 », « 45°30' en radians », « 20th derivative »)
+_ROMAN_STRICT = re.compile(r"^M{0,4}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$")
+
+
+def _dms_degrees(m):
+    from fractions import Fraction
+    d = Fraction(m.group(1)) + Fraction(m.group(2)) / 60 + Fraction((m.group(3) or "0").replace(",", ".")) / 3600
+    return f"({d.numerator}/{d.denominator})°" if d.denominator != 1 else f"{d.numerator}°"
+
+
+def _nth_derivative(n, body):
+    var = next((v for v in "xtyz" if re.search(rf"(?<![a-z]){v}(?![a-z])", body)), "x")
+    return f"d^{n}/d{var}^{n} {body}"
+
+
+def _with_function(m):
+    """« f/2 avec f(x) = x^2 » -> « (x^2)/2 »: the function's expression put in place of f."""
+    expr, name, var, body = m.group(1), m.group(2), m.group(3), m.group(4).strip()
+    if "'" in expr or not re.search(rf"(?<![A-Za-z]){name}(?![A-Za-z])", expr):
+        return m.group(0)
+    called = re.sub(rf"(?<![A-Za-z]){name}\s*\(([^()]*)\)",
+                    lambda c: "(" + re.sub(rf"(?<![A-Za-z]){var}(?![A-Za-z])", f"({c.group(1)})", body) + ")", expr)
+    return re.sub(rf"(?<![A-Za-z]){name}(?![A-Za-z(])", f"({body})", called)
+
+
+_EXERCISE_RULES += [
+    (r"^(?:est-ce\s+que\s+)?(\d+)\s+(?:est\s+)?(?:un\s+)?carr[ée]\s+parfait\s*\??$", r"\1 est-il un carré parfait"),
+    (r"^carr[ée]\s+parfait\s+(\d+)$", r"\1 est-il un carré parfait"),
+    (r"^(?:le\s+)?carr[ée]\s+(?:de\s+|d')(?!un\b|une\b|c[oô]t[ée]|diagonale|p[ée]rim[èe]tre|aire|surface)(.+)$", r"(\1)^2"),
+    (r"^(?:the\s+)?square\s+of\s+(?!side|a\b|an\b|the\s+side|diagonal|perimeter|area)(.+)$", r"(\1)^2"),
+    (r"^(?:le\s+)?cube\s+(?:de\s+|d')(?!un\b|une\b|c[oô]t[ée]|ar[eê]te|volume)(\S.*)$", r"(\1)^3"),
+    (r"^(?:the\s+)?cube\s+of\s+(?!side|edge|a\b|an\b|volume)(.+)$", r"(\1)^3"),
+    (r"^(?:la\s+)?puissance\s+(\d+)\s+(?:de\s+|d')(.+)$", r"(\2)^\1"),
+    (r"^(?:le\s+)?(?:quotient|reste)\s+(?:de\s+|d')(\d+)\s*(?:(?:divis[ée]\s+)?par\s+|/\s*)(\d+)$", r"division euclidienne de \1 par \2"),
+    (r"^(?:the\s+)?(?:quotient|remainder)\s+(?:of\s+|when\s+)?(\d+)\s+(?:is\s+)?(?:divided\s+)?by\s+(\d+)$", r"division euclidienne de \1 par \2"),
+    (r"^(?:la\s+)?somme\s+(?:des\s+(?:termes|entiers|nombres)\s+)?(?:de\s+|d')(-?\d+)\s+(?:à|a|jusqu'à)\s+(-?\d+)$", r"somme de k pour k de \1 à \2"),
+    (r"^(?:the\s+)?sum\s+(?:of\s+(?:the\s+)?(?:integers|numbers|terms)\s+)?(?:from\s+)?(-?\d+)\s+(?:to|through)\s+(-?\d+)$", r"sum of k for k from \1 to \2"),
+    (r"^(?:the\s+)?sum\s+of\s+(?:the\s+)?squares\s+(?:of|from)\s+(?:the\s+(?:numbers|integers)\s+)?(?:from\s+)?(\d+)\s+(?:to|through)\s+(\d+)$",
+     r"sum of k^2 for k from \1 to \2"),
+    (r"^(?:the\s+)?sum\s+of\s+(?:the\s+)?cubes\s+(?:of|from)\s+(?:the\s+(?:numbers|integers)\s+)?(?:from\s+)?(\d+)\s+(?:to|through)\s+(\d+)$",
+     r"sum of k^3 for k from \1 to \2"),
+    (r"(?<![A-Za-z])PI(?![A-Za-z])", "pi"),
+    (r"^\s*([mdclxvi]{4,})\s*$", lambda m: m.group(1).upper() if _ROMAN_STRICT.match(m.group(1).upper()) else m.group(0)),
+    (r"^(?:la\s+)?r[ée]solution\s+(?:de\s+|d')(?:l'[ée]quation\s+)?", "résoudre "),
+    (r"^(?:r[ée]soudre\s+)?(?:l'|une\s+)?(?:[ée]quation\s+)?diophantienne\s+(x\s*\^\s*2\s*-\s*\d+\s*\*?\s*y\s*\^\s*2\s*=\s*-?\s*1)$", r"équation de Pell \1"),
+    (r"^r[ée]soudre\s+(?:l'|une\s+)?(?:[ée]quation\s+)?diophantienne\s+", "équation diophantienne "),
+    (r"^(?:r[ée]soudre\s+)?(?:l'|une\s+)?(?:[ée]quation\s+)?diff[ée]rentielle\s+(?:lin[ée]aire\s+)?(?:homog[eè]ne\s+)?(?:du\s+(?:premier|second|1er|2nd|2e|"
+     r"deuxi[eè]me|troisi[eè]me)\s+ordre|d'ordre\s+\d+)\s+(?:lin[ée]aire\s+)?(?:homog[eè]ne\s+)?(?::\s*)?", "résoudre "),
+    (r"^(?:solve\s+)?(?:the\s+|a\s+)?(?:first|second|third|1st|2nd|3rd)[- ]order\s+(?:linear\s+)?(?:homogeneous\s+)?(?:ode|differential\s+equation)\s*:?\s*",
+     "solve "),
+    (r"^(?:inverser|inverse\s+de)\s+(?:la\s+)?matrice\s+", "inverse de "),
+    (r"^(?:invert|inverse\s+of)\s+(?:the\s+)?matrix\s+", "inverse de "),
+    (r"^(?:la\s+)?matrice(?:\s+carr[ée]e)?\s+(?=\[)", ""),
+    (r"^(?:the\s+)?(?:square\s+)?matrix\s+(?=\[)", ""),
+    (r"^inverser\s+(?=[a-z]\s*\()", "réciproque de "),
+    (r"^(r[ée]soudre\s+.+?)\s*,?\s+(?:si|avec|pour|lorsque|quand|o[uù])\s+([a-z])\s*(>=|≥|>)\s*(-?[\d.]+)\s*$", r"\1 sur [\4, +oo[ ;\3"),
+    (r"^(r[ée]soudre\s+.+?)\s*,?\s+(?:si|avec|pour|lorsque|quand|o[uù])\s+([a-z])\s*(<=|≤|<)\s*(-?[\d.]+)\s*$", r"\1 sur ]-oo, \4] ;\3"),
+    (r"^(solve\s+.+?)\s*,?\s+(?:if|for|with|where|when)\s+([a-z])\s*(>=|≥|>)\s*(-?[\d.]+)\s*$", r"\1 sur [\4, +oo[ ;\3"),
+    (r"^(solve\s+.+?)\s*,?\s+(?:if|for|with|where|when)\s+([a-z])\s*(<=|≤|<)\s*(-?[\d.]+)\s*$", r"\1 sur ]-oo, \4] ;\3"),
+    (r"\[([^\[\]]+), \+oo\[ ;>$", r"]\1, +oo["),
+    (r"\[([^\[\]]+), \+oo\[ ;(?:>=|≥)$", r"[\1, +oo["),
+    (r"\]-oo, ([^\[\]]+)\] ;<$", r"]-oo, \1["),
+    (r"\]-oo, ([^\[\]]+)\] ;(?:<=|≤)$", r"]-oo, \1]"),
+    (r"^(?:p|a|npr)\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)$", r"arrangements de \2 parmi \1"),
+    (r"^(?:estimate|estimer|estime|approximate|approximer)\s+", ""),
+    (r"(\d+)\s*°\s*(\d+)\s*['′](?:\s*(\d+(?:[.,]\d+)?)\s*(?:\"|″|''))?(?=\s+(?:en|in|to)\s+(?:radians?|rad|grades?|gons?)\b)", _dms_degrees),
+    (r"^(?:la\s+)?note\s+(?:de\s+)?(\d+(?:[.,]\d+)?)\s+sur\s+(\d+)\s+en\s+pourcentage$", r"\1 sur \2 en pourcentage"),
+    (r"^(\d+)\s+in\s+(\d+)\s+(?:chances?\s+|odds\s+)?(?:as\s+an?|in|to|into)\s+percent(?:age)?$", r"\1/\2 as a percentage"),
+    (r"^(?:le\s+)?quota\s+(?:de\s+)?(?=\d)", ""),
+    (r"^(?:the\s+)?quota\s+of\s+(?=\d)", ""),
+    (r"^(?:le\s+)?point\s+milieu\s+(?:de\s+\[?[A-Z]{2}\]?\s*(?:,|avec)\s+|entre\s+|de\s+)", "milieu de "),
+    (r"^(?:la\s+)?distance\s+(?:between|entre)\s+(-?\d+(?:\.\d+)?)\s+(?:and|et)\s+(-?\d+(?:\.\d+)?)$", r"|\2 - (\1)|"),
+    (r"^(?:l')?intervalle\s+(?=[\[\]].*(?:\bunion\b|∪|\binter(?:section)?\b|∩))", ""),     # a single [1, 5] would read as a vector
+    (r"^(?:read|lire)\s+(.+?\s+(?:in\s+words|en\s+(?:toutes\s+)?lettres))$", r"\1"),
+    (r"^(?:la\s+)?lecture\s+(?:de\s+|d')(.+?\s+en\s+(?:toutes\s+)?lettres)$", r"\1"),
+    (r"^(?:predict|find|give)\s+the\s+next\s+(?:term|number)s?\s+(?:of\s+|in\s+)?(?:the\s+sequence\s+)?", "next term of "),
+    (r"^(?:pr[ée]dire|trouver|donner)\s+le\s+(?:terme|nombre)\s+suivant\s+(?:de\s+(?:la\s+suite\s+)?)?", "terme suivant "),
+    (r"\bbessel\s+([jy])\s*\(", lambda m: f"bessel{m.group(1).lower()}("),
+    (r"^(?:le\s+)?nombre\s+de\s+bernoulli\s+(?:b\s*_?\s*)?(\d+)$", r"bernoulli(\1)"),
+    (r"^(?:the\s+)?bernoulli\s+number\s+(?:b\s*_?\s*)?(\d+)$", r"bernoulli(\1)"),
+    (r"^(?:l')?allure\s+(?:de\s+la\s+courbe\s+)?(?:de\s+|d')", "étude de "),
+    (r"^(?:the\s+)?shape\s+of\s+(?:the\s+(?:graph|curve)\s+of\s+)?", "study of "),
+    (r"^(?:la\s+)?gamme\s+(?:de\s+|d')(.+?)\s+sur\s+(\[.+\])$", r"image de \2 par \1"),
+    (r"^(?:the\s+)?image\s+of\s+(\[.+\])\s+under\s+(.+)$", r"image de \1 par \2"),
+    (r"^(.+?)\s+(?:avec|with|o[uù]|where)\s+([a-z])\s*\(\s*([a-z])\s*\)\s*=\s*(.+)$", _with_function),
+    (r"^(?:(?:le\s+)?type|(?:la\s+)?nature|(?:la\s+)?g[ée]om[ée]trie)\s+(?:du\s+|d'un\s+|of\s+(?:a\s+|the\s+)?)?triangle\s+(?:de\s+c[oô]t[ée]s\s+|with\s+sides\s+)?"
+     r"(\d+(?:\.\d+)?)[\s,;]+(\d+(?:\.\d+)?)[\s,;]+(\d+(?:\.\d+)?)$", r"triangle de côtés \1, \2, \3"),
+    (r"^triangle\s+(?:with\s+sides\s+)?(\d+(?:\.\d+)?)[\s,;]+(\d+(?:\.\d+)?)[\s,;]+(\d+(?:\.\d+)?)$", r"triangle de côtés \1, \2, \3"),
+    (r"^(?:un\s+|le\s+)?polygone\s+r[ée]gulier\s+(?:[àa]|de)\s+(\d+)\s+c[oô]t[ée]s$", r"angle intérieur d'un polygone régulier à \1 côtés"),
+    (r"^(?:an?\s+|the\s+)?regular\s+polygon\s+with\s+(\d+)\s+sides$", r"interior angle of a regular polygon with \1 sides"),
+    (r"^(?:un\s+|le\s+)?cube\s+(?:de\s+c[oô]t[ée]|d'ar[eê]te)\s+", "volume d'un cube de côté "),
+    (r"^(?:an?\s+|the\s+)?cube\s+(?:with|of)\s+(?:side|edge)(?:\s+length)?\s+", "volume of a cube with side "),
+    (r"^(?:the\s+)?volume\s+of\s+an?\s+(\d+(?:\.\d+)?)\s*[x×]\s*\1\s*[x×]\s*\1\s+cube$", r"volume of a cube with side \1"),
+    (r"^(?:(?:the\s+)?unit\s+step(?:\s+function)?|heaviside(?:\s+step)?(?:\s+function)?|(?:la\s+)?fonction\s+(?:[ée]chelon|de\s+heaviside)(?:\s+unit[ée])?|"
+     r"[ée]chelon\s+unit[ée])\s+u\s*\((.+)\)$", r"Heaviside(\1)"),
+    (r"(?<![A-Za-z])heaviside\s*\(", "Heaviside("),
+    (r"^racine\s+(\d+)\s*(?:e|[eè]me|-?i[eè]me)\s+(?:de\s+|d')(.+?)\s+(avec\s+\d+\s+(?:chiffres|d[ée]cimales))$", r"(\2)^(1/\1) \3"),
+    (r"^(?:the\s+)?(\d+)(?:st|nd|rd|th)\s+root\s+of\s+(.+?)\s+(to\s+\d+\s+(?:digits|decimal\s+places|places))$", r"(\2)^(1/\1) \3"),
+    (r"^(?:the\s+)?(?:first\s+)?digits\s+of\s+(.+?)\s+to\s+(\d+)\s+(?:places|digits|decimal\s+places|decimals)$", r"\1 to \2 digits"),
+    (r"^(?:la\s+)?d[ée]riv[ée]e\s+(?:(\d+)\s*(?:e|[eè]me|-?i[eè]me)|d'ordre\s+(\d+))\s+(?:de\s+|du\s+|d')(.+)$",
+     lambda m: _nth_derivative(m.group(1) or m.group(2), m.group(3))),
+    (r"^(?:the\s+)?(\d+)(?:st|nd|rd|th)\s+derivative\s+of\s+(.+)$", lambda m: _nth_derivative(m.group(1), m.group(2))),
+    (r"^(?:the\s+)?derivative\s+of\s+order\s+(\d+)\s+of\s+(.+)$", lambda m: _nth_derivative(m.group(1), m.group(2))),
 ]
 
 

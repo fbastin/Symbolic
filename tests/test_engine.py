@@ -3135,7 +3135,8 @@ class GamblingTests(unittest.TestCase):
     def test_no_false_positives(self):
         self.assertIn("error", answer("Monty Python"))
         self.assertNotIn("Kelly", str(answer("odds ratio 2x2 table [[10, 20], [30, 40]]", "en")))
-        self.assertNotIn("bridge", str(answer("Wheatstone bridge R1 = 100 R2 = 200 R3 = 150", "en")).lower().replace("wheatstone bridge", ""))
+        wheatstone = answer("Wheatstone bridge R1 = 100 R2 = 200 R3 = 150", "en")      # the circuit, not the card game
+        self.assertEqual([p["title"] for p in wheatstone["pods"]][1], "Unknown resistance at balance")
         self.assertNotIn("roulette", str(answer("martingale processus stochastique")).lower())
 
 
@@ -4310,6 +4311,242 @@ class HugeNumberTests(unittest.TestCase):
     def test_small_stay_written(self):
         self.assertIn("1267650600228229401496703205376", self.text("2^100"))
         self.assertIn("2568 chiffres", self.text("1000!"))
+
+
+class Round26NotationTests(unittest.TestCase):
+    """Round 26, part A: notations and phrasings that were not understood (« carré de 5 », « 3 > 2 > 1 », « trier 3, 7, 1 »,
+    « 45°30' en radians », « 20th derivative of tan(x) »), with values checked independently."""
+
+    def text(self, q, lang="fr"):
+        out = answer(q, lang)
+        self.assertFalse(out.get("error"), f"{q}: {out.get('error')}")
+        return " | ".join(it.get("text", "") for p in out["pods"] for it in p["items"])
+
+    def test_arithmetic_phrasings(self):
+        self.assertIn("25", self.text("carré de 5"))
+        self.assertIn("144", self.text("square of 12", "en"))
+        self.assertIn("8", self.text("puissance 3 de 2"))
+        self.assertIn("17 = 5 × 3 + 2", self.text("reste de 17 divisé par 5"))
+        self.assertIn("= 55", self.text("somme de 1 à 10"))
+        self.assertIn("= 385", self.text("sum of squares of 1 to 10", "en"))
+        self.assertIn("1/2", self.text("SIN(PI/6)", "en"))
+        self.assertIn("2026", self.text("mmxxvi"))
+        self.assertIn("720", self.text("P(10, 3)", "en"))
+        self.assertIn("75 %", self.text("note de 15 sur 20 en pourcentage"))
+        self.assertIn("25 %", self.text("1 in 4 chance as a percentage", "en"))
+
+    def test_comparisons_and_lists(self):
+        self.assertIn("Vrai", self.text("3 > 2 > 1"))
+        self.assertIn("Faux", self.text("2 > 3"))
+        self.assertIn("True", self.text("is 5 > 3", "en"))
+        self.assertIn("7 ; 3 ; 1", self.text("ordre décroissant de 3, 7, 1"))
+        self.assertIn("1, 3, 5, 8", self.text("sort 5, 3, 8, 1", "en"))
+        self.assertIn("3, 2, 1", self.text("reverse the list 1, 2, 3", "en"))
+        self.assertIn("1, 4, 9, 16, 25, 36, 49, 64, 81, 100", self.text("perfect squares up to 100", "en"))
+        self.assertIn("2^10 = 1024", self.text("puissance de 2 à 10"))
+        self.assertIn("Positif", self.text("signe de 3/4"))
+        self.assertIn("Négatif", self.text("signe de -sqrt(2)"))
+
+    def test_continued_fraction_and_bases(self):
+        self.assertIn("= 11/4", self.text("fraction continue [2; 1, 2, 1]"))
+        self.assertIn("= 17/12", self.text("[1; 2, 2, 2]", "en"))
+        self.assertIn("(3, 63) (base 64)", self.text("255 en base 64"))
+        t = self.text("logarithme discret de 13 en base 2 modulo 16")
+        self.assertIn("Aucune solution", t)
+        self.assertIn("1, 2, 4, 8, 0", t)
+        self.assertIn("x = 3", self.text("logarithme discret de 8 en base 2 modulo 16"))
+
+    def test_equations_and_matrices(self):
+        self.assertIn("C1*exp(-x) + C2*exp(-2*x)", self.text("résoudre l'équation différentielle du second ordre y'' + 3y' + 2y = 0"))
+        self.assertIn("C1*sin(x) + C2*cos(x)", self.text("second order linear ODE y'' + y = 0", "en"))
+        self.assertIn("[[-2, 1], [3/2, -1/2]]", self.text("inverser la matrice [[1, 2], [3, 4]]"))
+        self.assertIn("x/2 - 3/2", self.text("inverser f(x) = 2x + 3"))
+        t = self.text("résoudre x^2 = 4 si x > 0")
+        self.assertIn("x = 2", t)
+        self.assertNotIn("x = -2", t)
+        t = self.text("résoudre sin(x) = 0 si x > 0")            # SymPy's solveset says EmptySet on ]0, oo[
+        self.assertIn("x = pi*n", t)
+        self.assertIn("3.141592654", t)
+        t = self.text("résoudre l'équation diophantienne x^2 - 991 y^2 = 1")
+        self.assertIn("379516400906811930638014896080", t)
+        t = self.text("équation de Pell x^2 - 2y^2 = 1")
+        self.assertIn("(3, 2) | (17, 12) | (99, 70)", t)            # the next solutions start after the fundamental one
+
+    def test_geometry(self):
+        self.assertIn("120°", self.text("polygone régulier à 6 côtés"))
+        self.assertIn("V = 27", self.text("cube de côté 3"))
+        self.assertIn("V = 27", self.text("volume of a 3x3x3 cube", "en"))
+        self.assertIn("3 × 2^2 = 12", self.text("scale factor 2 of a triangle with area 3", "en"))
+        self.assertIn("6 - sqrt(11)", self.text("flèche d'un arc de corde 10 et de rayon 6"))
+        self.assertIn("M = (2, 3)", self.text("point milieu de [AB] avec A(1,2) et B(3,4)"))
+        self.assertIn("A = 6", self.text("type of triangle with sides 3 4 5", "en"))
+        self.assertIn("91*pi/360", self.text("45°30' en radians"))
+
+    def test_calculus_and_big_numbers(self):
+        self.assertIn("2432902008176640000*tan(x)^21", self.text("20th derivative of tan(x)", "en"))      # 20!
+        self.assertIn("129260083694424883200000*x^5", self.text("dérivée 20e de x^25"))                     # 25!/5!
+        self.assertIn("1.0006933874625806325375686393", self.text("racine 1000e de 2 avec 1000 chiffres"))
+        self.assertIn("1.221013248078509 × 10^3979400", self.text("2.5^(10^7)"))
+        self.assertIn("1.104994682375671 × 10^-3010300", self.text("2^-(10^7)"))
+        self.assertIn("B_10 = 5/66", self.text("Bernoulli numbers", "en"))
+        self.assertIn("No letters", self.text("uppercase 123", "en"))
+
+
+class Round26ProbabilityFinanceTests(unittest.TestCase):
+    """Round 26, part B: probability, games, statistics, voting and finance phrasings (values checked by hand)."""
+
+    def text(self, q, lang="fr"):
+        out = answer(q, lang)
+        self.assertFalse(out.get("error"), f"{q}: {out.get('error')}")
+        return " | ".join(it.get("text", "") for p in out["pods"] for it in p["items"])
+
+    def test_rewrites(self):
+        self.assertIn("E(X) = 3/10", self.text("loi de Bernoulli de paramètre 0.3"))
+        self.assertIn("6/25", self.text("Bernoulli distribution p = 0.4", "en"))
+        self.assertIn("6/4165", self.text("poker full house probability", "en"))
+        self.assertIn("2598960", self.text("nombre de mains de 5 cartes"))
+        self.assertIn("20", self.text("répartition de 100 euros entre 3 personnes proportionnellement à 2, 3 et 5"))
+        self.assertIn("14.21", self.text("temps de doublement à 5 %"))
+        self.assertIn("14.21", self.text("time to double at 5% interest", "en"))
+        self.assertIn("628,89", self.text("1000 euros à 5 % pendant 10 ans"))
+        self.assertIn("628,89", self.text("valeur finale d'un capital de 1000 € à 5 % pendant 10 ans"))
+        self.assertIn("38,181.56", self.text("savings 1000 per month for 3 years at 4%", "en"))
+        self.assertIn("120.00", self.text("prix TTC de 100 € avec une TVA de 20 %"))
+        self.assertIn("= 36\u202f000 €", self.text("3000 € par mois en par an"))
+        self.assertIn("H = 1 bit", self.text("Shannon entropie de 0.5 0.5"))
+        self.assertIn("1/36", self.text("probability of scoring 12 points with two dice", "en"))
+
+    def test_games(self):
+        t = self.text("russian roulette probability 1 bullet 6 chambers", "en")
+        self.assertIn("fatal shot: 1/6", t)
+        self.assertIn("1/6", self.text("roulette russe"))
+        self.assertIn("63/256", self.text("pile ou face 10 fois"))
+        self.assertIn("E(X) = (20 + 1)/2 = 21/2", self.text("lancer d'un dé à 20 faces"))    # was answered as a 6-sided die
+        self.assertIn("35/12", self.text("dé à 6 faces"))
+        self.assertIn("8 × 8 = 64", self.text("combien de cases sur un échiquier"))
+        t = self.text("nombre de carrés sur un échiquier 8x8")
+        self.assertTrue(t.split(" | ")[1].endswith("= 204"), t)
+
+    def test_data(self):
+        self.assertIn("3, 4, 5, 9", self.text("plus longue sous-suite croissante de 3 1 4 1 5 9 2 6"))
+        self.assertIn("1 − 5.076×10^−435", self.text("sigmoid of 1000", "en"))
+        self.assertIn("ln(1/4) ≈ -1.38629", self.text("log odds of 0.2", "en"))
+        t = self.text("odds ratio 2x2 table [[10, 20], [30, 40]]", "en")
+        self.assertIn("2/3", t)
+        self.assertIn("[0.2725 ; 1.631]", t)
+        self.assertIn("≈ 0.4899", self.text("incertitude type de 2, 4, 4, 4, 5"))
+        self.assertIn("6 ± 0.5", self.text("uncertainty of 2.0 ± 0.1 times 3.0 ± 0.2", "en"))
+        self.assertIn("6 ± 0.5", self.text("(2.0 ± 0.1) * (3.0 ± 0.2)", "en"))   # was « 0.12*±^2 »
+
+    def test_degenerate_inputs_are_errors(self):
+        for q, lang in (("entropie de Shannon de 0.5, 0.6", "fr"), ("kappa de Cohen [[10, 0], [0, 0]]", "fr"),
+                        ("cosine similarity of (0, 0) and (1, 2)", "en"), ("indice base 100 de 0, 5, 6", "fr")):
+            self.assertTrue(answer(q, lang).get("error"), q)
+
+    def test_voting(self):
+        self.assertIn("= 289", self.text("majorité absolue de 577 députés"))
+        self.assertIn("= 218", self.text("majority of 435 seats", "en"))
+        self.assertIn("≈ 0.753498", self.text("théorème du jury de Condorcet p = 0.6 n = 11"))
+        t = self.text("vote à la majorité : probabilité que 6 électeurs sur 10 votent oui si p = 0.5")
+        self.assertIn("105/512", t)
+        self.assertIn("193/512", t)
+
+    def test_finance_health_numerics(self):
+        self.assertIn("6.266 %", self.text("taux annuel moyen équivalent à 20 % sur 3 ans"))
+        t = self.text("perte de 5 kg en 2 mois")
+        self.assertIn("0.575 kg/semaine", t)
+        self.assertIn("632 kcal/jour", t)
+        self.assertIn("y(1) ≈ 2.708813644", self.text("Adams-Bashforth method y' = y, h = 0.1", "en"))
+        self.assertIn("y(1) ≈ 0.3693436467", self.text("méthode d'Adams-Bashforth à 2 pas pour y' = -y"))
+
+
+class Round26SciencesEverydayTests(unittest.TestCase):
+    """Round 26, part C: science and everyday wordings that were not understood (travel, races, reading, planets, physics
+    formulas, chemical equations with « = », atoms, Greek alphabet, centuries), and three wrong answers fixed on the way."""
+
+    def text(self, q, lang="fr"):
+        out = answer(q, lang)
+        self.assertFalse(out.get("error"), f"{q}: {out.get('error')}")
+        return " | ".join(it.get("text", "") for p in out["pods"] for it in p["items"])
+
+    def test_travel_and_races(self):
+        self.assertIn("3:20:00", self.text("temps de trajet 300 km à 90 km/h"))
+        self.assertIn("2 h 00 min", self.text("100 km at 50 km/h", "en"))
+        self.assertIn("200 km", self.text("80 km/h for 2 h 30 min", "en"))
+        self.assertIn("= 48 km/h", self.text("vitesse moyenne aller 60 km/h retour 40 km/h"))
+        self.assertIn("4:59 min/km", self.text("semi en 1 h 45"))
+        self.assertIn("4:59 min/km", self.text("half in 1:45", "en"))
+        self.assertIn("26.219 miles", self.text("distance d'un marathon en miles"))
+        self.assertIn("t = 105 min", self.text("allure pour 21.1 km en 1 h 45"))      # was read as 60 min
+
+    def test_reading_counts_scale(self):
+        self.assertIn("40 min 00 s", self.text("vitesse de lecture 250 mots par minute 10000 mots"))
+        self.assertIn("7.5 h", self.text("temps pour lire 300 pages à 40 pages par heure"))
+        self.assertIn("4 pages single-spaced", self.text("2000 words in pages", "en"))
+        self.assertIn("30 × 6 = 180", self.text("nombre de sièges dans un avion de 30 rangées de 6 sièges"))
+        self.assertIn("20 × 15 = 300", self.text("how many seats in a theater with 20 rows of 15 seats", "en"))
+        self.assertIn("V = 100 m³", self.text("swimming pool volume 10 m by 5 m by 2 m", "en"))
+        self.assertIn("A = 600 m²", self.text("terrain de 30 m sur 20 m surface"))
+        self.assertIn("= 2 km", self.text("scale 1:50000 map 4 cm", "en"))
+        self.assertIn("= 512", self.text("croissance bactérienne doublement 20 min en 3 h"))
+
+    def test_astronomy(self):
+        self.assertIn("686.98 jours terrestres", self.text("1 an sur Mars en jours"))
+        self.assertIn("11.862 Earth years", self.text("1 year on Jupiter in Earth years", "en"))
+        self.assertIn("24 h 39 min 35 s", self.text("durée du jour sur Mars"))
+        self.assertIn("116.75 days", self.text("length of day on Venus", "en"))
+        self.assertIn("23 h 56 min 4,0905 s", self.text("durée du jour sidéral"))
+        self.assertIn("86 400 s", self.text("durée du jour solaire moyen"))
+        self.assertIn("1482 m/s", self.text("speed of sound in water", "en"))
+        self.assertIn("1361 W/m²", self.text("constante solaire"))
+        self.assertIn("5772 K", self.text("température du soleil"))
+        self.assertIn("1.497 × 10⁶ km", self.text("Hill sphere of the Earth", "en"))
+
+    def test_physics_formulas(self):
+        self.assertIn("2.51327 mT", self.text("champ dans un solénoïde n = 1000 spires/m, I = 2 A"))
+        self.assertIn("= 0.1 N", self.text("force de Laplace I = 2 A, L = 0.1 m, B = 0.5 T"))
+        self.assertIn("467.5 Hz", self.text("effet Doppler 340 m/s, source à 20 m/s, 440 Hz"))   # 340 m/s was taken for the source
+        self.assertIn("0.3293 g", self.text("électrolyse loi de Faraday Q = 1000 C cuivre"))
+        self.assertIn("= 0.125 J", self.text("énergie potentielle élastique d'un ressort k = 100 N/m allongé de 5 cm"))
+        self.assertIn("1.9843 rad/s", self.text("oscillateur amorti m = 1 kg, k = 4 N/m, coefficient d'amortissement b = 0.5"))
+        self.assertIn("2764.6 rad/s", self.text("fréquence de 440 Hz en rad/s"))
+        self.assertIn("≈ 1 Hz", self.text("frequency of 2 pi rad/s", "en"))
+        self.assertIn("314.159 rad/s", self.text("fréquence de rotation 3000 tr/min"))
+        self.assertIn("325.27 V", self.text("tension efficace 230 V"))
+        self.assertIn("31.62 hPa", self.text("pression de vapeur saturante à 25 °C"))
+        self.assertIn("9.26 °C", self.text("dew point 20 C 50% relative humidity", "en"))
+        self.assertIn("37.6", self.text("humidex 30 °C point de rosée 20 °C"))
+        self.assertIn("300 Ω", self.text("Wheatstone bridge R1 = 100 R2 = 200 R3 = 150", "en"))
+        self.assertIn("15.57 V", self.text("bridge rectifier output voltage 12 V", "en"))
+
+    def test_rewritten(self):
+        self.assertIn("-0.7896 V", self.text("potentiel d'électrode Zn2+/Zn E° = -0.76 V, [Zn2+] = 0.1 M"))
+        self.assertIn("180 bpm", self.text("maximum heart rate at 40", "en"))
+        self.assertIn("420 kcal", self.text("natation calories 1 heure 70 kg"))
+        self.assertIn("74.56998716 kW", self.text("power of a 100 hp engine in kW", "en"))
+        self.assertIn("0.0001 W/m²", self.text("sound level 80 dB", "en"))
+        self.assertIn("384400 km", self.text("moon distance", "en"))
+        self.assertIn("U+20AC", self.text("unicode of €", "en"))
+        self.assertIn("194 jours", self.text("durée entre le 1er janvier 2025 et le 14 juillet 2025"))
+        self.assertIn("mardi 14 juillet 1789", self.text("date du 14 juillet 1789"))
+        self.assertIn("C, D, E, F, G, A, B, C", self.text("C major", "en"))
+        self.assertIn("do, ré, mi", self.text("do majeur"))
+
+    def test_chemistry_atoms(self):
+        self.assertIn("CH4 + 2 O2 → CO2 + 2 H2O", self.text("CH4 + O2 = CO2 + H2O"))
+        self.assertIn("2 H2 + O2 → 2 H2O", self.text("H2 + O2 = H2O"))
+        self.assertIn("Na + Cl → NaCl", self.text("NA + CL = NACL"))
+        self.assertIn("5,139 eV", self.text("énergie d'ionisation du sodium"))
+        self.assertIn("2, 8, 20, 28, 50, 82, 126", self.text("magic number of nucleons", "en"))
+        self.assertIn("Ω ω — omega", self.text("greek alphabet", "en"))
+        self.assertIn("de 2001 à 2100", self.text("21e siècle"))
+        self.assertIn("from 2001 to 2100", self.text("21st century", "en"))
+
+    def test_not_taken(self):
+        """Ordinary queries keep their handlers: an equation stays an equation, a plain number of hertz stays a conversion."""
+        self.assertIn("x = 2", self.text("2x + 1 = 5"))
+        self.assertNotIn("→", str(answer("A + B = C", "fr")))
+        self.assertIn("0.44", self.text("440 Hz en kHz"))
 
 
 if __name__ == "__main__":

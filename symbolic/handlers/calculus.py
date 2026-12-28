@@ -46,7 +46,7 @@ def handle_derivative(q, res):
         n = max(_order(m.group("ord")), _order(m.group("ord2")))
         rest = m.group(m.lastindex)
     else:
-        m = re.match(r"^d\^?(\d)?\s*/\s*d([a-z])\^?\d?\s*(.+)$", q)
+        m = re.match(r"^d\^?(\d{1,3})?\s*/\s*d([a-z])\^?\d{0,3}\s*(.+)$", q)
         if not m:
             return False
         n, var_name, rest = int(m.group(1) or 1), m.group(2), m.group(3)
@@ -74,6 +74,10 @@ def handle_derivative(q, res):
         if f.has(sp.Abs, sp.sign):          # |x|' = sign(x) for a real variable
             xr = Symbol(x.name, real=True)
             d = sp.diff(f.subs(x, xr), xr, n).subs(xr, x)
+        elif n > 3:                         # one order at a time, expanded: SymPy's diff(tan(x), x, 20) takes 100 s
+            d = f
+            for _ in range(n):
+                d = sp.expand(sp.diff(d, x))
         else:
             d = sp.diff(f, x, n)
         try:
