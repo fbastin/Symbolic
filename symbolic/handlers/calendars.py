@@ -761,6 +761,7 @@ def _clock_answer(low, q, res):
     if not (m or zone_q or conv):
         return False
     now = dt.datetime.now(dt.timezone.utc)
+    res.volatile = True                  # the current time, and summer time, depend on today
     if conv:
         g = conv.groups()
         if len(g) == 4:

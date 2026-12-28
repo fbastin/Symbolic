@@ -2343,6 +2343,7 @@ def _eclipses(low, res):
     lunar = bool(re.search(r"lune|lunaires?|lunar|moon", low))
     year = re.search(r"\b(20\d\d)\b", low)
     today = _dt.date.today()
+    res.volatile = True              # « dans 54 jours », the next one: depends on today
     events = ([(d, k, fr, en, True) for d, k, fr, en in _ECLIPSES_SOLAR] if solar or not lunar else []) + \
              ([(d, k, fr, en, False) for d, k, fr, en in _ECLIPSES_LUNAR] if lunar or not solar else [])
     events.sort()

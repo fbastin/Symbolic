@@ -227,6 +227,7 @@ def _flight(low, res):
     za, zb = _zone(_time_zone(ia)[0]), _zone(_time_zone(ib)[0])
     if za and zb:
         now = dt.datetime.now(dt.timezone.utc)
+        res.volatile = True              # summer time depends on today
         diff = (now.astimezone(zb).utcoffset() - now.astimezone(za).utcoffset()).total_seconds() / 3600
         res.add(T("Décalage horaire"), _t(T("%(b)s : %(d)s h par rapport à %(a)s", b=nb, a=na, d=("+" if diff >= 0 else "−") + _f(abs(diff)))))
     res.add(T("Remarque"), note(T("Distance orthodromique, vitesse de croisière moyenne 850 km/h, plus 30 min pour le décollage et "

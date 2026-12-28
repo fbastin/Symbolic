@@ -4255,5 +4255,16 @@ class VerifyToolTests(unittest.TestCase):
         self.assertIn("6", str(out["fr|pgcd(12, 18)"]))
 
 
+class TodayDependentTests(unittest.TestCase):
+    """Answers that depend on today's date are marked volatile: the server does not cache them and tools/golden.py only
+    checks them for errors (« dans 55 jours » became « dans 54 jours » after midnight and failed the CI)."""
+
+    def test_volatile(self):
+        for q, lang in (("next solar eclipse", "en"), ("prochaine éclipse de Lune", "fr"),
+                        ("15 h à Paris en heure de New York", "fr"), ("durée de vol de Paris à Tokyo", "fr")):
+            self.assertTrue(answer(q, lang).get("volatile"), q)
+        self.assertFalse(answer("2+2", "fr").get("volatile"))
+
+
 if __name__ == "__main__":
     unittest.main()
