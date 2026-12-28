@@ -12,6 +12,7 @@ import time
 from contextlib import contextmanager
 
 import sympy as sp
+from sympy.printing.latex import LatexPrinter
 from sympy import S, Symbol, oo
 
 from .. import i18n
@@ -74,10 +75,28 @@ def time_limit(seconds: float):
 
 # ================================================================== formatting
 
+def _is_fraction(b):
+    """An unevaluated quotient such as 3/4 or x/(y + 1): a product with a factor to a negative power."""
+    return (b.is_Mul and any(a.is_Pow and a.exp.is_negative for a in b.args)) or (b.is_Pow and b.exp.is_negative)
+
+
+class _LatexPrinter(LatexPrinter):
+    """SymPy prints an unevaluated 2/(3/4) as \\frac{2}{3 \\cdot \\frac{1}{4}}: keep a fraction under a fraction bar whole."""
+
+    def _print_Mul(self, expr):
+        nested = [a for a in expr.args if a.is_Pow and a.exp == -1 and _is_fraction(a.base)]
+        if not nested:
+            return super()._print_Mul(expr)
+        num = [a for a in expr.args if a not in nested]
+        num = sp.S.One if not num else num[0] if len(num) == 1 else sp.Mul(*num, evaluate=False)
+        den = nested[0].base if len(nested) == 1 else sp.Mul(*[a.base for a in nested], evaluate=False)
+        return r"\frac{%s}{%s}" % (self._print(num), self._print(den))
+
+
 def tex(e) -> str:
     if isinstance(e, str):
         return e
-    out = sp.latex(e, ln_notation=True)
+    out = _LatexPrinter({"ln_notation": True}).doprint(e)
     # artefact of unevaluated parsing: "1 \cdot \frac{1}{2}" -> "\frac{1}{2}"
     return re.sub(r"(?<![\w.}^_])1 \\cdot ", "", out)
 

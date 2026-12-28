@@ -4559,6 +4559,12 @@ class Round27MathTests(unittest.TestCase):
         self.assertFalse(out.get("error"), f"{q}: {out.get('error')}")
         return " | ".join(it.get("text", "") for p in out["pods"] for it in p["items"])
 
+    def test_fraction_under_a_fraction_bar(self):
+        # SymPy alone shows the unevaluated 2/(3/4) as 2 over 3·(1/4)
+        for q, want in (("2/(3/4)", r"\frac{2}{\frac{3}{4}}"), ("3/4 divisé par 5/6", r"\frac{\frac{3}{4}}{\frac{5}{6}}"),
+                        ("x/(3/4)", r"\frac{x}{\frac{3}{4}}"), ("3/4", r"\frac{3}{4}")):
+            self.assertEqual(answer(q)["pods"][0]["items"][0]["latex"], want, q)
+
     def first(self, q, lang="fr"):
         out = answer(q, lang)
         self.assertFalse(out.get("error"), f"{q}: {out.get('error')}")
