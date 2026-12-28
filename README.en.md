@@ -34,33 +34,38 @@ that, a query waits 10 s and then gets “server busy”), `--sandbox auto|requi
 
 Online: <https://www.slashbin.net/symbolic/> (see *Hosting on slashbin.net*).
 
-Tests: `python3 -m unittest -v`; the README examples: `python3 tools/check_readme.py`; reference
-answers: `python3 tools/golden.py check`, which reports any changed answer among more than 4,000 queries
-(`tests/golden.json`; `python3 tools/golden.py update` records a wanted change). GitHub runs them on
-every push to `main` (in parallel: `tools/run_tests.py` and `tools/golden.py check --readme`, in two halves with `--shard 0/2` and `--shard 1/2`), with the versions of Ubuntu 24.04's packages (`.github/ci-requirements.txt`, `.github/workflows/tests.yml`), and
-`deploy/deploy_slashbin.sh` publishes nothing if one of them fails. Faster on a multi-core machine:
-`python3 tools/run_tests.py` (the same tests, one class per process) and `python3 tools/golden.py check --readme`
-(the reference answers and the README examples in one pass). The deployment runs both through
-`python3 tools/verify.py`, which remembers the fingerprint of the files of a version that passed them: the same
-version, already checked in a working copy, is not computed again (`SYMBOLIC_FORCE_CHECKS=1` runs everything).
-GitHub also recomputes the reference answers with the engine's clock moved 200 days ahead
-(`python3 tools/golden.py check --shift-days 200`): an answer that then changes must be marked as depending on
-today (`res.volatile = True`), or the server would keep a stale value in its cache.
+### Tests
+
+* `python3 tools/run_tests.py`: the end-to-end tests, one class per process on every core
+  (`python3 -m unittest -v` runs the same ones, one at a time).
+* `python3 tools/golden.py check --readme`: the reference answers, more than 4,000 queries (`tests/golden.json`),
+  and every example of the READMEs and of `docs/`. Any changed answer is reported;
+  `python3 tools/golden.py update` records a wanted change.
+* `python3 tools/golden.py check --shift-days 200`: the same answers, with the engine's clock moved 200 days ahead.
+  An answer that then changes depends on today's date: it must be marked `res.volatile = True`, or the server would
+  keep a stale value in its cache.
+* `python3 tools/verify.py` runs the first two and remembers the fingerprint of the files of a version that passed
+  them: the same version is not checked twice (`SYMBOLIC_FORCE_CHECKS=1` runs everything).
+  `deploy/deploy_slashbin.sh` publishes nothing if it fails.
+
+GitHub runs these three checks on every push to `main`, in parallel and each of the last two in two halves
+(`--shard 0/2`, `--shard 1/2`), with the versions of Ubuntu 24.04's packages (`.github/ci-requirements.txt`,
+`.github/workflows/tests.yml`).
 
 ## What it can do
 
-A few examples per theme; the full list, about 788 queries, is in [docs/examples.md](docs/examples.md).
+A few examples per theme; the full list, more than 900 queries, is in [docs/examples.md](docs/examples.md).
 
 | Area | Examples |
 |---|---|
 | Calculus | `x^3 - 3x`, `f(x) = x^2 + 1, f(3)`, `derivative of x^2 sin x`, `integrate sin(x)^2 from 0 to pi`, `limit of (1+1/n)^n as n -> oo`, `sum of 1/n^2 for n from 1 to oo` |
 | Algebra and equations | `solve x^3 - 6x^2 + 11x - 6 = 0`, `truth table of p and (q or not r)`, `{1, 2, 3} ∪ {3, 4}`, `factor x^4 - 1`, `divide x^3 - 2x^2 + 4 by x - 3`, `[[2,1],[1,3]]` |
 | Geometry and plots | `area of a circle of radius 3 cm`, `distance from (1,2) to (4,6)`, `foci of the ellipse x^2/25 + y^2/9 = 1`, `convert 150 degrees to radians`, `plot sin(x), cos(x) from -pi to pi`, `plot sin(x) cos(y) in 3D` |
-| Numbers | `360`, `highest common factor of 84 and 120`, `divide (2 + 3i)/(1 - i)`, `17^100 mod 13`, `primitive root mod 7`, `3.75 in words` |
+| Numbers | `360`, `highest common factor of 84 and 120`, `(2 + 3i)/(1 - i)`, `17^100 mod 13`, `primitive root mod 7`, `3.75 in words` |
 | Probability and statistics | `statistics of 2, 4, 4, 4, 5, 5, 7, 9`, `linear regression of (1, 2), (2, 4), (3, 5), (4, 4), (5, 6)`, `P(X = 3) for X ~ B(10, 0.5)`, `probability of rolling 7 with two dice`, `10 choose 3`, `permutation (1 2 3)(2 3)` |
 | Numerical methods and computing | `y'' + sin(y) = 0, y(0) = 1, y'(0) = 0 numerically from 0 to 10`, `newton's method for x^3 - 2 = 0`, `fixed point of cos(x)`, `maximize 3x + 2y subject to x + y <= 4, x + 3y <= 6, x >= 0, y >= 0`, `simplex method max z = 3x + 5y s.t. x <= 4, 2y <= 12, 3x + 2y <= 18`, `Gaussian elimination x + y + z = 6, 2x - y + z = 3, x + 2y - z = 2` |
 | Science | `kinetic energy of a 2 kg mass at 3 m/s`, `speed of light`, `molar mass of CuSO4·5H2O`, `wavelength of a 440 Hz sound in air`, `RC time constant R = 10 kΩ, C = 100 µF`, `Bernoulli equation v1 = 2 m/s v2 = 6 m/s P1 = 200 kPa` |
-| Finance and business | `15% tip on 80`, `compound interest 1000 at 5% for 10 years`, `NPV of -1000, 300, 400, 500 at 5%`, `bond price face 1000 coupon 5% 10 years yield 6%`, `net present value 1000 per year 5 years 8%`, `increase 80 by 15%` |
+| Finance and business | `15% tip on 80`, `compound interest 1000 at 5% for 10 years`, `NPV of -1000, 300, 400, 500 at 5%`, `bond price face 1000 coupon 5% 10 years yield 6%`, `present value of 1000 per year for 5 years at 8%`, `increase 80 by 15%` |
 | Everyday life | `100 km/h to m/s`, `what day of the week was July 4, 1776`, `business days between January 1 2027 and March 31 2027 in the US`, `BMI for 70 kg and 1.75 m`, `paint for a wall 12 ft by 8 ft two coats`, `due date last period March 1 2027` |
 | Homework | `find the derivative of f(x) = (2x + 1)/(x - 3)`, `u_0 = 2, u_{n+1} = sqrt(u_n + 6), limit`, `v_n = u_n - 4 where u_{n+1} = 0.5 u_n + 2, show that v is geometric`, `equation of the plane through (1, 0, 0) with normal vector (1, 2, 3)`, `average annual growth rate for a 50 % increase over 5 years`, `substitution u = sqrt(x) in the integral of 1/(1 + sqrt(x))` |
 | Geography | `capital of Australia`, `population of Nigeria in 2050`, `distance from Paris to Tokyo`, `largest cities in Brazil`, `life expectancy in Japan`, `GDP per capita of Germany` |
@@ -72,8 +77,8 @@ récurrence que …`, `capitale de l'Australie`…): [docs/exemples.md](docs/exe
 
 Results that lend themselves to it carry a **Steps** button: it unfolds the
 working, written in the interface language, which you can follow one step at a
-time or show all at once. Adding “step by step”, “show steps”, « étape par
-étape » or « pas à pas » to the query opens this panel directly.
+time or show all at once. Adding “step by step”, “show steps”, “étape par
+étape”, “pas à pas” or “étapes:” to the query opens this panel directly.
 
 | Computation | Working shown |
 |---|---|
@@ -139,7 +144,7 @@ symbolic/
   server.py     HTTP server (stdlib) + isolated execution of the queries
   static/       web interface (index.html, i18n.js, app.js, plot.js, style.css)
 tests/          end-to-end tests of the engine, the confinement and the translations
-tools/          check_readme.py: runs every example of both READMEs through the engine;
+tools/          check_readme.py: runs every example of both READMEs and of docs/ through the engine;
                 golden.py: compares the answers with those of tests/golden.json;
                 run_tests.py: the unit tests on every core;
                 verify.py: run_tests.py then golden.py check --readme, once per version of the files;

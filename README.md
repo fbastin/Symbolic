@@ -35,22 +35,27 @@ requête attend 10 s puis reçoit « serveur occupé »), `--sandbox auto|requir
 
 En ligne : <https://www.slashbin.net/symbolic/> (voir *Publication sur slashbin.net*).
 
-Tests : `python3 -m unittest -v` ; exemples des README : `python3 tools/check_readme.py` ; réponses de
-référence : `python3 tools/golden.py check`, qui signale toute réponse changée parmi plus de 4 000 requêtes
-(`tests/golden.json` ; `python3 tools/golden.py update` enregistre un changement voulu). GitHub les lance
-à chaque envoi sur `main` (en parallèle : `tools/run_tests.py` et `tools/golden.py check --readme`, en deux moitiés avec `--shard 0/2` et `--shard 1/2`), avec les versions des paquets d'Ubuntu 24.04 (`.github/ci-requirements.txt`, `.github/workflows/tests.yml`), et
-`deploy/deploy_slashbin.sh` ne publie rien si l'un d'eux échoue. Plus rapides sur une machine à plusieurs cœurs :
-`python3 tools/run_tests.py` (les mêmes tests, une classe par processus) et `python3 tools/golden.py check --readme`
-(les réponses de référence et les exemples des README en un seul passage). La publication lance les deux par
-`python3 tools/verify.py`, qui retient l'empreinte des fichiers d'une version qui les a passés : la même version,
-déjà vérifiée dans une copie de travail, n'est pas recalculée (`SYMBOLIC_FORCE_CHECKS=1` pour tout relancer).
-GitHub refait aussi les réponses de référence en avançant l'horloge du moteur de 200 jours
-(`python3 tools/golden.py check --shift-days 200`) : une réponse qui change alors doit être marquée comme dépendant
-de la date (`res.volatile = True`), sinon le serveur garderait en cache une valeur périmée.
+### Tests
+
+* `python3 tools/run_tests.py` : les tests de bout en bout, une classe par processus sur tous les cœurs
+  (`python3 -m unittest -v` lance les mêmes, un à un).
+* `python3 tools/golden.py check --readme` : les réponses de référence, plus de 4 000 requêtes
+  (`tests/golden.json`), et tous les exemples des README et de `docs/`. Toute réponse changée est signalée ;
+  `python3 tools/golden.py update` enregistre un changement voulu.
+* `python3 tools/golden.py check --shift-days 200` : les mêmes réponses, l'horloge du moteur avancée de 200 jours.
+  Une réponse qui change alors dépend de la date du jour : elle doit être marquée `res.volatile = True`, sinon le
+  serveur garderait en cache une valeur périmée.
+* `python3 tools/verify.py` lance les deux premiers et retient l'empreinte des fichiers d'une version qui les a
+  passés : la même version n'est pas vérifiée deux fois (`SYMBOLIC_FORCE_CHECKS=1` pour tout relancer).
+  `deploy/deploy_slashbin.sh` ne publie rien s'il échoue.
+
+GitHub lance ces trois vérifications à chaque envoi sur `main`, en parallèle et chacune des deux dernières en deux
+moitiés (`--shard 0/2`, `--shard 1/2`), avec les versions des paquets d'Ubuntu 24.04
+(`.github/ci-requirements.txt`, `.github/workflows/tests.yml`).
 
 ## Ce qu'il sait faire
 
-Quelques exemples par thème ; la liste complète, environ 1040 requêtes, est dans [docs/exemples.md](docs/exemples.md).
+Quelques exemples par thème ; la liste complète, plus de 1 200 requêtes, est dans [docs/exemples.md](docs/exemples.md).
 
 | Domaine | Exemples |
 |---|---|
@@ -63,7 +68,7 @@ Quelques exemples par thème ; la liste complète, environ 1040 requêtes, est d
 | Sciences | `énergie cinétique de 2 kg à 3 m/s`, `vitesse de la lumière`, `masse molaire de CuSO4·5H2O`, `force gravitationnelle entre la Terre et la Lune`, `configuration électronique du fer`, `longueur d'onde d'un son de 440 Hz dans l'air` |
 | Finance et gestion | `15 % de 80`, `intérêts composés 1000 € à 5 % pendant 10 ans`, `valeur actuelle nette des flux -1000, 300, 400, 500 à 5 %`, `prix d'une obligation de nominal 1000, coupon 5 %, 10 ans, taux 6 %`, `valeur actuelle de 1000 € par an pendant 5 ans à 8 %`, `augmentation de 20 % de 50` |
 | Vie courante | `100 km/h en m/s`, `quel jour de la semaine était le 14 juillet 1789`, `nombre de jours ouvrés entre le 1er mars 2027 et le 30 avril 2027`, `10 % de 10 % de 1000`, `prix après une remise de 20 % sur 45 €`, `peinture pour 3 murs de 4 m x 2,5 m` |
-| Exercices et devoirs | `Soit f(x) = x^3 - 3x + 1. Calculer f'(x).`, `verify the identity tan(x) + cot(x) = sec(x)csc(x)`, `Résoudre dans R l'équation x^2 - 5x + 6 = 0.`, `montrer que f(x) = x^3 + x est croissante`, `pour quelles valeurs de m l'équation x^2 + mx + 1 = 0 a-t-elle deux solutions`, `résoudre cos(x) = -1 sur ]-π, π]` |
+| Exercices et devoirs | `Soit f(x) = x^3 - 3x + 1. Calculer f'(x).`, `vérifier l'identité tan(x) + cot(x) = sec(x)csc(x)`, `Résoudre dans R l'équation x^2 - 5x + 6 = 0.`, `montrer que f(x) = x^3 + x est croissante`, `pour quelles valeurs de m l'équation x^2 + mx + 1 = 0 a-t-elle deux solutions`, `résoudre cos(x) = -1 sur ]-π, π]` |
 | Géographie | `capitale de l'Australie`, `capitale de l'Afrique du Sud`, `Ottawa est la capitale de quel pays`, `population du Nigeria en 2050`, `population mondiale`, `nombre d'habitants de Lyon` |
 
 ### Solutions étape par étape
@@ -138,7 +143,7 @@ symbolic/
   server.py     serveur HTTP (stdlib) + exécution isolée des requêtes
   static/       interface web (index.html, i18n.js, app.js, plot.js, style.css)
 tests/          tests de bout en bout du moteur, du confinement et des traductions
-tools/          check_readme.py : passe chaque exemple des deux README au moteur ;
+tools/          check_readme.py : passe au moteur chaque exemple des deux README et de docs/ ;
                 golden.py : compare les réponses à celles de tests/golden.json ;
                 run_tests.py : les tests unitaires sur tous les cœurs ;
                 verify.py : run_tests.py puis golden.py check --readme, une fois par version des fichiers ;
