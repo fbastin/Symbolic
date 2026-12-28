@@ -1,0 +1,6 @@
+# The versions of Ubuntu 24.04's packages (python3-sympy, -numpy, -scipy, -mpmath), which slashbin.net runs:
+# GitHub installs these wheels from its pip cache in seconds instead of the Ubuntu packages from a mirror.
+sympy==1.12
+numpy==1.26.4
+scipy==1.11.4
+mpmath==1.2.1

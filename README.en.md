@@ -37,7 +37,7 @@ Online: <https://www.slashbin.net/symbolic/> (see *Hosting on slashbin.net*).
 Tests: `python3 -m unittest -v`; the README examples: `python3 tools/check_readme.py`; reference
 answers: `python3 tools/golden.py check`, which reports any changed answer among more than 4,000 queries
 (`tests/golden.json`; `python3 tools/golden.py update` records a wanted change). GitHub runs them on
-every push to `main` (in parallel: `tools/run_tests.py` and `tools/golden.py check --readme`, in two halves with `--shard 0/2` and `--shard 1/2`), with Ubuntu 24.04's packages (`.github/workflows/tests.yml`), and
+every push to `main` (in parallel: `tools/run_tests.py` and `tools/golden.py check --readme`, in two halves with `--shard 0/2` and `--shard 1/2`), with the versions of Ubuntu 24.04's packages (`.github/ci-requirements.txt`, `.github/workflows/tests.yml`), and
 `deploy/deploy_slashbin.sh` publishes nothing if one of them fails. Faster on a multi-core machine:
 `python3 tools/run_tests.py` (the same tests, one class per process) and `python3 tools/golden.py check --readme`
 (the reference answers and the README examples in one pass). The deployment runs both through
