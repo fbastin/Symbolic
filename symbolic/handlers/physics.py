@@ -2343,7 +2343,6 @@ def _eclipses(low, res):
     lunar = bool(re.search(r"lune|lunaires?|lunar|moon", low))
     year = re.search(r"\b(20\d\d)\b", low)
     today = _dt.date.today()
-    res.volatile = True              # « dans 54 jours », the next one: depends on today
     events = ([(d, k, fr, en, True) for d, k, fr, en in _ECLIPSES_SOLAR] if solar or not lunar else []) + \
              ([(d, k, fr, en, False) for d, k, fr, en in _ECLIPSES_LUNAR] if lunar or not solar else [])
     events.sort()
@@ -2354,6 +2353,7 @@ def _eclipses(low, res):
         chosen = [e for e in events if e[0][0] == y]
         title = T("Éclipses en %(y)s", y=y)
     else:
+        res.volatile = True          # « dans 54 jours », the next one: depends on today (a given year's table does not)
         chosen = [e for e in events if _dt.date(*e[0]) >= today]
         if not chosen:
             raise ParseError(T("Table des éclipses disponible de 2026 à 2030."))

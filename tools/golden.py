@@ -4,12 +4,15 @@
     python3 tools/golden.py update             # record the current answers (after checking the changes are wanted)
     python3 tools/golden.py add fr 'query' ... # add queries to the reference set
     python3 tools/golden.py check --readme     # also the checks of tools/check_readme.py, on the same answers
+    python3 tools/golden.py check --shift-days 200   # as if today were 200 days (and 7 h 13 min) later
 
 
 The reference set holds the queries of tests/golden.json, plus every example of the web interface
 (static/i18n.js) and of the READMEs: a new example without a reference answer fails the check. Each answer
 is kept as a digest: the error, or the title of each panel and the text of its first items, with long
 decimals rounded to 8 significant digits. Answers that depend on today's date are only checked for errors.
+--shift-days moves the engine's clock: an answer that then changes without being marked as depending on today
+(res.volatile) would also go stale in the server's cache.
 A panel cut short by the time limit, on either side, is left out of the comparison.
 """
 
@@ -77,6 +80,40 @@ def _worker(conn):
         if task is None:
             return
         conn.send(_answer_one(*task))
+
+
+SHIFT_HOURS = 7.22               # with --shift-days: the clock moves this much more, so the time of day changes too
+
+
+def shift_clock(days):
+    """Make datetime.date.today() and datetime.datetime.now() answer ``days`` days (and SHIFT_HOURS hours) later. The
+    handlers import the datetime module and look these up when called: patching the module is enough."""
+    import datetime
+    real_date, real_datetime = datetime.date, datetime.datetime
+    delta = datetime.timedelta(days=days, hours=SHIFT_HOURS)
+
+    class ShiftedDateTime(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            t = real_datetime.now(datetime.timezone.utc) + delta
+            t = t.astimezone(tz) if tz is not None else t.astimezone().replace(tzinfo=None)
+            return cls(t.year, t.month, t.day, t.hour, t.minute, t.second, t.microsecond, t.tzinfo)
+
+        @classmethod
+        def today(cls):
+            return cls.now()
+
+        @classmethod
+        def utcnow(cls):
+            return cls.now(datetime.timezone.utc).replace(tzinfo=None)
+
+    class ShiftedDate(real_date):
+        @classmethod
+        def today(cls):
+            t = ShiftedDateTime.now()
+            return cls(t.year, t.month, t.day)
+
+    datetime.date, datetime.datetime = ShiftedDate, ShiftedDateTime
 
 
 RECYCLE = 150                   # queries per worker before a fresh one (bounds memory and any state a query leaves)
@@ -204,8 +241,20 @@ def main(argv):
             print(("✗ " if d.get("error") else "✓ ") + key + (f": {d['error']}" if d.get("error") else ""))
         save({**golden, **new})
         return 0
-    with_readme = "--readme" in argv[1:]
-    if command not in ("check", "update") or any(a != "--readme" for a in argv[1:]):
+    args = argv[1:]
+    shift = None
+    if "--shift-days" in args:
+        k = args.index("--shift-days")
+        try:
+            shift = float(args[k + 1])
+        except (IndexError, ValueError):
+            sys.exit(__doc__)
+        del args[k:k + 2]
+        if command != "check":
+            sys.exit("--shift-days: only with check (the references are recorded at the real date)")
+        shift_clock(shift)
+    with_readme = "--readme" in args
+    if command not in ("check", "update") or any(a != "--readme" for a in args):
         sys.exit(__doc__)
     keys = [tuple(k.split("|", 1)) for k in golden]
     queries = list(dict.fromkeys(keys + examples()))
@@ -232,6 +281,9 @@ def main(argv):
         save(current)
         print(f"{GOLDEN.relative_to(ROOT)} updated")
         return 0
+    if changed and shift is not None:
+        print("These answers depend on today's date: mark them with res.volatile = True")
+        return 1
     if changed or missing:
         print("If these changes are wanted: python3 tools/golden.py update")
         return 1

@@ -1,6 +1,8 @@
 """End-to-end tests of the query engine (run: python3 -m unittest -v)."""
 
+import pathlib
 import re
+import sys
 import unittest
 
 from symbolic.engine import answer
@@ -4264,6 +4266,20 @@ class TodayDependentTests(unittest.TestCase):
                         ("15 h à Paris en heure de New York", "fr"), ("durée de vol de Paris à Tokyo", "fr")):
             self.assertTrue(answer(q, lang).get("volatile"), q)
         self.assertFalse(answer("2+2", "fr").get("volatile"))
+        self.assertFalse(answer("éclipses en 2027", "fr").get("volatile"))     # a given year's table stays the same
+
+    def test_shifted_clock(self):
+        """tools/golden.py --shift-days moves the engine's clock (in a separate process: the patch is global)."""
+        import subprocess
+        code = ("import sys, datetime; sys.path[:0] = ['tools', '.']; import golden; real = datetime.date.today(); "
+                "golden.shift_clock(200); from symbolic.engine import answer; "
+                "print((datetime.date.today() - real).days, [p for p in answer('next solar eclipse', 'en')['pods'] if p['title'] == 'Next eclipse'][0]['items'][1]['text'])")
+        root = pathlib.Path(__file__).resolve().parent.parent
+        days, rest = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, check=True).stdout.split(" ", 1)
+        self.assertIn(days, ("200", "201"))         # 201 when the 7 h 13 min extra cross midnight
+        self.assertRegex(rest, r"^in \d+ days")
+        now = next(p for p in answer("next solar eclipse", "en")["pods"] if p["title"] == "Next eclipse")
+        self.assertNotEqual(rest, now["items"][1]["text"] + "\n")
 
 
 if __name__ == "__main__":

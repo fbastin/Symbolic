@@ -44,6 +44,9 @@ trois à chaque envoi sur `main`, avec les paquets d'Ubuntu 24.04 (`.github/work
 (les réponses de référence et les exemples des README en un seul passage). La publication lance les deux par
 `python3 tools/verify.py`, qui retient l'empreinte des fichiers d'une version qui les a passés : la même version,
 déjà vérifiée dans une copie de travail, n'est pas recalculée (`SYMBOLIC_FORCE_CHECKS=1` pour tout relancer).
+GitHub refait aussi les réponses de référence en avançant l'horloge du moteur de 200 jours
+(`python3 tools/golden.py check --shift-days 200`) : une réponse qui change alors doit être marquée comme dépendant
+de la date (`res.volatile = True`), sinon le serveur garderait en cache une valeur périmée.
 
 ## Ce qu'il sait faire
 

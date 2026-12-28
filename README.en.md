@@ -43,6 +43,9 @@ every push to `main`, with Ubuntu 24.04's packages (`.github/workflows/tests.yml
 (the reference answers and the README examples in one pass). The deployment runs both through
 `python3 tools/verify.py`, which remembers the fingerprint of the files of a version that passed them: the same
 version, already checked in a working copy, is not computed again (`SYMBOLIC_FORCE_CHECKS=1` runs everything).
+GitHub also recomputes the reference answers with the engine's clock moved 200 days ahead
+(`python3 tools/golden.py check --shift-days 200`): an answer that then changes must be marked as depending on
+today (`res.volatile = True`), or the server would keep a stale value in its cache.
 
 ## What it can do
 

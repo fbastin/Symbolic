@@ -39,3 +39,17 @@ jobs:
           sudo apt-get install -y --no-install-recommends python3-sympy python3-numpy python3-scipy python3-mpmath
       - name: Reference answers
         run: /usr/bin/python3 tools/golden.py check
+
+  dates:
+    # The same answers with the engine's clock 200 days ahead: one that changes depends on today's date and must be
+    # marked volatile (the server would cache it, and the golden job would fail on the next day).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install SymPy, NumPy, SciPy, mpmath (Ubuntu packages)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-sympy python3-numpy python3-scipy python3-mpmath
+      - name: Reference answers, 200 days later
+        run: /usr/bin/python3 tools/golden.py check --shift-days 200
