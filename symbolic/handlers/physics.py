@@ -111,7 +111,15 @@ def handle_units(q, res):
     else:
         res.interpretation(rf"{unit_label(source)} \;\to\; {tl}", f"{unit_text(source)} → {tt}")
     s, exact = num_str(ratio, 10)
-    items = [item(latex=f"{'' if exact else chr(92) + 'approx '}{s}\\;{tl}", text=f"{'' if exact else '≈ '}{s} {tt}")]
+    if ratio != 0 and (abs(ratio) < sp.Rational(1, 10**4) or abs(ratio) >= 10**15 and not ratio.is_Integer):     # 1 eV -> 1.602176634 × 10^-19 J
+        exact = False
+        if ratio.is_Rational and set(sp.factorint(ratio.q)) <= {2, 5}:
+            k = max(sp.multiplicity(2, ratio.q), sp.multiplicity(5, ratio.q))
+            exact = len(str(abs(ratio.p) * 10**k // ratio.q).strip("0")) <= 10
+        sl, s = sci(ratio, 10)
+    else:
+        sl = s
+    items = [item(latex=f"{'' if exact else chr(92) + 'approx '}{sl}\\;{tl}", text=f"{'' if exact else '≈ '}{s} {tt}")]
     if ratio.is_Rational and ratio.q != 1 and ratio.q < 10**6:
         items.append(item(latex=f"{tex(ratio)}\\;{tl}", text=f"{ratio} {tt}", caption=T("Valeur exacte")))
     res.add(T("Résultat"), items, primary=True)
@@ -502,9 +510,18 @@ def handle_physics(q, res):
             raise ParseError(T("La durée ne peut pas être nulle."))
         v = d / t
         _phys_interp(res, T("vitesse moyenne"), raw, [('d', 'l'), ('t', 't')])
-        _phys_pods(res, T("Vitesse moyenne"), r"v = \frac{d}{t}", "v = d / t", rf"v = \frac{{{_sci(d)[0]}}}{{{_sci(t)[0]}}}", v,
-                   r"\mathrm{m/s}", "m/s", [_q(v * sp.Rational(18, 5), r"\mathrm{km/h}", "km/h"),
-                                           _q(v / sp.Rational("0.44704"), r"\mathrm{mph}", "mph")])
+        units = [(v, r"\mathrm{m/s}", "m/s"), (v * sp.Rational(18, 5), r"\mathrm{km/h}", "km/h"),
+                 (v / sp.Rational("0.44704"), r"\mathrm{mph}", "mph")]
+        dl = raw["l"][0].lower()
+        asked = re.search(r"\b(?:en|in)\s+(km\s*/\s*h|mph|m\s*/\s*s)\b", low)
+        if asked:
+            first = 1 if asked.group(1).startswith("k") else 2 if asked.group(1) == "mph" else 0
+        else:
+            first = 2 if re.search(r"\bmi\b|\bmiles?\b|\bmilles?\b", dl) else 1 if re.search(r"\bkm\b|kilom", dl) else 0
+        units.insert(0, units.pop(first))                       # 150 km in 1 h 30: 100 km/h first, m/s next
+        w, ut, ux = units[0]
+        _phys_pods(res, T("Vitesse moyenne"), r"v = \frac{d}{t}", "v = d / t", rf"v = \frac{{{_sci(d)[0]}}}{{{_sci(t)[0]}}}" if not first else "v",
+                   w, ut, ux, [_q(*x) for x in units[1:]])
         return True
     if re.search(r"distance\s+(?:parcourue|travell?ed|covered)", low):
         v, t = _one(vals, "v", T("vitesse")), _one(vals, "t", T("durée"))
@@ -861,8 +878,8 @@ def handle_physics_more(q, res):
                                            caption=T("au-delà, réflexion totale")))
         return True
     # ---- thin lens
-    if re.search(r"lentille|lens", low) and re.search(r"focale|focal", low) and len(vals.get("l", [])) >= 2:
-        mf = re.search(r"(?:focale|focal\s+length)\s*(?:de|of|=|:|f\s*=)?\s*(-?\d+(?:\.\d+)?)\s*(cm|mm|m)\b", low)
+    if re.search(r"lentille|lens", low) and re.search(r"focale|focal|\bf\s*=", low) and len(vals.get("l", [])) >= 2:
+        mf = re.search(r"(?:focale|focal\s+length|\bf(?=\s*=))\s*(?:de|of|=|:|f\s*=)?\s*(-?\d+(?:\.\d+)?)\s*(cm|mm|m)\b", low)
         mo = re.search(r"(?:objet|object)\s*(?:situ[eé]\s+)?(?:à|a|at|placed\s+at|plac[eé]\s+à)?\s*(-?\d+(?:\.\d+)?)\s*(cm|mm|m)\b", low)
         if not mf or not mo:
             raise ParseError(T("Donnez la focale et la distance de l'objet, par ex. « lentille de focale 10 cm, objet à 30 cm »."))
@@ -944,7 +961,8 @@ def handle_physics_more(q, res):
         return True
     # ---- heat: Q = m c ΔT
     if re.search(r"chaleur|[eé]nergie\s+(?:n[eé]cessaire\s+)?pour\s+(?:chauffer|r[eé]chauffer|porter)|chauffer|\bheat\b|warm|"
-                 r"capacit[eé]\s+thermique", low) and "m" in vals and not re.search(r"entropi|entropy", low):
+                 r"capacit[eé]\s+thermique", low) and ("m" in vals or "V" in vals and re.search(r"\beau\b|\bwater\b", low)) \
+            and not re.search(r"entropi|entropy", low):
         temps = _temperatures(re.sub(r"(?<![\w.])(\d+(?:\.\d+)?)\s+(?=(?:à|a|to)\s+-?\d+(?:\.\d+)?\s*°)", r"\1 °C ", q))
         mdt = re.search(r"(?:de|by|d'un\s+[eé]cart\s+de|of)\s+(\d+(?:\.\d+)?)\s*(?:°\s*c|k|degr[eé]s?|degrees?)\b", low)
         if len(temps) >= 2:
@@ -956,13 +974,16 @@ def handle_physics_more(q, res):
         subst = next((k for k in sorted(_SPECIFIC_HEAT, key=len, reverse=True) if re.search(rf"\b{k}\b", low)), None)
         if subst is None:
             raise ParseError(T("Précisez la substance (eau, fer, cuivre, aluminium…)."))
-        c, m = _SPECIFIC_HEAT[subst], vals["m"][0]
+        by_volume = "m" not in vals                     # 1 L of water ≈ 1 kg
+        c, m = _SPECIFIC_HEAT[subst], (vals["V"][0] * 1000 if by_volume else vals["m"][0])
         Q = m * c * dT
-        _phys_interp(res, T("chaleur"), raw, [("m", "m")], f"{subst}, ΔT = {_sci(dT)[1]} K")
+        _phys_interp(res, T("chaleur"), raw, [("V", "V")] if by_volume else [("m", "m")],
+                     (f"m ≈ {_sci(m)[1]} kg, " if by_volume else "") + f"{subst}, ΔT = {_sci(dT)[1]} K")
         _phys_pods(res, T("Énergie thermique"), r"Q = m\, c\, \Delta T", "Q = m c ΔT",
                    rf"Q = {_sci(m)[0]} \times {c} \times {_sci(dT)[0]}", Q, r"\mathrm{J}", "J",
                    [_q(Q / 1000, r"\mathrm{kJ}", "kJ"), _q(Q / 3600000, r"\mathrm{kWh}", "kWh"),
-                    _q(Q / 4184, r"\mathrm{kcal}", "kcal"), note(T("c = %(c)s J/(kg·K) (%(s)s)", c=c, s=subst))])
+                    _q(Q / 4184, r"\mathrm{kcal}", "kcal"), note(T("c = %(c)s J/(kg·K) (%(s)s)", c=c, s=subst))]
+                   + ([note(T("Masse de l'eau : 1 L ≈ 1 kg (masse volumique ≈ 1000 kg/m³)."))] if by_volume else []))
         return True
     # ---- radioactive decay
     if re.search(r"demi[- ]vie|half[- ]life|radioacti|d[eé]croissance|decay|carbone\s*14|carbon\s*14|radiocarbon", low) and \
@@ -1049,7 +1070,8 @@ def handle_physics_more(q, res):
                    r"\mathrm{J}", "J", [] if ang else [note(T("Force parallèle au déplacement (θ = 0)."))])
         return True
     # ---- electric power, energy consumed, mechanical power
-    if re.search(r"[eé]nergie\s+(?:consomm[eé]e|[eé]lectrique\s+consomm[eé]e)|energy\s+(?:used|consumed)|consommation\s+d'[eé]nergie", low) \
+    if re.search(r"[eé]nergie\s+(?:consomm[eé]e|[eé]lectrique\s+consomm[eé]e)|energy\s+(?:used|consumed)|consommation\s+d'[eé]nergie|"
+                 r"consommation\s+(?:[eé]lectrique\s+)?(?:d'un|de\s+l'|du)\s*appareil|(?:energy|power)\s+consumption\s+of\s+an?\s+(?:\S+\s+)?appliance", low) \
             and "P" in vals and "t" in vals:
         P, t = vals["P"][0], vals["t"][0]
         E = P * t
@@ -1171,14 +1193,17 @@ def handle_physics_lycee(q, res):
     # ---- wavelength, frequency, period of a wave: λ = v / f = v T
     if re.search(r"longueur\s+d'onde|wavelength", low) and re.search(
             r"\bson\b|sonore|ultra-?sons?|sound|ultrasound|acousti|onde\s+radio|radio\s+wave|c[eé]l[eé]rit[eé]|\bspeed\b|\bvitesse\b|"
-            r"\bcorde\b|\bstring\b|houle|vague|\bwave\b|\bonde\b", low) and ("f" in vals or "t" in vals) and \
+            r"\bcorde\b|\bstring\b|houle|vague|\bwave\b|\bonde\b|^(?:the\s+)?wavelength\s+(?:of|at|for)\s+\d", low) and ("f" in vals or "t" in vals) and \
             not re.search(r"photon|lumi[eè]re|light|radiation|rayonnement", low):
         f = vals["f"][0] if "f" in vals else 1 / vals["t"][0]
         given_v = [v for v in vals.get("v", [])]
         medium = next((k for k in _SOUND_SPEED if re.search(rf"\b{k}\b", low)), None)
         if given_v:
             v, vnote = given_v[0], None
-        elif re.search(r"radio|[eé]lectromagn|electromagn", low):
+        elif re.search(r"radio|[eé]lectromagn|electromagn", low) or (
+                not medium and f >= 20000 and not re.search(r"\bsons?\b|sonore|ultra-?sons?|sound|acousti|\bcorde\b|\bstring\b|"
+                                                             r"houle|vague|ocean|water\s+wave", low)):
+            # 100 MHz without a medium is a radio wave, not a sound: above 20 kHz only « ultrason » means sound
             v, vnote = _C, T("onde électromagnétique : v = c")
         else:
             v = sp.Integer(_SOUND_SPEED[medium or "air"])
@@ -1556,6 +1581,21 @@ def handle_physics_modern(q, res):
     if re.search(r"de\s+broglie", low):
         part = next((p for p in _PARTICLE_MASS if re.search(p, low)), None)
         mass = _PARTICLE_MASS[part] if part else (vals["m"][0] if "m" in vals else None)
+        if mass is not None and "v" not in vals and len(vals.get("E", [])) == 1:      # « d'un électron à 100 eV »: kinetic energy
+            Ek = vals["E"][0]
+            mc2 = mass * _C**2
+            p = sp.sqrt(Ek**2 + 2 * Ek * mc2) / _C
+            lam = _H_PLANCK / p
+            _interp_parts(res, T("longueur d'onde de de Broglie"), [("m", {"electron": T("électron"), "proton": "proton", "neutron": "neutron"}.get(part, raw.get("m", [""])[0])),
+                                                                    ("E_c", raw["E"][0])])
+            slow = Ek < mc2 / 1000
+            _phys_pods(res, T("Longueur d'onde"), r"\lambda = \frac{h}{p} = \frac{h c}{\sqrt{E_c^2 + 2 E_c m c^2}}",
+                       "λ = h / p = h c / √(Ec² + 2 Ec m c²)", r"\lambda", sp.N(lam, 15), r"\mathrm{m}", "m",
+                       [_q(sp.N(lam * 10**9, 15), r"\mathrm{nm}", "nm"), _q(sp.N(lam * 10**10, 15), r"\text{Å}", "Å"),
+                        _q(sp.N(p, 15), r"\mathrm{kg\,m/s}", "kg·m/s", caption=T("quantité de mouvement p")),
+                        note(T("Ec ≪ m c² : la formule non relativiste λ ≈ h / √(2 m Ec) donne presque la même valeur.") if slow else
+                             T("Formule relativiste : Ec n'est pas petite devant m c²."))])
+            return True
         if mass is None or "v" not in vals:
             raise ParseError(T("Donnez la particule (ou la masse) et la vitesse, par ex. « longueur d'onde de de Broglie d'un électron à 1000 m/s »."))
         v = vals["v"][0]
@@ -1604,7 +1644,8 @@ def handle_physics_modern(q, res):
                    [_q(sp.N(2 * sp.pi * f, 15), r"\mathrm{rad/s}", "rad/s", caption=T("pulsation ω₀ = 1/√(LC)")),
                     _q(sp.N(1 / f, 15), r"\mathrm{s}", "s", caption=T("période T₀ = 2π √(LC)"))])
         return True
-    if re.search(r"energie\s+(?:stockee|emmagasinee|electrique)?\s*(?:dans|d'un)\s+(?:un\s+)?condensateur|energy\s+(?:stored\s+)?in\s+(?:a|the)\s+.*capacitor|capacitor\s+energy", low) \
+    if re.search(r"energie\s+(?:stockee|emmagasinee|electrique)?\s*(?:dans|d'un)\s+(?:un\s+)?condensateur|energy\s+(?:stored\s+)?in\s+(?:a|the)\s+.*capacitor|capacitor\s+energy|"
+                 r"^condensateur\b.*\benergie(?:\s+stockee)?$|^capacitor\b.*\benergy$", low) \
             and (mc or re.search(r"(\d+(?:\.\d+)?)\s*(µF|μF|uF|nF|pF|mF)\b", q)) and "U" in vals:
         mc = mc or re.search(r"(\d+(?:\.\d+)?)\s*(µF|μF|uF|nF|pF|mF)\b", q)
         C = sp.Rational(mc.group(1)) * _CAPA_UNIT[mc.group(2).lower()]

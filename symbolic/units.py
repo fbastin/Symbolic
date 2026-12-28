@@ -250,7 +250,7 @@ def parse_quantity(text: str):
     for pat, name in ((r"\bcuill?[eè]res?\s+(?:a|à)\s+soupe\b", "cuillere_soupe"), (r"\bcuill?[eè]res?\s+(?:a|à)\s+caf[eé]\b", "cuillere_cafe"),
                       (r"\bmetric\s+tons?\b|\btonnes?\s+metriques?\b", "tonne"), (r"\blong\s+tons?\b", "long_ton"),
                       (r"\bshort\s+tons?\b", "ton"), (r"\bfl(?:uid)?\.?\s*(?:oz|ounces?)\b", "floz"),
-                      (r"\bmilles?\s+marins?\b|\bmiles?\s+marins?\b|\bmilles?\s+nautiques?\b|\bnautical\s+miles?\b", "mile_marin"),
+                      (r"\bmilles?\s+marins?\b|\bmiles?\s+marins?\b|\bmill?es?\s+nautiques?\b|\bnautical\s+miles?\b", "mile_marin"),
                       (r"\b(?:imperial|uk|british)\s+gallons?\b|\bgallons?\s+(?:imperiale?s?|uk)\b", "gallon_uk"),
                       (r"\bus\s+gallons?\b|\bgallons?\s+(?:us|americains?)\b", "gallon"),
                       (r"\b(?:imperial|uk|british)\s+pints?\b|\bpintes?\s+(?:imperiales?|anglaises?|uk)\b", "pint_uk"),
@@ -327,11 +327,25 @@ def try_unit_conversion(query: str):
     source = source.xreplace({f: Rational(str(f)) for f in source.atoms(sympy.Float)})   # 2.5 j -> 5/2 j, exact
     converted = convert_to(source, target)
     ratio = sympy.simplify(converted / target)
-    if ratio.is_Float and abs(ratio - round(ratio)) < 1e-9 * max(1, abs(ratio)):     # 1 siècle = 100.000 an (SymPy's year is a float)
-        ratio = sympy.Integer(round(ratio))
     if _has_units(ratio):
         raise ParseError(T("Unités incompatibles : les dimensions ne correspondent pas."))
+    if ratio.is_Float and ratio != 0 and not 1e-4 <= abs(ratio) < 1e15:   # 1 eV -> J: SymPy's factors are floats, their decimals exact
+        ratio = _exact_ratio(source, target, ratio)
+    if ratio.is_Float and 0.5 <= abs(ratio) < 1e12 and abs(ratio - round(ratio)) < 1e-9 * abs(ratio):   # 1 siècle = 100.000 an
+        ratio = sympy.Integer(round(ratio))
     return source, target, ratio
+
+
+def _exact_ratio(source, target, ratio):
+    """source / target as a Rational, every SymPy float factor read as the decimal it is written with."""
+    base = [u.meter, u.kilogram, u.second, u.ampere, u.kelvin, u.mole, u.candela]
+    try:
+        a, b = (convert_to(x, base) for x in (source, target))
+        a, b = (x.xreplace({f: Rational(str(f)) for f in x.atoms(sympy.Float)}) for x in (a, b))
+        r = sympy.simplify(a / b)
+    except Exception:
+        return ratio
+    return r if r.is_Rational and r != 0 and abs(float(r) - float(ratio)) <= 1e-9 * abs(float(ratio)) else ratio
 
 
 # Related units shown in the "Autres conversions" pod, grouped by dimension.

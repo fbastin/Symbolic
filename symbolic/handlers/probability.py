@@ -856,8 +856,10 @@ def handle_probability_extras(q, res):
     # hypergeometric distribution
     m = re.match(r"^(?:la\s+)?(?:loi\s+hyperg[eé]om[eé]trique|hypergeometric(?:\s+distribution)?)\s*(.*)$", q, re.I)
     if m:
-        args = dict((k.strip(), int(v)) for k, v in re.findall(r"\b(N|K|n)\s*=\s*(\d+)", m.group(1)))
+        args = dict((k.strip(), int(v)) for k, v in re.findall(r"\b(N|K|n|k)\s*=\s*(\d+)", m.group(1)))
         mt = re.search(r"P\s*\(\s*X\s*(=|<=|>=|<|>|≤|≥)\s*(\d+)\s*\)", m.group(1))
+        if mt is None and "k" in args:           # « N = 20, K = 5, n = 4, k = 2 »: P(X = k)
+            mt = re.match(r"(=)\s*(\d+)", f"= {args['k']}")
         if not {"N", "K", "n"} <= set(args):
             raise ParseError(T("Précisez N (population), K (succès) et n (tirages), par ex. « loi hypergéométrique N = 20, K = 5, n = 4 »."))
         N_, K_, n_ = args["N"], args["K"], args["n"]

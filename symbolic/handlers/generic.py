@@ -607,11 +607,14 @@ def _rational_pods(r, res):
         res.pod(T("Fractions égyptiennes"), egypt, budget=2)
 
 
-def _complex_pods(z, res):
+def _complex_pods(z, res, first=None):
+    """Algebraic, polar (exponential and trigonometric) forms of z; ``first`` ("exp", "trig", "polar") puts the
+    requested form first, as the primary result."""
     def alg():
         a, b = sp.re(z), sp.im(z)
         return item(sp.simplify(a) + sp.I * sp.simplify(b))
-    res.pod(T("Forme algébrique"), alg, primary=True)
+    if not first:
+        res.pod(T("Forme algébrique"), alg, primary=True)
 
     def polar():
         r, th = sp.simplify(sp.Abs(z)), sp.simplify(sp.arg(z))
@@ -626,7 +629,18 @@ def _complex_pods(z, res):
                      text=f"{lead_txt}(cos({txt(th)}) + i sin({txt(th)}))" if r != 1
                      else f"cos({txt(th)}) + i sin({txt(th)})", caption=T("Forme trigonométrique")),
                 eq_item(Symbol("|z|"), r, caption=T("Module")), eq_item(Symbol("arg z"), th, caption="Argument")]
+    if first:
+        def chosen():
+            items = polar()
+            return [items[1], items[0]] + items[2:] if first == "trig" else items
+        res.pod({"exp": T("Forme exponentielle"), "trig": T("Forme trigonométrique")}.get(first, T("Forme polaire")), chosen, primary=True)
+        res.pod(T("Forme algébrique"), alg)
+        return _complex_decimal(z, res)
     res.pod(T("Forme polaire"), polar)
+    _complex_decimal(z, res)
+
+
+def _complex_decimal(z, res):
     if not (sp.re(z).is_Rational and sp.im(z).is_Rational):
         res.pod(T("Approximation décimale"), lambda: item(latex=r"\approx " + tex(sp.N(z, 20)), text=str(sp.N(z, 20))))
 

@@ -66,6 +66,49 @@ ELEMENT_NAMES = {
 }
 NAMES.update({k: v for k, v in ELEMENT_NAMES.items() if k not in NAMES})
 
+# Pauling electronegativities, as usually tabulated (Allred's 1961 revision of Pauling's values; CRC Handbook).
+# Noble gases He, Ne, Ar have none.
+ELECTRONEGATIVITY = {
+    "H": 2.20, "Li": 0.98, "Be": 1.57, "B": 2.04, "C": 2.55, "N": 3.04, "O": 3.44, "F": 3.98,
+    "Na": 0.93, "Mg": 1.31, "Al": 1.61, "Si": 1.90, "P": 2.19, "S": 2.58, "Cl": 3.16,
+    "K": 0.82, "Ca": 1.00, "Sc": 1.36, "Ti": 1.54, "V": 1.63, "Cr": 1.66, "Mn": 1.55, "Fe": 1.83, "Co": 1.88,
+    "Ni": 1.91, "Cu": 1.90, "Zn": 1.65, "Ga": 1.81, "Ge": 2.01, "As": 2.18, "Se": 2.55, "Br": 2.96, "Kr": 3.00,
+    "Rb": 0.82, "Sr": 0.95, "Y": 1.22, "Zr": 1.33, "Nb": 1.6, "Mo": 2.16, "Tc": 1.9, "Ru": 2.2, "Rh": 2.28,
+    "Pd": 2.20, "Ag": 1.93, "Cd": 1.69, "In": 1.78, "Sn": 1.96, "Sb": 2.05, "Te": 2.1, "I": 2.66, "Xe": 2.6,
+    "Cs": 0.79, "Ba": 0.89, "La": 1.10, "Ce": 1.12, "Pr": 1.13, "Nd": 1.14, "Sm": 1.17, "Gd": 1.20, "Dy": 1.22,
+    "Ho": 1.23, "Er": 1.24, "Tm": 1.25, "Lu": 1.27, "Hf": 1.3, "Ta": 1.5, "W": 2.36, "Re": 1.9, "Os": 2.2,
+    "Ir": 2.20, "Pt": 2.28, "Au": 2.54, "Hg": 2.00, "Tl": 1.62, "Pb": 2.33, "Bi": 2.02, "Po": 2.0, "At": 2.2,
+    "Rn": 2.2, "Fr": 0.7, "Ra": 0.9, "Ac": 1.1, "Th": 1.3, "Pa": 1.5, "U": 1.38, "Np": 1.36, "Pu": 1.28,
+}
+
+# Natural isotopes: (mass number, abundance in % or None for a trace, half-life text or None if stable).
+# Abundances: IUPAC/CIAAW representative isotopic compositions; half-lives: NUBASE2020 (14C: the usual 5730 years).
+ISOTOPES = {
+    "H": [(1, "99.9885", None), (2, "0.0115", None), (3, None, "12.32 a")],
+    "He": [(3, "0.000134", None), (4, "99.999866", None)],
+    "Li": [(6, "7.59", None), (7, "92.41", None)],
+    "B": [(10, "19.9", None), (11, "80.1", None)],
+    "C": [(12, "98.93", None), (13, "1.07", None), (14, None, "5730 a")],
+    "N": [(14, "99.636", None), (15, "0.364", None)],
+    "O": [(16, "99.757", None), (17, "0.038", None), (18, "0.205", None)],
+    "F": [(19, "100", None)], "Na": [(23, "100", None)], "Al": [(27, "100", None)], "P": [(31, "100", None)],
+    "Ne": [(20, "90.48", None), (21, "0.27", None), (22, "9.25", None)],
+    "Mg": [(24, "78.99", None), (25, "10.00", None), (26, "11.01", None)],
+    "Si": [(28, "92.223", None), (29, "4.685", None), (30, "3.092", None)],
+    "S": [(32, "94.99", None), (33, "0.75", None), (34, "4.25", None), (36, "0.01", None)],
+    "Cl": [(35, "75.76", None), (37, "24.24", None)],
+    "Ar": [(36, "0.3336", None), (38, "0.0629", None), (40, "99.6035", None)],
+    "K": [(39, "93.2581", None), (40, "0.0117", "1.248 × 10⁹ a"), (41, "6.7302", None)],
+    "Ca": [(40, "96.941", None), (42, "0.647", None), (43, "0.135", None), (44, "2.086", None), (46, "0.004", None),
+           (48, "0.187", None)],
+    "Fe": [(54, "5.845", None), (56, "91.754", None), (57, "2.119", None), (58, "0.282", None)],
+    "Co": [(59, "100", None)], "Au": [(197, "100", None)], "I": [(127, "100", None)], "Cs": [(133, "100", None)],
+    "Cu": [(63, "69.15", None), (65, "30.85", None)],
+    "Ag": [(107, "51.839", None), (109, "48.161", None)],
+    "Pb": [(204, "1.4", None), (206, "24.1", None), (207, "22.1", None), (208, "52.4", None)],
+    "U": [(234, "0.0054", "2.455 × 10⁵ a"), (235, "0.7204", "7.04 × 10⁸ a"), (238, "99.2742", "4.468 × 10⁹ a")],
+}
+
 
 class FormulaError(ValueError):
     pass

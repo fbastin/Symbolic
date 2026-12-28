@@ -57,6 +57,7 @@ from .handlers.geometry import (handle_solids_space, handle_analytic_geometry, h
                                 handle_golden_rectangle, handle_right_triangle, handle_polygon_angles, handle_triangle_sides, _planes_intersection, _sphere_questions)
 from .handlers.homework import handle_homework
 from .handlers.notation26 import handle_notation26
+from .handlers.notation27 import handle_notation27
 from .handlers.induction import handle_induction
 from .handlers.linear_algebra import (handle_bilinear, handle_linear_algebra_exercises, handle_linear_algebra_extras, handle_linear_algebra_more,
                                       handle_matrix_command, handle_matrix_equation, handle_matrix_extras,
@@ -66,6 +67,8 @@ from .handlers.discrete import handle_algorithms, handle_coding, handle_counting
 from .handlers.inference import handle_inference, handle_inference_more, handle_time_series
 from .handlers.learning import handle_learning
 from .handlers.round26b import handle_round26b
+from .handlers.round27b import handle_round27b
+from .handlers.round27c import handle_round27c
 from .handlers.multivariable import (handle_multiple_integral, handle_vector_calculus, handle_multivariable, handle_polar_integral, handle_multivariate_series,
                                      _line_integral)
 from .handlers.markets import handle_market_finance
@@ -115,10 +118,13 @@ HANDLERS[:] = [
     handle_out_of_scope,
     handle_early_requests,
     handle_round26b,
+    handle_round27b,
+    handle_round27c,
     handle_induction,
     handle_exercises,
     handle_homework,
     handle_notation26,
+    handle_notation27,
     handle_number_theory_extras,
     handle_number_theory_more,
     handle_counting_extras,
@@ -841,6 +847,86 @@ _EXERCISE_RULES += [
      lambda m: _nth_derivative(m.group(1) or m.group(2), m.group(3))),
     (r"^(?:the\s+)?(\d+)(?:st|nd|rd|th)\s+derivative\s+of\s+(.+)$", lambda m: _nth_derivative(m.group(1), m.group(2))),
     (r"^(?:the\s+)?derivative\s+of\s+order\s+(\d+)\s+of\s+(.+)$", lambda m: _nth_derivative(m.group(1), m.group(2))),
+]
+
+
+# round 27 (part A): word problems of arithmetic (« la moitié de 7/3 », « carré de la somme de 3 et 4 »), named objects
+# (graphe de Petersen, J(41, 3)), systems, limits from one side, matrix powers and more school phrasings
+_PETERSEN = "A-B, B-C, C-D, D-E, E-A, A-F, B-G, C-H, D-I, E-J, F-H, H-J, J-G, G-I, I-F"
+_NUM27 = r"-?\d+(?:[.,/]\d+)?(?:\^\d+)?"
+
+
+def _path_ends(m):
+    """« plus court chemin A-B 4, B-C 2, A-C 7 »: from the first vertex to the last one, in alphabetical order."""
+    names = sorted({v for e in re.findall(r"([A-Za-z0-9]+)\s*(?:->|→|-|–)\s*([A-Za-z0-9]+)", m.group(2)) for v in e})
+    if len(names) < 2:
+        return m.group(0)
+    word = "plus court chemin de {a} à {b}, " if m.group(1).lower().startswith("plus") else "shortest path from {a} to {b}, "
+    return word.format(a=names[0], b=names[-1]) + m.group(2)
+
+
+_EXERCISE_RULES += [
+    (r"^(?:la\s+)?moiti[ée]\s+(?:de\s+|d')(.+)$", r"(\1)/2"),
+    (r"^(?:le\s+)?(?:tiers)\s+(?:de\s+|d')(.+)$", r"(\1)/3"),
+    (r"^(?:le\s+)?(?:quart)\s+(?:de\s+|d')(.+)$", r"(\1)/4"),
+    (r"^(?:le\s+)?double\s+(?:de\s+|d')(.+)$", r"2*(\1)"),
+    (r"^(?:le\s+)?triple\s+(?:de\s+|d')(.+)$", r"3*(\1)"),
+    (r"^(?:one\s+)?half\s+(?:of\s+)?(?=[\d(])(.+)$", r"(\1)/2"),
+    (r"^(?:a\s+|one\s+)?third\s+of\s+(?=[\d(])(.+)$", r"(\1)/3"),
+    (r"^(?:a\s+|one\s+)?quarter\s+of\s+(?=[\d(])(.+)$", r"(\1)/4"),
+    (r"^(?:twice|double)\s+(?:of\s+)?(?=[\d(])(.+)$", r"2*(\1)"),
+    (rf"(?:\bla\s+)?\bsomme\s+(?:de\s+|des\s+nombres\s+)({_NUM27})\s+et\s+({_NUM27})(?![\w.,/^])", r"(\1 + \2)"),
+    (rf"(?:\ble\s+)?\bproduit\s+(?:de\s+|des\s+nombres\s+)({_NUM27})\s+et\s+({_NUM27})(?![\w.,/^])", r"(\1*\2)"),
+    (rf"(?:\bla\s+)?\bdiff[ée]rence\s+(?:de\s+|entre\s+)({_NUM27})\s+et\s+({_NUM27})(?![\w.,/^])", r"(\1 - \2)"),
+    (rf"(?:\bthe\s+)?\bsum\s+of\s+({_NUM27})\s+and\s+({_NUM27})(?![\w.,/^])", r"(\1 + \2)"),
+    (rf"(?:\bthe\s+)?\bproduct\s+of\s+({_NUM27})\s+and\s+({_NUM27})(?![\w.,/^])", r"(\1*\2)"),
+    (rf"(?:\bthe\s+)?\bdifference\s+(?:of|between)\s+({_NUM27})\s+and\s+({_NUM27})(?![\w.,/^])", r"(\1 - \2)"),
+    (r"^(?:le\s+)?produit\s+des\s+(?:nombres|entiers)(?:\s+naturels)?\s+de\s+(-?\d+)\s+(?:à|a|jusqu'à)\s+(-?\d+)$", r"produit de k pour k de \1 à \2"),
+    (r"^(?:the\s+)?product\s+of\s+(?:the\s+)?(?:numbers|integers)\s+(?:from\s+)?(-?\d+)\s+(?:to|through)\s+(-?\d+)$", r"product of k for k from \1 to \2"),
+    (r"^(?:ranger|trier|classer|range[rz]?)\s+(?:dans\s+l'ordre|par\s+ordre|en\s+ordre)\s+(croissant|d[ée]croissant)\s*:?\s*(.+)$", r"trier \2 par ordre \1"),
+    (r"^(?:arrange|sort|order)\s+in\s+(ascending|descending)\s+order\s*:?\s*(.+)$", r"sort \2 in \1 order"),
+    (r"^(?:la\s+)?racine\s+carr[ée]e\s+(?:de\s+|d')(\d+)\s+(?:simplifi[ée]e|sous\s+forme\s+simplifi[ée]e)$", r"simplifier sqrt(\1)"),
+    (r"^(.+?)\s+(?:simplifi[ée]e?s?|sous\s+forme\s+simplifi[ée]e)$", r"simplifier \1"),
+    (r"^(?:the\s+)?(?:simplified\s+)?square\s+root\s+of\s+(\d+)\s+simplified$", r"simplify sqrt(\1)"),
+    (r"^int[ée]grale\s+par\s+parties\s+(?:de\s+|d')(.+)$", r"intégrale de \1 par parties"),
+    (r"^(?:le\s+)?(?:prochain\s+terme|terme\s+suivant|nombre\s+suivant)\s+(?:de\s+(?:la\s+suite\s+)?|dans\s+(?:la\s+suite\s+)?)?:?\s*(?=[-\d])", "terme suivant "),
+    (r"^(?:le\s+|r[ée]soudre\s+(?:le\s+)?)?syst[eè]me\s+(?:d'[ée]quations\s+)?(?:diff[ée]rentielles\s+)?(?:lin[ée]aires?\s+)?:?\s*(?=.*=.*[,;].*=)", ""),
+    (r"^(?:solve\s+)?(?:the\s+)?system\s+(?:of\s+(?:linear\s+|differential\s+)?equations\s+)?:?\s*(?=.*=.*[,;].*=)", ""),
+    (r"(\]\])\s*(?:à\s+la\s+(?:puissance\s+)?|to\s+the\s+(?:power\s+(?:of\s+)?)?|puissance\s+)(\d+)(?:e|[eè]me|-?i[eè]me|th)?(?:\s+power)?$", r"\1^\2"),
+    (r"^(?:la\s+|the\s+)?(?:puissance|power)\s+(?:de\s+|d'|of\s+)?(?=\[\[.*\]\]\s*\^\s*\d+$)", ""),
+    (r"^(?:une\s+|la\s+)?base\s+orthonorm[ée]e\s+(?:de\s+|à\s+partir\s+de\s+|engendr[ée]e\s+par\s+)(?=\()", "orthonormaliser "),
+    (r"^(?:an?\s+|the\s+)?orthonormal\s+basis\s+(?:of|for|from)\s+(?=\()", "gram-schmidt "),
+    (r"^(?:la\s+)?(longueur|aire|surface)\s+d'un\s+(arc|secteur)(?:\s+(?:de\s+cercle|circulaire|angulaire))?\s+(?:de|d'angle)\s+([^,]+?°)\s+"
+     r"(?:et\s+)?(?:de\s+|d'un\s+|avec\s+un\s+)?rayon\s+(\S+)$", r"\1 d'un \2 de rayon \4 et d'angle \3"),
+    (r"^(?:the\s+)?(arc\s+length|area)\s+of\s+(?:an?\s+)?((?:circular\s+)?sector|arc)\s+(?:of|with)\s+(?:(?:central\s+)?angle\s+)?([^,]+?°)\s+(?:and\s+)?"
+     r"(?:of\s+|with\s+)?(?:a\s+)?radius\s+(\S+)$", r"\1 of a \2 of radius \4 and angle \3"),
+    (r"^(?:l')?angle\s+entre\s+(?:deux|les)\s+droites\s+de\s+pentes?\s+(-?[\d./]+)\s+et\s+(-?[\d./]+)$", r"angle entre les droites y = (\1)x et y = (\2)x"),
+    (r"^(?:the\s+)?angle\s+between\s+(?:two|the)\s+lines\s+(?:with|of)\s+slopes?\s+(-?[\d./]+)\s+and\s+(-?[\d./]+)$", r"angle between the lines y = (\1)x and y = (\2)x"),
+    (r"^(?:la\s+)?conversion\s+(?:de\s+|d')?(?=\d)", ""),
+    (r"^conversion\s+(?:of\s+)?(?=\d)", ""),
+    (r"^(?-i:J)\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)$", r"josephus(\1, \2)"),
+    (r"(\d+(?:\.\d+)?)\s*%\s*(?:de\s+|d'|of\s+)([a-z])\b(?=.*=)", r"\1/100*\2"),
+    (r"^(?:la\s+|une\s+)?congruences?\s*:?\s*(?=.*(?:≡|\bmod\b))", ""),
+    (r"^(?:the\s+|a\s+)?congruences?\s*:?\s*(?=.*(?:≡|\bmod\b))", ""),
+    (r"(\d|oo)\s+(?:par\s+(?:la\s+)?droite|(?:à|a)\s+droite|par\s+valeurs\s+sup[ée]rieures|from\s+the\s+right|from\s+above)$", r"\1+"),
+    (r"(\d|oo)\s+(?:par\s+(?:la\s+)?gauche|(?:à|a)\s+gauche|par\s+valeurs\s+inf[ée]rieures|from\s+the\s+left|from\s+below)$", r"\1-"),
+    (r"^(?:the\s+|an?\s+)?(\d+)\s*(?:[x×]|by)\s*(\d+)\s+identity\s+matrix$", r"identity matrix \1x\2"),
+    (r"^(?:la\s+)?matrice\s+identit[ée]\s+(\d+)\s*[x×]\s*(\d+)$", r"matrice identité \1x\2"),
+    (r"^(simplifier|simplify)\s+(?:l'|une\s+|the\s+|an?\s+)?(?:expression\s+|formule\s+|formula\s+)?(?:bool[ée]enne|logique|boolean|logical)\s*(?:expression\s+|formula\s+)?:?\s*",
+     r"\1 "),
+    (r"^(?:les\s+|tous\s+les\s+)?chiffres\s+(?:de\s+|du\s+nombre\s+)(\d+\s*!)$", r"\1"),
+    (r"^(?:the\s+|all\s+(?:the\s+)?)?digits\s+of\s+(\d+\s*!)$", r"\1"),
+    (r"^(plus\s+court\s+chemin|shortest\s+path)\s+(?:dans\s+(?:le\s+graphe\s+)?|in\s+(?:the\s+graph\s+)?)?:?\s*"
+     r"((?:[A-Za-z0-9]+\s*(?:->|→|-|–)\s*[A-Za-z0-9]+\s*(?::|=)?\s*\d+(?:\.\d+)?\s*(?:,|;|\bet\b|\band\b)?\s*)+)$", _path_ends),
+    (r"\b(?:le\s+|du\s+)?graphe\s+de\s+petersen\b", "du graphe " + _PETERSEN),
+    (r"\b(?:the\s+)?petersen\s+graph\b", "the graph " + _PETERSEN),
+    (r"^(?:la\s+)?(?:fonction\s+)?gamma\s+(?:de\s+|d'|en\s+)(.+)$", r"gamma(\1)"),
+    (r"^(?:the\s+)?gamma\s+function\s+(?:of\s+|at\s+)?(.+)$", r"gamma(\1)"),
+    (r"^(?:le\s+)?th[ée]or[eè]me\s+(?:des\s+restes\s+)?chinois\s*:?\s*", "restes chinois "),
+    (r"^(?:the\s+)?chinese\s+remainders?(?!\s*theorem)\s*:?\s*(?=\S)", "chinese remainder theorem "),
+    (r"^(?:le\s+)?(?:code\s+)?binaire\s+(?:de\s+|du\s+caract[eè]re\s+|de\s+la\s+lettre\s+)([A-Za-z])$", r"code ASCII de \1"),
+    (r"^(?:the\s+)?binary\s+(?:code\s+)?of\s+(?:the\s+letter\s+|the\s+character\s+)?([A-Za-z])$", r"ASCII code of \1"),
+    (r"^(?-i:(?=.*\d)(?=.*[A-Z]{2})((?:[A-Z]+|\d+)(?:\s*[+×*-]\s*(?:[A-Z]+|\d+))+\s*=\s*(?:[A-Z]+|\d+)))$", r"cryptarithme \1"),
 ]
 
 

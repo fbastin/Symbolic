@@ -255,6 +255,8 @@ def handle_element(q, res):
     m = re.match(r"^(?:quel(?:le)?\s+est\s+|what\s+is\s+|donne(?:r)?\s+)?(?:le\s+|la\s+|l'\s*|the\s+)?(?P<ask>num[eé]ro\s+atomique|"
                  r"configuration\s+[eé]lectronique|structure\s+[eé]lectronique|masse\s+atomique|nombre\s+d'[eé]lectrons|"
                  r"atomic\s+number|electron(?:ic)?\s+configuration|atomic\s+(?:mass|weight)|number\s+of\s+electrons|"
+                 r"symbole(?:\s+chimique)?|(?:chemical\s+)?symbol|[eé]lectron[eé]gativit[eé]|electronegativity|isotopes?|"
+                 r"propri[eé]t[eé]s|properties|"
                  r"fiche|[eé]l[eé]ment|element)\s+(?:chimique\s+)?(?:de\s+l'\s*|du\s+|de\s+la\s+|de\s+|d'\s*|of\s+(?:the\s+)?|for\s+)?"
                  r"(?:l'[eé]l[eé]ment\s+|the\s+element\s+)?(?P<e>[\w'éèêàç-]+)\s*\??$", low)
     if not m:
@@ -267,6 +269,8 @@ def handle_element(q, res):
     ask = m.group("ask")
     labels = _ELEMENT_LABEL.get(sym, {})
     name = labels.get(pick("fr", "en")) or labels.get("fr") or labels.get("en") or sym
+    if _element_fact(ask, sym, z, name, res):
+        return True
     occ = _configuration(z)
     full_t, full_l = _config_text(occ)
     core = next(((n, s) for n, s in reversed(_NOBLE) if n < z), None)
@@ -322,7 +326,68 @@ def handle_element(q, res):
              item(latex=rf"\text{{{shells_t}}}", text=shells_t, caption=T("électrons par couche"))])
     if not re.search(r"masse|mass|weight", ask):
         res.add(T("Masse atomique"), w_item)
+    if re.match(r"propri|propert", ask):
+        _electronegativity_pod(sym, res)
+        if sym in chem.ISOTOPES:
+            res.add(T("Isotopes naturels"), _isotope_items(sym))
     return True
+
+
+def _electronegativity_pod(sym, res, primary=False):
+    chi = chem.ELECTRONEGATIVITY.get(sym)
+    if chi is None:
+        return False
+    res.add(T("Électronégativité"), [item(latex=rf"\chi = {chi:.2f}", text=f"χ = {chi:.2f}", caption=T("échelle de Pauling")),
+                                    note(T("Valeurs usuelles de Pauling (révision d'Allred, 1961 ; CRC Handbook) ; pour certains métaux "
+                                           "elles changent avec le degré d'oxydation."))], primary=primary)
+    return True
+
+
+def _isotope_items(sym):
+    rows = []
+    for a, ab, half in chem.ISOTOPES[sym]:
+        lab = rf"{{}}^{{{a}}}\mathrm{{{sym}}}"
+        parts = [f"{ab.replace('.', ',') if pick('fr', 'en') == 'fr' else ab} %" if ab else T("traces")]
+        if half:
+            parts.append(T("radioactif, demi-vie %(t)s", t=half.replace(" a", " " + T("ans")).replace(".", "," if pick("fr", "en") == "fr" else ".")))
+        else:
+            parts.append(T("stable"))
+        body = ", ".join(parts)
+        rows.append(item(latex=rf"{lab}\colon\ \text{{{body.replace('%', chr(92) + '%')}}}", text=f"{sym}-{a}{colon()}{body}"))
+    rows.append(note(T("Abondances naturelles en nombre d'atomes (compositions représentatives IUPAC/CIAAW) ; demi-vies NUBASE2020.")))
+    return rows
+
+
+def _element_fact(ask, sym, z, name, res):
+    """« symbole chimique de l'or », « électronégativité du fluor », « isotopes du carbone »."""
+    z_item = item(latex=rf"Z = {z}", text=f"Z = {z}")
+    if re.search(r"symbol", ask):
+        res.interpretation(rf"\text{{{name}}}", name)
+        res.add(T("Symbole chimique"), item(latex=rf"\mathrm{{{sym}}}", text=sym), primary=True)
+        res.add(T("Numéro atomique"), z_item)
+        if sym == "Au":
+            res.add(T("Origine"), note(T("Du latin aurum.")))
+        return True
+    if re.match(r"[eé]lectron[eé]g|electroneg", ask):
+        if sym not in chem.ELECTRONEGATIVITY:
+            raise ParseError(T("Pas d'électronégativité de Pauling usuelle pour %(e)s (gaz noble ou valeur non tabulée).", e=name))
+        res.interpretation(rf"\text{{{name}}}\ (\mathrm{{{sym}}})", f"{name} ({sym})")
+        _electronegativity_pod(sym, res, primary=True)
+        res.add(T("Numéro atomique"), z_item)
+        if sym == "F":
+            res.add(T("Remarque"), note(T("Le fluor est l'élément le plus électronégatif.")))
+        return True
+    if re.match(r"isotope", ask):
+        if sym not in chem.ISOTOPES:
+            raise ParseError(T("Isotopes tabulés pour : %(l)s.", l=", ".join(chem.ISOTOPES)))
+        res.interpretation(rf"\text{{{T('isotopes')} : {name}}}" if pick("fr", "en") == "fr" else rf"\text{{{name} isotopes}}",
+                           pick(f"isotopes : {name}", f"{name} isotopes"))
+        res.add(T("Isotopes naturels"), _isotope_items(sym), primary=True)
+        res.add(T("Numéro atomique"), [z_item, note(T("Même nombre de protons (%(z)s), nombre de neutrons N = A − Z différent.", z=z))])
+        res.add(T("Masse atomique"), item(latex=rf"{chem.ATOMIC_WEIGHTS[sym]:g}\ \mathrm{{u}}", text=f"{chem.ATOMIC_WEIGHTS[sym]:g} u",
+                                          caption=T("moyenne pondérée des isotopes")))
+        return True
+    return False
 
 
 _STRONG_ACIDS = {"HCl": 1, "HNO3": 1, "HBr": 1, "HI": 1, "HClO4": 1, "H2SO4": 2}

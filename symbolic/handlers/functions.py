@@ -822,7 +822,7 @@ def _variation_table(f, x):
 def handle_variations(q, res):
     m = re.match(r"^(?:le\s+|the\s+)?(?:tableau\s+de\s+variations?|variations?|sens\s+de\s+variations?|monotonie|"
                  r"monotonicity|intervals?\s+of\s+(?:increase|decrease)(?:\s+and\s+(?:increase|decrease))?|"
-                 r"variations?\s+table|table\s+of\s+variations?|sign\s+chart)\s+(?:de\s+|du\s+|of\s+|for\s+|d['’]\s*)?(?P<f>.+)$",
+                 r"variations?\s+table|table\s+of\s+variations?)\s+(?:de\s+|du\s+|of\s+|for\s+|d['’]\s*)?(?P<f>.+)$",
                  q, re.I)
     if not m:
         return False

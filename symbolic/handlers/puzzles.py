@@ -677,13 +677,14 @@ def _crypto_parse(text, keyword):
             return None
     else:
         s = s.upper()
-        if not re.fullmatch(r"[A-Z]+(?:\s*[+\-−×*X]\s*[A-Z]+)*\s*=\s*[A-Z]+(?:\s*[+\-−×*X]\s*[A-Z]+)*", s.replace(" X ", " × ")):
+        if not re.fullmatch(r"[A-Z0-9]+(?:\s*[+\-−×*X]\s*[A-Z0-9]+)*\s*=\s*[A-Z0-9]+(?:\s*[+\-−×*X]\s*[A-Z0-9]+)*", s.replace(" X ", " × ")) \
+                or not re.search(r"[A-Z]", s.replace(" X ", " × ")):          # ABC + ABC = 246: numbers are constants
             return None
         s = re.sub(r"(?<=[A-Z])\s+X\s+(?=[A-Z])", " × ", s)
     sides = s.split("=")
     out = []
     for side in sides:
-        tokens = re.findall(r"[A-Z]+|[+\-−×*]", side)
+        tokens = re.findall(r"[A-Z0-9]+|[+\-−×*]", side)
         terms, sign, cur = [], 1, []
         for t in tokens:
             if t in "+-−":
@@ -705,10 +706,10 @@ def _crypto_solve(lhs, rhs, limit=50):
     checkpoints = {}
     for k in range(maxlen):
         for w in words:
-            if k < len(w) and w[-1 - k] not in order:
+            if k < len(w) and w[-1 - k] not in order and not w[-1 - k].isdigit():
                 order.append(w[-1 - k])
         checkpoints.setdefault(len(order), []).append(k + 1)
-    leading = {w[0] for w in words if len(w) > 1}
+    leading = {w[0] for w in words if len(w) > 1 and not w[0].isdigit()}
     digit = {}
     sols = []
 
@@ -717,7 +718,7 @@ def _crypto_solve(lhs, rhs, limit=50):
         for i, ch in enumerate(reversed(w)):
             if i >= kdig:
                 break
-            v += digit[ch] * p
+            v += (int(ch) if ch.isdigit() else digit[ch]) * p
             p *= 10
         return v
 
@@ -759,7 +760,7 @@ def _crypto_solve(lhs, rhs, limit=50):
 
 
 def _crypto_number(w, sol):
-    return "".join(str(sol[c]) for c in w)
+    return "".join(c if c.isdigit() else str(sol[c]) for c in w)
 
 
 def _crypto_side(side, sol, as_tex):
@@ -782,7 +783,7 @@ def _cryptarithm(q, low, res):
         return False
     lhs, rhs = parsed
     words = [w for side in (lhs, rhs) for _, ws in side for w in ws]
-    letters = sorted(set("".join(words)))
+    letters = sorted(set("".join(words)) - set("0123456789"))
     if not keyword:
         if len(letters) < 5 or not any(len(w) >= 3 for w in words) or any(len(w) < 2 for w in words):
             return False                         # AB + BC = AC (vectors), NA + CL = NACL
@@ -800,7 +801,7 @@ def _cryptarithm(q, low, res):
                 primary=True, warn=True)
         return True
     sol = sols[0]
-    first = [ch for ch in dict.fromkeys("".join(words))]
+    first = [ch for ch in dict.fromkeys("".join(words)) if not ch.isdigit()]
     res.add(T("Solution") if len(sols) == 1 else T("Une solution"),
             item(latex=f"{_crypto_side(lhs, sol, True)} = {_crypto_side(rhs, sol, True)}",
                  text=f"{_crypto_side(lhs, sol, False)} = {_crypto_side(rhs, sol, False)}"), primary=True)

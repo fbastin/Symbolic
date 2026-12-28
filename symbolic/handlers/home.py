@@ -107,11 +107,16 @@ def _paint(low, res):
 def _tiles(low, res):
     m = (re.search(rf"(?:nombre\s+de\s+)?carreaux?\s+(?:de\s+)?{_NUM}\s*(?:cm)?\s*(?:x|×|par|sur)?\s*(?:{_NUM}\s*)?(?:cm)?\s+(?:pour|sur)\s+{_NUM}\s*(?:m\^?2|m²)", low)
          or re.search(rf"(?:how\s+many\s+|number\s+of\s+)?{_NUM}\s*(?:cm|x\s*{_NUM}\s*cm)?\s*tiles?\s+(?:for|to\s+cover)\s+{_NUM}\s*(?:m\^?2|m²|square\s+met)", low))
-    if not m:
+    m2 = None if m else re.search(rf"^(?:carrelage|tiling)\s+(?:de\s+|pour\s+|for\s+)?{_NUM}\s*(?:m\^?2|m²)\s*,?\s+(?:avec\s+des\s+|with\s+)?"
+                                  rf"(?:dalles?|carreaux?|tiles?)\s+(?:de\s+|of\s+)?{_NUM}\s*(?:cm)?\s*(?:x|×|par|sur|by)\s*{_NUM}\s*(?:cm)?$", low)
+    if not m and not m2:
         return False
-    a = float(m.group(1))
-    b = float(m.group(2)) if m.group(2) else a
-    area = float(m.group(3))
+    if m2:                                      # « carrelage 20 m² dalles de 60 x 60 »: the area first, the tile in cm
+        a, b, area = float(m2.group(2)), float(m2.group(3)), float(m2.group(1))
+    else:
+        a = float(m.group(1))
+        b = float(m.group(2)) if m.group(2) else a
+        area = float(m.group(3))
     tile = a * b / 1e4
     raw = area / tile
     waste_m = re.search(rf"{_NUM}\s*%", low)
@@ -245,6 +250,26 @@ def _mulch(low, res):
 
 
 # ================================================================== household electricity
+
+def _energy_cost(low, res):
+    """« coût de 100 kWh à 0,25 €/kWh »: the energy is given, not a power and a duration."""
+    m = re.fullmatch(rf"(?:le\s+|the\s+)?(?:co[uû]t|prix|cost|price)\s+(?:de\s+|d'|of\s+)?{_NUM}\s*(k?wh|mwh)\s+(?:à|a|at|pour|for|avec|with)\s+"
+                     rf"{_NUM}\s*(€|eur|euros?|\$|cents?|c|ct)?\s*(?:/|par|per|le|the|a|an)\s*kwh\s*\??", low)
+    if not m:
+        return False
+    kwh = float(m.group(1)) * {"wh": 0.001, "kwh": 1, "mwh": 1000}[m.group(2)]
+    price = float(m.group(3))
+    unit = m.group(4) or ""
+    if unit.startswith("c"):
+        price /= 100
+    cur = "$" if unit in ("$",) or unit.startswith("c") and pick("fr", "en") == "en" else "€" if unit else pick("€", "$")
+    cost = kwh * price
+    res.interpretation(rf"E = {_f(kwh)}\ \text{{kWh}},\ {_f(price)}\ \text{{{cur}/kWh}}".replace("$", r"\$"), f"E = {_f(kwh)} kWh, {_f(price)} {cur}/kWh")
+    res.add(T("Coût"), [_eq(rf"{_f(kwh)} \times {_f(price)} = {_money(cost)}\ \text{{{cur}}}".replace("{$}", r"{\$}"),
+                            f"{_f(kwh)} × {_f(price)} = {_money(cost)} {cur}")], primary=True)
+    res.add(T("Équivalences"), [_t(T("%(k)s kWh = %(m)s MJ", k=_f(kwh), m=_f(kwh * 3.6)))])
+    return True
+
 
 def _power_cost(low, res):
     m = re.search(rf"{_NUM}\s*(k?w)\b.*?{_NUM}\s*(h|heures?|hours?|min|minutes?)\b(?:\s*(?:par|per|a|/)\s*(jour|day))?.*?{_NUM}\s*(?:€|eur|euros?|\$|cents?|c)?\s*(?:/|par|per|le|the)\s*kwh", low)
@@ -487,7 +512,7 @@ def _tip(low, res):
 
 def _unit_price(low, res):
     m = (re.search(rf"prix\s+au\s+(kilo|kg|litre|l)\s*(?:de\s+)?{_NUM}\s*(?:€|\$|eur)?\s*(?:les|le|la|pour|the|for)?\s*{_NUM}\s*(g|kg|ml|cl|l)\b", low)
-         or re.search(rf"(?:unit\s+price|price\s+per\s+(kg|kilo|pound|lb|liter|litre|l))\s*(?:of\s+)?\$?{_NUM}\s*(?:\$)?\s*(?:for|per)\s+{_NUM}\s*(g|kg|ml|cl|l|oz|lb)\b", low))
+         or re.search(rf"(?:unit\s+price|price\s+per\s+(kg|kilo|pound|lb|liter|litre|l))\s*(?:of\s+)?[$€£]?{_NUM}\s*(?:\$|€|£)?\s*(?:for|per)\s+{_NUM}\s*(g|kg|ml|cl|l|oz|lb)\b", low))
     if not m:
         return False
     per, price, qty, unit = m.group(1) or "kg", float(m.group(2)), float(m.group(3)), m.group(4)
@@ -497,10 +522,12 @@ def _unit_price(low, res):
         return False
     label = "kg" if unit in ("g", "kg", "oz", "lb") else "L"
     up = price / base
-    cur = "$" if re.search(r"\$|dollar", low) else "€"
-    res.interpretation(rf"{_money(price)}\ \text{{{cur}}} / {_f(qty)}\ \text{{{unit}}}".replace("{$}", r"{\$}"), f"{_money(price)} {cur} / {_f(qty)} {unit}")
-    res.add(T("Prix au %(u)s", u=label), _eq(rf"\frac{{{_money(price)}}}{{{_f(base)}}} = {_money(up)}\ \text{{{cur}/{label}}}".replace("{$", r"{\$"),
-                                            f"{_money(price)} / {_f(base)} = {_money(up)} {cur}/{label}"), primary=True)
+    cur = "$" if re.search(r"\$|dollar", low) else "€" if re.search(r"€|\beur(?:os?)?\b", low) else "£" if "£" in low else ""      # none given: none shown
+    per = f"{cur}/{label}" if cur else T("par %(u)s", u=label)
+    res.interpretation((rf"{_money(price)}\ \text{{{cur}}} / {_f(qty)}\ \text{{{unit}}}" if cur else rf"{_money(price)} / {_f(qty)}\ \text{{{unit}}}").replace("{$}", r"{\$}"),
+                       f"{_money(price)} {cur} / {_f(qty)} {unit}" if cur else f"{_money(price)} / {_f(qty)} {unit}")
+    res.add(T("Prix au %(u)s", u=label), _eq(rf"\frac{{{_money(price)}}}{{{_f(base)}}} = {_money(up)}\ \text{{{per}}}".replace("{$", r"{\$"),
+                                            f"{_money(price)} / {_f(base)} = {_money(up)} {per}"), primary=True)
     return True
 
 
@@ -557,7 +584,7 @@ def handle_home(q, res):
     if not _CUE.search(low):
         return False
     low = low.replace("×", "x")
-    for f in (_paint, _tiles, _concrete, _blocks, _stairs, _roof, _mulch, _voltage_drop, _cable_size, _power_cost, _battery, _fuel,
+    for f in (_paint, _tiles, _concrete, _blocks, _stairs, _roof, _mulch, _voltage_drop, _cable_size, _energy_cost, _power_cost, _battery, _fuel,
               _trip, _tip, _unit_price, _tax):
         if f(low, res):
             return True

@@ -494,6 +494,50 @@ def _tenses(prefix, pres, impf, fut):
             "futur": tuple(prefix + fut + e for e in ("ai", "as", "a", "ons", "ez", "ont"))}
 
 
+# passé simple of the irregular bases: (stem, type) with type i (-is), u (-us) or in (-ins, venir and tenir); er: like 1st group
+_PS_IRREG = {
+    "être": ("f", "u"), "avoir": ("e", "u"), "aller": ("all", "er"), "faire": ("f", "i"), "dire": ("d", "i"),
+    "pouvoir": ("p", "u"), "vouloir": ("voul", "u"), "savoir": ("s", "u"), "venir": ("v", "in"), "tenir": ("t", "in"),
+    "voir": ("v", "i"), "prendre": ("pr", "i"), "mettre": ("m", "i"), "devoir": ("d", "u"), "croire": ("cr", "u"),
+    "boire": ("b", "u"), "écrire": ("écriv", "i"), "lire": ("l", "u"), "recevoir": ("reç", "u"), "connaître": ("conn", "u"),
+    "vivre": ("véc", "u"), "courir": ("cour", "u"), "mourir": ("mour", "u"), "naître": ("naqu", "i"), "envoyer": ("envoy", "er"),
+    "ouvrir": ("ouvr", "i"), "offrir": ("offr", "i"), "souffrir": ("souffr", "i"), "couvrir": ("couvr", "i"),
+    "partir": ("part", "i"), "sortir": ("sort", "i"), "dormir": ("dorm", "i"), "sentir": ("sent", "i"), "mentir": ("ment", "i"),
+    "servir": ("serv", "i"), "rire": ("r", "i"), "suivre": ("suiv", "i"), "plaire": ("pl", "u"), "conduire": ("conduis", "i"),
+    "craindre": ("craign", "i"), "peindre": ("peign", "i"), "valoir": ("val", "u"),
+    "cevoir": ("ç", "u"), "aître": ("", "u"), "duire": ("duis", "i"), "truire": ("truis", "i"), "uire": ("uis", "i"),
+    "aindre": ("aign", "i"), "eindre": ("eign", "i"), "oindre": ("oign", "i"), "rire_écrire": ("riv", "i"),
+}
+_PS_ENDS = {"i": ("is", "is", "it", "îmes", "îtes", "irent"), "u": ("us", "us", "ut", "ûmes", "ûtes", "urent"),
+            "in": ("ins", "ins", "int", "înmes", "întes", "inrent")}
+
+
+def _passe_simple(inf):
+    """The six forms of the passé simple, or None."""
+    if inf in _IRREG or inf in _PREFIXED:
+        prefix, base = ("", inf) if inf in _IRREG else _PREFIXED[inf]
+        stem, kind = _PS_IRREG[base]
+        if kind == "er":
+            return tuple(prefix + f for f in _passe_simple_er(stem))
+        return tuple(prefix + stem + e for e in _PS_ENDS[kind])
+    c = _conjugate(inf)
+    if not c:
+        return None
+    if inf.endswith("er"):
+        return _passe_simple_er(inf[:-2])
+    return tuple(inf[:-2] + e for e in _PS_ENDS["i"])          # finir -> finis, rendre -> rendis
+
+
+def _passe_simple_er(stem):
+    out = []
+    for e in ("ai", "as", "a", "âmes", "âtes", "èrent"):
+        st = stem
+        if e[0] in "aâ":
+            st = stem[:-1] + "ç" if stem.endswith("c") else stem + "e" if stem.endswith("g") else stem
+        out.append(st + e)
+    return tuple(out)
+
+
 def _passe_compose(etre, pp):
     if etre:
         aux = _IRREG["être"][0]
@@ -506,11 +550,13 @@ def _passe_compose(etre, pp):
 _TENSES = (("present", r"pr[ée]sent(?:\s+de\s+l'indicatif)?|present(?:\s+tense)?"),
            ("futur", r"futur(?:\s+simple)?|future(?:\s+tense)?|simple\s+future"),
            ("imparfait", r"imparfait|imperfect(?:\s+tense)?"),
-           ("passe", r"pass[ée]\s+compos[ée]|perfect(?:\s+tense)?|compound\s+past|present\s+perfect"))
+           ("passe", r"pass[ée]\s+compos[ée]|perfect(?:\s+tense)?|compound\s+past|present\s+perfect"),
+           ("passe_simple", r"pass[ée]\s+simple|simple\s+past|past\s+historic"))
 
 
 def _tense_title(key):
-    return {"present": T("Présent"), "futur": T("Futur simple"), "imparfait": T("Imparfait"), "passe": T("Passé composé")}[key]
+    return {"present": T("Présent"), "futur": T("Futur simple"), "imparfait": T("Imparfait"), "passe": T("Passé composé"),
+            "passe_simple": T("Passé simple")}[key]
 
 
 def _conjugation(q, low, res):
@@ -543,13 +589,14 @@ def _conjugation(q, low, res):
                            "cinquantaine d'irréguliers courants).", v=inf))
     group, etre, pp, forms = c
     forms["passe"] = _passe_compose(etre, pp)
+    forms["passe_simple"] = _passe_simple(inf)
     want = None
     if tense_txt:
         want = next(k for k, rx in _TENSES if re.fullmatch(rx, tense_txt.strip()))
     res.add(T("Interprétation"), _fr(inf, caption=T("verbe français") + (", " + _tense_title(want).lower() if want else "")))
     order = [want] if want else ["present", "futur", "imparfait", "passe"]
     for k in order:
-        res.add(_tense_title(k) + pick(" de l'indicatif", " (indicative)") if k != "passe" else _tense_title(k),
+        res.add(_tense_title(k) + pick(" de l'indicatif", " (indicative)") if k not in ("passe", "passe_simple") else _tense_title(k),
                 [_fr(_with_pronoun(i, f)) for i, f in enumerate(forms[k])], primary=(k == order[0]))
     info = [_plain(group, caption=T("groupe")), _fr(("être" if etre else "avoir"), caption=T("auxiliaire")),
             _fr(pp, caption=T("participe passé"))]
@@ -572,7 +619,7 @@ def _conjugation(q, low, res):
 # ================================================================== entry point
 
 _CUE = re.compile(r"lecture|mots|words?|read|discours|speech|speaking|frappe|typing|type|wpm|syllab|pluriel|plural|"
-                  r"conjug|pr[ée]sent|futur|future|imparfait|imperfect|pass[ée]\s+compos|perfect", re.I)
+                  r"conjug|pr[ée]sent|futur|future|imparfait|imperfect|pass[ée]\s+compos|perfect|pass[ée]\s+simple|simple\s+past", re.I)
 
 
 def _fold(s):

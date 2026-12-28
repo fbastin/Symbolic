@@ -104,7 +104,7 @@ def handle_statistics(q, res):
 _REG_KIND = (r"lin[eé]aire|linear|quadratique|quadratic|exponentielle|exponential|"
              r"polynomiale?\s+de\s+degr[eé]\s+\d|polynomial\s+of\s+degree\s+\d|degree\s+\d|de\s+degr[eé]\s+\d")
 _REGRESSION = (r"(?:(?:linear|quadratic|exponential|polynomial)\s+)?"
-               r"(?:r[eé]gression|regression|ajustement|fit|least\s+squares|moindres\s+carr[eé]s|"
+               r"(?:r[eé]gression|regression|ajustement(?:\s+(?:affine|lin[eé]aire))?|fit|least[- ]squares?(?:\s+(?:regression(?:\s+line)?|fit|line))?|moindres\s+carr[eé]s|"
                r"droite\s+des\s+moindres\s+carr[eé]s|droite\s+de\s+r[eé]gression|regression\s+line|trend\s*line|"
                r"courbe\s+de\s+tendance)")
 _PAIR = re.compile(r"[({\[]\s*(" + r"-?\d+(?:[.,]\d+)?(?:/\d+)?" + r")\s*[,;]\s*(" + r"-?\d+(?:[.,]\d+)?(?:/\d+)?"

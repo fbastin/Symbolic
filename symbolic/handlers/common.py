@@ -449,6 +449,11 @@ def clean_query(q: str) -> str:
         q = _FILLER.sub("", q).strip()
     # « 17 fois 23 », « 12 plus 5 », « 100 divisé par 8 »: words between numbers
     q = re.sub(r"^(?:combien\s+(?:font|fait|vaut|valent)|que\s+vaut|how\s+much\s+is)\s+", "", q, flags=re.I)
+    # a fraction next to a word operator is one operand: « 2 divisé par 3/4 » is 2/(3/4), not 2/3/4
+    ops = r"fois|times|multipli[eé]\s+par|multiplied\s+by|divis[eé]\s+par|divided\s+by|over|plus|moins|minus"
+    frac = r"\d+(?:\.\d+)?\s*/\s*\d+(?:\.\d+)?"
+    q = re.sub(rf"(?<![\w.)/^])({frac})(?=\s+(?:{ops})\s+[\d(-])", r"(\1)", q, flags=re.I)
+    q = re.sub(rf"(?<=[\d)])(\s+(?:{ops})\s+)({frac})(?![\w.(/^])", r"\1(\2)", q, flags=re.I)
     for words, op in ((r"fois|times|multipli[eé]\s+par|multiplied\s+by", "*"), (r"divis[eé]\s+par|divided\s+by|over", "/"),
                       (r"plus", "+"), (r"moins|minus", "-")):
         q = re.sub(rf"(?<=[\d)])\s+(?:{words})\s+(?=[\d(-])", f" {op} ", q, flags=re.I)

@@ -156,5 +156,8 @@ def handle_complex_forms(q, res):
     if not getattr(z, "is_number", False):
         raise ParseError(T("Un nombre complexe est attendu, par ex. « forme polaire de 1 + i »."))
     res.interpretation(tex(parse_display(m.group(1))), m.group(1))
-    _complex_pods(z, res)
+    word = q.lower()[:m.start(1)]
+    first = ("exp" if re.search(r"exponenti", word) else "trig" if re.search(r"trigonom", word)
+             else "polar" if re.search(r"polaire|polar", word) else None)
+    _complex_pods(z, res, first)
     return True
