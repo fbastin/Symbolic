@@ -680,6 +680,27 @@ def handle_linear_algebra_more(q, res):
     m = re.match(r"^(?:l'\s*)?[eé]quation\s+de\s+la\s+(droite\s+de\s+r[eé]gression.+)$", low)
     if m:
         return handle_regression(m.group(1), res)
+    # covariance of paired data: population (÷ n) and sample (÷ n − 1)
+    m = (re.match(r"^(?:la\s+)?covariance\s+(?:empirique\s+)?(?:de\s+|des\s+points\s+|entre\s+)?(?=\()(.+)$", q, re.I)
+         or re.match(r"^(?:the\s+)?(?:sample\s+)?covariance\s+(?:of\s+|between\s+|for\s+)?(?:the\s+points\s+)?(?=\()(.+)$", q, re.I))
+    if m:
+        pts = [_point(p.strip(), 2) for p in split_top(m.group(1), (",", ";"))]
+        if not pts or any(p is None for p in pts) or len(pts) < 2:
+            return False
+        n = len(pts)
+        mx, my = sum((p[0] for p in pts), S.Zero) / n, sum((p[1] for p in pts), S.Zero) / n
+        sxy = sum(((a - mx) * (b - my) for a, b in pts), S.Zero)
+        res.interpretation(", ".join(f"({tex(a)}, {tex(b)})" for a, b in pts), m.group(1))
+        cp, cs = sp.nsimplify(sxy / n), sp.nsimplify(sxy / (n - 1))
+        res.add(T("Covariance"), [item(latex=rf"\operatorname{{cov}}(x, y) = {tex(cp)}", text=f"cov(x, y) = {txt(cp)}",
+                                       caption=T("population (division par n)")),
+                                  item(latex=rf"s_{{xy}} = {tex(cs)}", text=f"s_xy = {txt(cs)}",
+                                       caption=T("échantillon (division par n − 1)"))], primary=True)
+        res.add(T("Formule"), item(latex=r"\operatorname{cov}(x, y) = \frac{1}{n} \sum (x_i - \bar x)(y_i - \bar y)",
+                                   text="cov(x, y) = (1/n) Σ (xᵢ − x̄)(yᵢ − ȳ)"))
+        res.add(T("Moyennes"), [item(latex=rf"\bar x = {tex(mx)}", text=f"x̄ = {txt(mx)}"),
+                                item(latex=rf"\bar y = {tex(my)}", text=f"ȳ = {txt(my)}")])
+        return True
     m = (re.match(r"^(?:le\s+)?coefficient\s+de\s+corr[eé]lation\s+(?:lin[eé]aire\s+)?(?:de\s+|des\s+points\s+|entre\s+)?(.+)$", q, re.I)
          or re.match(r"^(?:the\s+)?(?:pearson\s+)?correlation(?:\s+coefficient)?\s+(?:of|between|for)\s+(?:the\s+points\s+)?(.+)$", q, re.I))
     if m:

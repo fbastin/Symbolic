@@ -570,10 +570,12 @@ def _ex_probability(q, low, res):
          or re.match(r"^(?:the\s+)?(?:bienaym[ée][- ])?chebyshev(?:'s)?\s+inequality\s+(?:with|for|if)?\s*(.+)$", low))
     if m:
         txt_ = m.group(1)
-        mv = re.search(r"(?:v\s*\(\s*x\s*\)|var\s*\(\s*x\s*\)|variance)\s*=\s*([\d./]+)", txt_)
-        ms = re.search(r"(?:σ|sigma|[ée]cart[- ]type|standard\s+deviation)\s*=\s*([\d./]+)", txt_)
-        ma = re.search(r"(?:\ba|\bt|\bε|epsilon|\bk)\s*=\s*([\d./]+)", txt_)
-        me = re.search(r"(?:e\s*\(\s*x\s*\)|esp[ée]rance|mean|μ|mu)\s*=\s*(-?[\d./]+)", txt_)
+        # « V(X) = 25 », « standard deviation 5 », « mean of 50 », and the deviation as « a = 10 » or P(|X − 50| ≥ 10)
+        mv = re.search(r"(?:v\s*\(\s*x\s*\)|var\s*\(\s*x\s*\)|variance)\s*(?:=|of|de)?\s*([\d./]+)", txt_)
+        ms = re.search(r"(?:σ|sigma|[ée]cart[- ]type|standard\s+deviation)\s*(?:=|of|de)?\s*([\d./]+)", txt_)
+        ma = (re.search(r"(?:\ba|\bt|\bε|epsilon|\bk)\s*=\s*([\d./]+)", txt_)
+              or re.search(r"p\s*\(\s*\|\s*x\s*-\s*[^|]+\|\s*(?:>=|≥|>)\s*([\d./]+)\s*\)", txt_))
+        me = re.search(r"(?:e\s*\(\s*x\s*\)|esp[ée]rance|mean|moyenne|μ|mu)\s*(?:=|of|de)?\s*(-?[\d./]+)", txt_)
         mk = re.fullmatch(r"\s*k\s*=\s*([\d./]+)\s*", txt_)
         if mk and not (mv or ms):            # the k σ form: P(|X − μ| ≥ k σ) ≤ 1/k²
             k = sp.nsimplify(mk.group(1))

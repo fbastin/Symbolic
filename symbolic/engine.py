@@ -930,6 +930,20 @@ _EXERCISE_RULES += [
 ]
 
 
+# round 28: English phrasings found in the docs review
+_EXERCISE_RULES += [
+    (r"^(?:for\s+(?:which|what)|from\s+which|(?:what\s+is\s+)?the\s+smallest|smallest)\s+(?:integer\s+|value\s+of\s+)?n\s+"
+     r"(?:is|does|do|are|such\s+that|with|so\s+that|for\s+which)\s+(?:we\s+have\s+)?(?=.*\bn\b.*[<>≤≥])(.+?)\s*\??$", r"solve \1"),
+    (r"^(\d+)\s*h\s*(\d+)\s*min\s*([+-])\s*(\d+)\s*h\s*(\d+)\s*min$", r"\1h\2 \3 \4h\5"),
+    (r"^power[- ]reduc(?:e|tion\s+(?:of|for))\s+(.+)$", r"linearize \1"),
+    (r"\s+for\s+(?:each|every)\s+(?:value\s+of\s+)?([a-z])$", r" for all \1"),
+    (r"^(\d[\d,.]*)\s+(?:per|a)\s+month\s+(?:annually|per\s+year|yearly|a\s+year)$", r"\1 per month in yearly"),
+    (r"\$\s*(\d+(?:\.\d+)?)\s+(?:per|a|/)\s*kWh\b", r"\1 $/kWh"),
+    (r"^how\s+many\s+pages\s+(?:is|are|for|make)\s+(\d[\d,]*)\s+words\s*\??$", r"\1 words in pages"),
+    (r"^what\s+(?:does|do)\s+(?:an?\s+|the\s+)?uv\s+index\s+(?:of\s+)?(\d+(?:\.\d+)?)\s+mean\s*\??$", r"UV index meaning \1"),
+    (r"\b(carbon|uranium|iodine|cobalt|radium|plutonium|radon|potassium|caesium|cesium|strontium)-(\d{1,3})\b", r"\1 \2"),
+]
+
 def _exercise_rewrite(q):
     """« Résoudre dans R l'équation x^2 = 4 » -> « résoudre x^2 = 4 dans R », and similar textbook wordings."""
     s = q

@@ -4904,5 +4904,42 @@ class SlowQueriesTests(unittest.TestCase):
         self.assertIn("21 nombres premiers.", p["Résultat"])
 
 
+class Round28Tests(unittest.TestCase):
+    """Round 28: English phrasings found in the docs review, covariance of paired data, Chebyshev from the mean and the
+    standard deviation; values checked by hand."""
+
+    def pods(self, q, lang="en"):
+        out = answer(q, lang)
+        self.assertFalse(out.get("error"), f"{q}: {out.get('error')}")
+        return {p["title"]: " | ".join(i.get("text", "") for i in p["items"]) for p in out["pods"]}
+
+    def test_english_phrasings(self):
+        self.assertIn("6 h 15", self.pods("3 h 20 min + 2 h 55 min")["Result"])
+        self.assertIn("3*cos(x)/4 + cos(3*x)/4", " ".join(self.pods("power-reduce cos(x)^3").values()))
+        self.assertIn("36,000", self.pods("3000 per month annually")["Amount per year"])
+        self.assertIn("25.00", self.pods("cost of 100 kWh at $0.25 per kWh")["Cost"])
+        self.assertIn("4 pages", " ".join(self.pods("how many pages is 2000 words").values()))
+        self.assertIn("very high", " ".join(self.pods("what does a UV index of 8 mean").values()))
+        self.assertIn("n ≥ 44", self.pods("for which n is 0.9^n < 0.01")["Integer values"])
+        self.assertIn("det A = -(m - 1)*(m + 1)", " ".join(self.pods("solve x + m y = 1, m x + y = 1 for each value of m").values()))
+
+    def test_carbon_14_in_english(self):
+        p = self.pods("what fraction of carbon-14 remains after 1000 years")
+        self.assertEqual(p["Input interpretation"], "radioactive decay (carbon 14)")      # was « carbone 14 »
+        self.assertIn("88.6062", p["Remaining fraction"])                                  # (1/2)^(1000/5730)
+
+    def test_covariance(self):
+        # x̄ = 2, ȳ = 11/3, Σ (xᵢ − x̄)(yᵢ − ȳ) = 5/3 + 0 + 4/3 = 3: 3/3 = 1 and 3/2
+        for q, lang, title in (("covariance of (1, 2), (2, 4), (3, 5)", "en", "Covariance"),
+                               ("covariance de (1, 2), (2, 4), (3, 5)", "fr", "Covariance")):
+            self.assertEqual(self.pods(q, lang)[title], "cov(x, y) = 1 | s_xy = 3/2")
+
+    def test_chebyshev_from_mean_and_standard_deviation(self):
+        p = self.pods("Chebyshev's inequality with mean 50 and standard deviation 5, P(|X - 50| >= 10)")
+        self.assertIn("≤ V(X)/a² = 1/4", p["Result"])          # 25 / 10²
+        p = self.pods("inégalité de Bienaymé-Tchebychev moyenne 50 écart-type 5 a = 10", "fr")
+        self.assertIn("1/4", p["Résultat"])
+
+
 if __name__ == "__main__":
     unittest.main()

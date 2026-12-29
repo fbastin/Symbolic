@@ -1044,7 +1044,8 @@ def handle_physics_more(q, res):
         if t is None:
             raise ParseError(T("Précisez la durée écoulée, par ex. « après 1000 ans »."))
         frac = sp.Rational(1, 2) ** (t / half)
-        label = name or T("demi-vie donnée")
+        label = pick(name, {"carbone 14": "carbon 14", "iode 131": "iodine 131", "césium 137": "caesium 137"}.get(name, name)) if name \
+            else T("demi-vie donnée")
         res.interpretation(rf"\text{{{T('décroissance radioactive')} ({label})}}", f"{T('décroissance radioactive')} ({label})")
         res.add(T("Formule"), item(latex=r"\frac{N(t)}{N_0} = \left(\frac{1}{2}\right)^{t / T_{1/2}}", text="N/N0 = (1/2)^(t / T½)"))
         res.add(T("Fraction restante"), [_q(sp.N(frac * 100, 15), r"\%", "%"),
