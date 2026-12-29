@@ -2056,7 +2056,7 @@ class AppliedProblemsTests(unittest.TestCase):
         self.assertEqual(self.first("sum of the 6th roots of unity", "en")[1], "0")
         self.assertIn("100 ± 2 cm²", self.first("incertitude relative sur l'aire d'un carré de côté 10 ± 0,1 cm")[1])
         self.assertIn("6 ± 0.5", self.first("propagation of uncertainty for x y with x = 2 ± 0.1 and y = 3 ± 0.2", "en")[1])
-        self.assertIn("1.121 %", self.first("percent error measured 9.7 actual 9.81", "en")[1])
+        self.assertIn("1.121%", self.first("percent error measured 9.7 actual 9.81", "en")[1])
 
 
 class OperationsResearchTests(unittest.TestCase):
@@ -2147,7 +2147,7 @@ class SciencesFinanceTests(unittest.TestCase):
 
     def test_bonds_and_loans(self):
         self.assertEqual(self.first("prix d'une obligation de nominal 1000, coupon 5 %, 10 ans, taux 6 %"), ("Prix", "P ≈ 926,40"))
-        self.assertIn("5.669 %", self.first("yield to maturity price 950 coupon 5% face 1000 10 years", "en")[1])
+        self.assertIn("5.669%", self.first("yield to maturity price 950 coupon 5% face 1000 10 years", "en")[1])
         self.assertIn("D ≈ 2.861 years", self.first("Macaulay duration coupon 5% 3 years yield 4%", "en")[1])
         title, text = self.first("capital restant dû après 5 ans sur un prêt de 200000 € à 3 % sur 20 ans")
         self.assertEqual(title, "Capital restant dû après 60 mensualités")
@@ -2261,7 +2261,7 @@ class NumericalMethodsTests(unittest.TestCase):
 
     def test_algorithms(self):
         self.assertEqual(self.first("tri à bulles de 5, 1, 4, 2, 8")[1], "1, 2, 4, 5, 8")
-        self.assertIn("IRR ≈ 8.8963 %", self.first("IRR of -1000, 300, 400, 500", "en")[1])
+        self.assertIn("IRR ≈ 8.8963%", self.first("IRR of -1000, 300, 400, 500", "en")[1])
         self.assertIn("TRI ≈ 8.8963 %", self.first("TRI de -1000, 300, 400, 500")[1])
         self.assertIn("trouvé à l'indice 3", self.first("recherche dichotomique de 7 dans 1, 3, 5, 7, 9, 11")[1])
         self.assertEqual(self.first("master theorem T(n) = 2T(n/2) + n", "en")[1], "T(n) = Θ(n log n)")
@@ -2431,7 +2431,7 @@ class EconomicsLifeSciencesTests(unittest.TestCase):
         self.assertIn("K* = 25, L* = 25/2", self.first("fonction de Cobb-Douglas Q = K^0.5 L^0.5, maximiser sous 2K + 4L = 100")[1])
         self.assertIn("= 0.25", self.first("Gini coefficient of incomes 10, 20, 30, 40", "en")[1])
         self.assertIn("= 3000", self.first("indice de Herfindahl parts 40 %, 30 %, 20 %, 10 %")[1])
-        self.assertIn("≈ 2.9412 %", self.first("real interest rate nominal 5% inflation 2%", "en")[1])
+        self.assertIn("≈ 2.9412%", self.first("real interest rate nominal 5% inflation 2%", "en")[1])
         self.assertEqual(self.first("multiplicateur keynésien propension marginale à consommer 0.8")[1], "k = 1 / (1 − 0.8) = 5")
         self.assertIn("= 1000", self.first("real GDP nominal 1100 deflator 110", "en")[1])
         self.assertEqual(self.first("indice de Laspeyres")[0], "Formule")
@@ -2455,7 +2455,7 @@ class EconomicsLifeSciencesTests(unittest.TestCase):
         self.assertIn("R₀ = β/γ = 0.3/0.1 = 3", text)
         self.assertIn("≈ 300.8", text)
         self.assertIn("≈ 94.06 %", text)
-        self.assertIn("(66.67 %)", self.first("herd immunity threshold R0 = 3", "en")[1])
+        self.assertIn("(66.67%)", self.first("herd immunity threshold R0 = 3", "en")[1])
         self.assertIn("AA : p² = 0.49 | Aa : 2pq = 0.42 | aa : q² = 0.09", self.first("équilibre de Hardy-Weinberg p = 0.7")[1])
         self.assertIn("3:1", self.first("Punnett square Aa x Aa", "en")[1])
         self.assertIn("9:3:3:1", self.first("croisement AaBb × AaBb")[1])
@@ -2654,7 +2654,7 @@ class EverydayScienceTests(unittest.TestCase):
         self.assertEqual(self.first("masse grasse IMC 24 homme 30 ans")[1], "≈ 19.5 %")
         title, text = self.first("heart rate zones age 30 resting 60", "en")
         self.assertEqual(title, "Training zones")
-        self.assertIn("50–60 %: 125–138 bpm", text)
+        self.assertIn("50–60%: 125–138 bpm", text)
 
     def test_weather(self):
         self.assertEqual(self.first("point de rosée à 25 °C et 60 % d'humidité")[1], "Td ≈ 16.7 °C")
@@ -3243,7 +3243,7 @@ class HealthKitchenTests(unittest.TestCase):
     def test_water_and_body_fat(self):
         self.assertIn("2.1–2.5 L", self.first("besoin en eau par jour 70 kg")[1])
         self.assertIn("18.4 %", self.first("masse grasse homme tour de taille 90 cm tour de cou 40 cm taille 180 cm")[1])
-        self.assertIn("29.4 %", self.first("body fat woman height 165 cm waist 75 cm hip 100 cm neck 33 cm", "en")[1])
+        self.assertIn("29.4%", self.first("body fat woman height 165 cm waist 75 cm hip 100 cm neck 33 cm", "en")[1])
         self.assertIn("19.5 %", self.first("masse grasse IMC 24 homme 30 ans")[1])           # Deurenberg still answers
 
     def test_sleep_cycles(self):
@@ -3533,7 +3533,7 @@ class MolecularLabTests(unittest.TestCase):
         self.assertEqual(self.first("transcription du brin matrice TACGGT")[1], "AUGCCA")
         self.assertTrue(self.first("traduire ARN AUGGCCUAA en protéine")[1].startswith("Met-Ala | MA"))
         self.assertTrue(self.first("protein encoded by AUGAAACCCGGGUGA", "en")[1].startswith("Met-Lys-Pro-Gly"))
-        self.assertIn("5/9 = 55.56 %", self.first("GC content of ATGCGCGTA", "en")[1])
+        self.assertIn("5/9 = 55.56%", self.first("GC content of ATGCGCGTA", "en")[1])
 
     def test_blood_groups(self):
         self.assertEqual(self.first("groupe sanguin parents A et B")[1], "A, B, AB, O")
@@ -3666,7 +3666,7 @@ class FinanceAstroTests(unittest.TestCase):
     def test_fisher_phrasings(self):
         for q, lang in (("taux d'intérêt réel 5 % inflation 3 %", "fr"), ("real rate 5% nominal 3% inflation", "en"),
                         ("real interest rate nominal 5% inflation 3%", "en")):
-            self.assertIn("1.9417 %", self.first(q, lang)[1], q)
+            self.assertIn("1.9417 %" if lang == "fr" else "1.9417%", self.first(q, lang)[1], q)
 
     def test_planet_age(self):
         self.assertIn("15.95", self.first("âge sur Mars 30 ans")[1])
@@ -3854,7 +3854,7 @@ class PhrasingNutritionTests(unittest.TestCase):
         self.assertEqual(self.first("1 pour mille de 25000")[1], "25")
         self.assertEqual(self.first("3 ‰ de 2000")[1], "6")
         self.assertIn("= 87.5 %", self.first("7/8 en pourcentage")[1])
-        self.assertIn("= 35 %", self.first("0.35 as a percentage", "en")[1])
+        self.assertIn("= 35%", self.first("0.35 as a percentage", "en")[1])
         self.assertIn("≈ 33.33333333 %", self.first("1/3 en pourcentage")[1])
         self.assertIn("= 40.50", self.first("prix après deux remises de 10 % sur 50 €")[1])
         self.assertIn("= 72.90", self.first("three successive 10% discounts on 100", "en")[1])
@@ -4336,7 +4336,7 @@ class Round26NotationTests(unittest.TestCase):
         self.assertIn("2026", self.text("mmxxvi"))
         self.assertIn("720", self.text("P(10, 3)", "en"))
         self.assertIn("75 %", self.text("note de 15 sur 20 en pourcentage"))
-        self.assertIn("25 %", self.text("1 in 4 chance as a percentage", "en"))
+        self.assertIn("25%", self.text("1 in 4 chance as a percentage", "en"))
 
     def test_comparisons_and_lists(self):
         self.assertIn("Vrai", self.text("3 > 2 > 1"))
@@ -4939,6 +4939,37 @@ class Round28Tests(unittest.TestCase):
         self.assertIn("≤ V(X)/a² = 1/4", p["Result"])          # 25 / 10²
         p = self.pods("inégalité de Bienaymé-Tchebychev moyenne 50 écart-type 5 a = 10", "fr")
         self.assertIn("1/4", p["Résultat"])
+
+
+class Round29Tests(unittest.TestCase):
+    """Round 29: series beyond order 30, the (x − a)^30 term, English percent signs, decay of a named isotope, multiple
+    angles; values checked by hand."""
+
+    def pods(self, q, lang="en"):
+        out = answer(q, lang)
+        self.assertFalse(out.get("error"), f"{q}: {out.get('error')}")
+        return {p["title"]: " | ".join(i.get("text", "") for i in p["items"]) for p in out["pods"]}
+
+    def test_series_order_limit(self):
+        p = self.pods("taylor series of exp(sin(x)) at 0 order 40")          # rs_series: no limit below 60
+        self.assertTrue(p["Series expansion"].endswith("+ O(x^41)"))
+        self.assertNotIn("Note", p)
+        p = self.pods("series of sqrt(1+x) at 0 order 40")                   # series() only: order 30, and it says so
+        self.assertEqual(p["Note"], "Order limited to 30 (instead of 40).")
+
+    def test_tiny_coefficient_kept(self):
+        p = self.pods("series of exp(x) at 1 order 30")                      # e/30! ≈ 10⁻³² was rounded to 0
+        self.assertIn("e/265252859812191058636308480000000*(x - 1)^30", p["Series expansion"])
+
+    def test_english_percent(self):
+        self.assertIn("88.6062%", self.pods("what fraction of carbon-14 remains after 1000 years")["Remaining fraction"])
+        self.assertIn("88.6062 %", self.pods("fraction de carbone 14 restante après 1000 ans", "fr")["Fraction restante"])
+
+    def test_named_isotope_remaining(self):
+        self.assertIn("25.0866%", self.pods("iodine 131 remaining after 16 days")["Remaining fraction"])   # (1/2)^(16/8.02)
+
+    def test_multiple_angles(self):
+        self.assertIn("-cos(2*x)/2 + cos(4*x)/8 + 3/8", " ".join(self.pods("express sin(x)^4 in terms of multiple angles").values()))
 
 
 if __name__ == "__main__":

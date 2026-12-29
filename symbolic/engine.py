@@ -14,6 +14,7 @@ import re
 import time
 
 from .geography import handle_geography, handle_place_card
+from . import i18n
 from .i18n import T
 from .parsing import ParseError
 from .handlers.common import clean_query, examples_hint, HANDLERS, Result, time_limit, Timeout, TOTAL_BUDGET
@@ -322,8 +323,6 @@ def split_steps_request(q: str):
 
 def answer(query: str, lang: str = "fr") -> dict:
     """Pods for ``query``; titles, messages and steps in ``lang`` ("fr" or "en")."""
-    from . import i18n
-
     with i18n.using(lang):
         return _answer(query)
 
@@ -944,6 +943,11 @@ _EXERCISE_RULES += [
     (r"\b(carbon|uranium|iodine|cobalt|radium|plutonium|radon|potassium|caesium|cesium|strontium)-(\d{1,3})\b", r"\1 \2"),
 ]
 
+# round 29 (« write » is already stripped by clean_query)
+_EXERCISE_RULES += [
+    (r"^(?:express\s+|rewrite\s+)?(.+?)\s+(?:in\s+terms\s+of|using)\s+multiple\s+angles$", r"linearize \1"),
+]
+
 def _exercise_rewrite(q):
     """« Résoudre dans R l'équation x^2 = 4 » -> « résoudre x^2 = 4 dans R », and similar textbook wordings."""
     s = q
@@ -956,6 +960,27 @@ def _exercise_rewrite(q):
         if s == before:
             break
     return s
+
+
+_PERCENT_TEXT = re.compile(r"(?<=\d)[ \u00a0\u202f]+(?=%(?!\s*\d))")
+_PERCENT_TEX = re.compile(r"(?<=\d)\s*(?:\\[,;: ]|~|\s)\s*(?=\\%)")
+
+
+def _english_percent(node):
+    """English writes 12%, French 12 % (the engine's texts are written in French typography): in place, every text and
+    LaTeX string of the pods and their steps."""
+    if isinstance(node, list):
+        for v in node:
+            _english_percent(v)
+    elif isinstance(node, dict):
+        for k, v in node.items():
+            if isinstance(v, str):
+                if k in ("latex", "narrow"):
+                    node[k] = _PERCENT_TEX.sub("", v)
+                elif k in ("text", "caption", "title"):
+                    node[k] = _PERCENT_TEXT.sub("", v)
+            elif isinstance(v, (list, dict)):
+                _english_percent(v)
 
 
 def _answer(query: str) -> dict:
@@ -988,6 +1013,8 @@ def _answer(query: str) -> dict:
                     out["show_steps"] = True
     out.update(status)
     out["pods"] = res.pods
+    if i18n.get_lang() == "en":
+        _english_percent(out["pods"])
     if res.volatile:
         out["volatile"] = True
     if res.timed_out:

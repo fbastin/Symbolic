@@ -986,7 +986,9 @@ def handle_physics_more(q, res):
                    + ([note(T("Masse de l'eau : 1 L ≈ 1 kg (masse volumique ≈ 1000 kg/m³)."))] if by_volume else []))
         return True
     # ---- radioactive decay
-    if re.search(r"demi[- ]vie|half[- ]life|radioacti|d[eé]croissance|decay|carbone\s*14|carbon\s*14|radiocarbon", low) and \
+    if (re.search(r"demi[- ]vie|half[- ]life|radioacti|d[eé]croissance|decay|carbone\s*14|carbon\s*14|radiocarbon", low)
+            or re.search(r"rest(?:e|ant)|remain|\bleft\b", low)          # « iodine 131 remaining after 16 days »
+            and any(re.search(rf"\b{k}\b", low.replace("-", " ")) for k in _HALF_LIVES)) and \
             not re.search(r"plasma|\bdoses?\b|m[eé]dicament|\bdrug|concentration", low):
         if "radiocarbon" in low and not re.search(r"carbon\s*14", low):
             low = low.replace("radiocarbon", "carbon 14 radiocarbon")

@@ -458,7 +458,9 @@ def _shifted_series_item(f, x, x0, order):
     ul, ut = rf"\left({tex(u)}\right)", f"({txt(u)})"
     lat, tx = [], []
     for k in range(order + 1):
-        c = sp.nsimplify(sp.simplify(sh.coeff(h, k)))
+        c = sp.simplify(sh.coeff(h, k))
+        if c.has(sp.Float):       # nsimplify only decimals: it rounds e/30! (≈ 10⁻³²) to 0
+            c = sp.nsimplify(c)
         if c == 0:
             continue
         neg = c.could_extract_minus_sign()
@@ -500,7 +502,8 @@ def handle_series(q, res):
                   rest, re.I)
     if mo:
         rest, order = mo.group(1), int(mo.group(2))
-    order = min(order, 30)
+    asked = order
+    order = min(order, 60)
     var_name, point = None, "0"
     mp = re.match(r"^(.+?)\s*(?:,|\s(?:at|around|about|near|en|autour\s+de|au\s+voisinage\s+de))\s*(?:([a-z])\s*=\s*)?(.+)$",
                   rest, re.I)
@@ -509,14 +512,19 @@ def handle_series(q, res):
     f = parse_math(rest)
     x = Symbol(var_name) if var_name else pick_var(f)
     x0, _ = _parse_point(point)
+    ring = _ring_series(f, x, order + 1) if x0 == 0 and order >= 10 else None
+    if ring is None:
+        order = min(order, 30)    # beyond order 30, only the ring series is fast enough
     res.interpretation(T(r"\text{série de } %(f)s \text{ en } %(x)s = %(x0)s\text{ à l'ordre } %(n)s",
                          f=tex(parse_display(rest)), x=tex(x), x0=tex(x0), n=order),
                        T("série de %(f)s en %(x)s = %(x0)s, ordre %(n)s", f=rest, x=x, x0=x0, n=order))
     holder = {}
 
+    if asked > order:
+        res.add(T("Remarque"), note(T("Ordre limité à %(n)s (au lieu de %(m)s).", n=order, m=asked)))
+
     def compute():
-        s = _ring_series(f, x, order + 1) if x0 == 0 and order >= 10 else None
-        s = s if s is not None else sp.series(f, x, x0, order + 1)
+        s = ring if ring is not None else sp.series(f, x, x0, order + 1)
         holder["s"] = s
         if x0.is_finite and x0 != 0:
             shifted = _shifted_series_item(f, x, x0, order)
