@@ -654,7 +654,7 @@ def handle_first_sums(q, res):
     # sum of i from 1 to 100 (the summation variable is the only letter)
     m = re.match(r"^(?:la\s+|the\s+)?(somme|sum|produit|product)\s+(?:of|de|des|du)\s+(.+?)\s+(?:from|de|entre|pour\s+[a-z]\s+de)\s+"
                  r"(\S+)\s+(?:to|à|a|et|and|jusqu'à)\s+(\S+)$", q, re.I)
-    if m and not re.search(r"\b(?:for|pour)\b|,", m.group(2)):
+    if m and not re.search(r"\b(?:for|pour)\b|,", m.group(2)) and "=" not in m.group(3):      # « from k=1 to n »: handle_sum
         letters = set(re.findall(r"(?<![A-Za-z])[a-z](?![A-Za-z])", m.group(2)))
         cands = [c for c in letters if c in "ijkmnpqrstx"]
         e = parse_math(m.group(2), exclude=set(cands[:1]))           # « sum of i »: i is the index, not √−1

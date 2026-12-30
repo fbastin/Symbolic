@@ -346,15 +346,15 @@ def _cond_txt(cond):
 def handle_sum(q, res):
     if re.search(r"\b(?:suite|s[eé]rie|sequence|series|progression)\s+(?:arithm|g[eé]om)|\bpremier\s+terme\b|\bfirst\s+term\b", q, re.I):
         return False                                   # « somme de la série géométrique de premier terme … »: handle_sequences
-    m = re.match(r"^(?P<k>sum|Σ|∑|product|Π|∏)_\{?(?P<v>[a-z])\s*=\s*(?P<a>[^}^]+)\}?\^\{?(?P<b>[^}\s]+)\}?\s*(?P<e>.+)$",
+    m = re.match(r"^(?P<k>sum|Σ|∑|product|prod|Π|∏)_\{?(?P<v>[a-z])\s*=\s*(?P<a>[^}^]+)\}?\^\{?(?P<b>[^}\s]+)\}?\s*(?P<e>.+)$",
                  q, re.I)
     if not m:
-        m = re.match(rf"^(?P<k>{_SUM})\s*(?:of|de|des|du)?\s*(?P<e>.+?)\s*(?:,|\bfor\b|\bpour\b|\bfrom\b)?\s*\b(?P<v>[a-z])\s*"
-                     r"(?:=|\bfrom\b|\bde\b|\ballant\s+de\b)\s*(?P<a>.+?)\s*(?:\bto\b|\.\.|\bà\b|\ba\b|\bjusqu'à\b)\s*(?P<b>.+)$",
-                     q, re.I)
+        m = re.match(rf"^(?P<k>{_SUM})\s*(?:of|de|des|du)?\s*(?P<e>.+?)\s*(?:,|\bfor\b|\bpour\b|\bfrom\b|\bde\b(?=\s+[a-z]\s*=))?\s*\b(?P<v>[a-z])\s*"
+                     r"(?:=|\bfrom\b|\bde\b|\ballant\s+de\b)\s*(?P<a>[^=]+?)\s*(?:\bto\b|\.\.|\bà\b|\ba\b|\bjusqu'à\b)\s*(?P<b>.+)$",
+                     q, re.I)                      # no « = » in the bound: « (n-1)/n from n=1 to … » ends with n too
     if not m:
         return False
-    is_prod = m.group("k").lower() in ("product", "produit", "π", "∏")
+    is_prod = m.group("k").lower() in ("product", "produit", "prod", "π", "∏")
     v = m.group("v")
     excl = {v}
     k = Symbol(v)

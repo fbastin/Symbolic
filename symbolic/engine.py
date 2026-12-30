@@ -16,6 +16,7 @@ import time
 from .geography import handle_geography, handle_place_card
 from . import i18n
 from .i18n import T
+from .latex_input import from_latex
 from .parsing import ParseError
 from .handlers.common import clean_query, examples_hint, HANDLERS, Result, time_limit, Timeout, TOTAL_BUDGET
 from .handlers.generic import handle_generic, handle_solve
@@ -985,11 +986,16 @@ def _english_percent(node):
 
 def _answer(query: str) -> dict:
     t0 = time.monotonic()
-    q = clean_query(query or "")
+    out = {"query": query, "pods": []}
+    try:
+        q = clean_query(from_latex(query or ""))
+    except ParseError as exc:                      # an unknown or unbalanced LaTeX command
+        out["error"] = str(exc)
+        out["hint"] = examples_hint()
+        return out
     q, wants_steps = split_steps_request(q)
     q, numeric = split_numeric_request(q)
     q = clean_query(q)
-    out = {"query": query, "pods": []}
     if wants_steps:
         out["show_steps"] = True
     if not q:

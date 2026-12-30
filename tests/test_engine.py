@@ -4972,5 +4972,56 @@ class Round29Tests(unittest.TestCase):
         self.assertIn("-cos(2*x)/2 + cos(4*x)/8 + 3/8", " ".join(self.pods("express sin(x)^4 in terms of multiple angles").values()))
 
 
+
+class LatexInputTests(unittest.TestCase):
+    r"""Formulas typed in LaTeX (reported: \prod_{n =1}^{\infty} (n-1)/n, « Unsupported characters »), and the plain
+    wordings of sums and products that failed with them."""
+
+    def pods(self, q, lang="en"):
+        out = answer(q, lang)
+        self.assertFalse(out.get("error"), f"{q}: {out.get('error')}")
+        return {p["title"]: " | ".join(i.get("text", "") for i in p["items"]) for p in out["pods"]}
+
+    def test_reported_product(self):
+        for q in (r"\prod_{n =1}^{\infty} (n-1)/n", r"\prod_{n=1}^\infty \frac{n-1}{n}", r"$\prod\limits^{\infty}_{n=1} \frac{n-1}{n}$",
+                  "product (n-1)/n from n=1 to infinity", "prod_{n=1}^{infinity} (n-1)/n"):
+            self.assertTrue(self.pods(q)["Result"].endswith("(n - 1)/n = 0"), q)      # the first factor is 0
+
+    def test_answers(self):
+        for q, title, end in (
+                (r"\prod_{n=2}^{\infty} \left(1 - \frac{1}{n^2}\right)", "Result", "= 1/2"),
+                (r"\sum_{n \geq 0} \frac{x^n}{n!}", "Result", "= exp(x)"),
+                (r"\int_0^{\frac{\pi}{2}} \sin^2 x \,\mathrm{d}x", "Result", "= pi/4 ≈ 0.785398163397"),
+                (r"\int \frac{dx}{1+x^2}", "Result", "= atan(x) + C"),
+                (r"\int_0^1 \int_0^x xy \, dy \, dx", "Result", "= 1/8"),             # the inner bounds go with the first differential
+                (r"\lim_{x \to 0^+} \frac{1}{x}", "Limit", "= oo"),
+                (r"\lim_{n \to +\infty} \left(1+\frac{1}{n}\right)^n", "Limit", "= e ≈ 2.71828182846"),
+                (r"\frac{\partial}{\partial x} (x^2 y)", "Derivative", "= 2*x*y"),
+                (r"\frac{d^2y}{dx^2} + y = 0", "General solution", "C1*sin(x) + C2*cos(x)"),
+                (r"\frac12 + \frac13", "Result", "5/6"), (r"\sqrt[3]{27}", "Result", "3"), (r"\log_2 8", "Result", "3"),
+                (r"\sin^{-1}(1)", "Result", "pi/2"), (r"\sin 30^\circ", "Result", "1/2"), (r"\binom{5}{2}", "Result", "10"),
+                (r"\begin{vmatrix}1&2\\3&4\end{vmatrix}", "Determinant", "-2"),
+                (r"\begin{cases} x + y = 3 \\ x - y = 1 \end{cases}", "Solutions", "x = 2, y = 1"),
+                (r"3x \equiv 2 \pmod{7}", "Solutions", "x ≡ 3 (mod 7)"),
+                (r"\{1,2,3\} \cup \{3,4\}", "Result", "{1, 2, 3, 4}"),
+                ("sum of k^2 from k=1 to n", "Result", "= n*(2*n^2 + 3*n + 1)/6")):
+            self.assertTrue(self.pods(q)[title].endswith(end), (q, self.pods(q)[title]))
+        self.assertIn("x = 8", self.pods(r"résoudre \sqrt{x+1} = 3", "fr")["Solutions"])
+        self.assertIn("n*(2*n^2 + 3*n + 1)/6", self.pods("somme de k^2 de k=1 à n", "fr")["Résultat"])
+
+    def test_left_alone(self):
+        from symbolic.latex_input import from_latex
+        for q in (r"ℝ \ {0}", "u_{n+1} = 2u_n + 1, u_0 = 1", "x^2 sin x", "15% tip on $62", "{1,2} ∪ {3}"):
+            self.assertEqual(from_latex(q), q)
+
+    def test_errors(self):
+        for q, message in ((r"\frac{\foo}{2}", r"Unsupported LaTeX command: “\foo”."), (r"\frac{1}{2", "Unbalanced LaTeX braces."),
+                           (r"\left(1+\pi", r"“\left” without “\right” in the LaTeX formula."), (r"\sqrt" * 190, "Expression too complex."),
+                           (r"\pi" + "{" * 900, "Expression too complex.")):
+            self.assertEqual(answer(q, "en")["error"], message)
+        for q in (r"\pi.__class__", r"\text{__import__}(1) + \pi", r"\operatorname{eval}(\pi)", r"\mathrm{x}.real + \pi"):
+            self.assertTrue(answer(q, "en").get("error"), q)
+
+
 if __name__ == "__main__":
     unittest.main()

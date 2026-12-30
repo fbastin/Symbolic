@@ -336,6 +336,7 @@ def preprocess(text: str, known=frozenset()) -> str:
     s = _function_powers(s)
     s = unicodedata.normalize("NFKC", s)
     # degrees: 30° -> 30*pi/180
+    s = re.sub(r"\b(sin|cos|tan|cot|sec|csc)\s+(\d+(?:\.\d+)?\s*°)", r"\1(\2)", s)       # sin 30° -> sin(30°)
     s = re.sub(r"(\d+(?:\.\d+)?|\))\s*°(?!\s*[CF](?![A-Za-z]))", r"\1*(pi/180)", s)   # not 20 °C, 98 °F
     # |x| -> Abs(x)  (non nested)
     s = re.sub(r"\|([^|]+)\|", r"Abs(\1)", s)
@@ -375,6 +376,9 @@ def parse_math(text: str, *, local: dict | None = None, exclude: set | None = No
     s = unicodedata.normalize("NFKC", str(text)) if raw else preprocess(str(text), frozenset(local or ()))
     check_safe(s)
     local_dict = {k: v for k, v in ALIASES.items() if not exclude or k not in exclude}
+    for name in ("beta", "gamma", "zeta"):                 # α² + β: a letter, unless it is called as a function
+        if re.search(rf"\b{name}\b(?!\s*\()", s) and not re.search(rf"\b{name}\s*\(", s):
+            local_dict[name] = Symbol(name)
     if exclude:
         for name in exclude:
             local_dict[name] = Symbol(name)

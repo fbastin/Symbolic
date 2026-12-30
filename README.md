@@ -113,6 +113,10 @@ bouton n'apparaît simplement pas.
 Syntaxe : multiplication implicite (`2x`, `x sin x`), `^` pour les puissances,
 `pi`, `e`, `i`, `oo` (infini), `ln`, `log_2(8)`, `|x|`, `n!`, `sin(30°)`, `a mod n`.
 
+Une formule en LaTeX peut être collée telle quelle, avec ou sans `$` :
+`\prod_{n=1}^{\infty} \frac{n-1}{n}`, `\int_0^1 x^2 \, dx`, matrices `pmatrix`,
+systèmes `cases`. Une commande inconnue est refusée en la nommant.
+
 Un mot que Symbolic ne connaît pas est refusé (« Requête non comprise ») plutôt
 que lu comme un produit de lettres : `mod` n'est jamais m·o·d. Seules les
 écritures usuelles restent des produits de variables : groupes `xy`, `xyz`,
@@ -122,6 +126,7 @@ que lu comme un produit de lettres : `mod` n'est jamais m·o·d. Seules les
 
 ```
 symbolic/
+  latex_input.py  formules LaTeX réécrites dans la syntaxe de Symbolic
   parsing.py    lecture sûre des expressions (notation « naturelle », liste blanche)
   engine.py     point d'entrée : ordre de priorité des modules de calcul, réécriture des énoncés
   handlers/     reconnaissance des requêtes et calcul des panneaux (« pods »), un module par thème :

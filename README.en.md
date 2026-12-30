@@ -114,6 +114,10 @@ does not appear.
 Syntax: implicit multiplication (`2x`, `x sin x`), `^` for powers, `pi`, `e`,
 `i`, `oo` (infinity), `ln`, `log_2(8)`, `|x|`, `n!`, `sin(30°)`, `a mod n`.
 
+A LaTeX formula can be pasted as it is, with or without `$`:
+`\prod_{n=1}^{\infty} \frac{n-1}{n}`, `\int_0^1 x^2 \, dx`, `pmatrix` matrices,
+`cases` systems. An unknown command is refused by name.
+
 A word Symbolic does not know is refused (“Query not understood”) rather than
 read as a product of letters: `mod` is never m·o·d. Only the usual notations stay
 products of variables: groups `xy`, `xyz`, `abc`, and a coefficient followed by a
@@ -123,6 +127,7 @@ variable, `mx`, `kt`, `ax`.
 
 ```
 symbolic/
+  latex_input.py  LaTeX formulas rewritten in Symbolic's syntax
   parsing.py    safe reading of expressions ("natural" notation, whitelist)
   engine.py     entry point: order of priority of the handlers, rewriting of textbook wording
   handlers/     recognizing queries and computing the panels ("pods"), one module per topic:

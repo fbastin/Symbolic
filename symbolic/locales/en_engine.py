@@ -186,6 +186,19 @@ EN = {
     "Requête non comprise (mot « %(w)s »).": "Query not understood (word “%(w)s”).",
     "Caractères non pris en charge dans « %(t)s ».": "Unsupported characters in “%(t)s”.",
     "Mot non pris en charge : « %(w)s ».": "Unsupported word: “%(w)s”.",
+    "Accolades LaTeX non équilibrées.": "Unbalanced LaTeX braces.",
+    "Commande LaTeX incomplète.": "Incomplete LaTeX command.",
+    "Commande LaTeX non prise en charge : « %(c)s ».": "Unsupported LaTeX command: “%(c)s”.",
+    "« \\left » sans « \\right » dans la formule LaTeX.": "“\\left” without “\\right” in the LaTeX formula.",
+    "« \\right » sans « \\left » dans la formule LaTeX.": "“\\right” without “\\left” in the LaTeX formula.",
+    "Indiquez la variable et les bornes de la somme ou du produit, par exemple \\sum_{n=1}^{\\infty}.":
+        "Give the variable and the bounds of the sum or product, for example \\sum_{n=1}^{\\infty}.",
+    "Indiquez la variable et le point de la limite, par exemple \\lim_{x \\to 0}.":
+        "Give the variable and the point of the limit, for example \\lim_{x \\to 0}.",
+    "Indiquez les variables d'intégration (dx dy) de l'intégrale multiple.":
+        "Give the integration variables (dx dy) of the multiple integral.",
+    "Indiquez les deux bornes de chaque intégrale.": "Give both bounds of each integral.",
+    "Une case de la matrice est vide.": "A cell of the matrix is empty.",
     "Parenthèses ou crochets non équilibrés.": "Unbalanced parentheses or brackets.",
     "Parenthèses non équilibrées.": "Unbalanced parentheses.",
     "Factorielle mal placée.": "Misplaced factorial.",
